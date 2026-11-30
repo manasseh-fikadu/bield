@@ -47,6 +47,12 @@ var demoRefusals = []demoRefusal{
 		"POST /api/devices/{id}/editor/stop",
 		"DELETE /api/devices/{id}/editor",
 	}},
+	// GET /api/devices/{id}/desktop says so itself, and turning one on or
+	// off only changes the store.
+	{"Desktops are", []string{
+		"POST /api/devices/{id}/desktop/install",
+		"GET /api/devices/{id}/desktop/connect",
+	}},
 	{"Starting, stopping and restarting containers is", []string{
 		"POST /api/devices/{id}/docker/containers/{cid}/start",
 		"POST /api/devices/{id}/docker/containers/{cid}/stop",

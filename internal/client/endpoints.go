@@ -413,3 +413,23 @@ func (c *Client) RemoveEditor(ctx context.Context, device string, keepData bool)
 	}
 	return r, c.do(ctx, http.MethodDelete, editorPath(device, ""), q, nil, &r)
 }
+
+func desktopPath(device, rest string) string { return devicePath(device, "/desktop"+rest) }
+
+// Desktop returns whether a device's desktop can open, and who has it open.
+// Bield asks the device over SSH.
+func (c *Client) Desktop(ctx context.Context, device string) (d api.DeviceDesktop, err error) {
+	return d, c.do(ctx, http.MethodGet, desktopPath(device, ""), nil, nil, &d)
+}
+
+// SetDesktop turns a device's desktop on or off. Turning it off closes the
+// desktops open on it.
+func (c *Client) SetDesktop(ctx context.Context, device string, on bool) (s api.SetDesktop, err error) {
+	return s, c.do(ctx, http.MethodPut, desktopPath(device, ""), nil, api.SetDesktop{Enabled: on}, &s)
+}
+
+// InstallDesktop installs x11vnc on a device, or returns the command for an
+// admin to run there if Bield can't.
+func (c *Client) InstallDesktop(ctx context.Context, device string) (i api.DesktopInstall, err error) {
+	return i, c.do(ctx, http.MethodPost, desktopPath(device, "/install"), nil, nil, &i)
+}

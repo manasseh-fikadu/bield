@@ -15,6 +15,8 @@ import type {
 	ChangeSettings,
 	ChannelDelivery,
 	ChannelInput,
+	DesktopInstall,
+	DeviceDesktop,
 	DeviceEditor,
 	DeviceHistory,
 	DeviceSettings,
@@ -36,6 +38,7 @@ import type {
 	NotificationChannels,
 	RecentResults,
 	Role,
+	SetDesktop,
 	SetDeviceSettings,
 	SettingsView,
 	SetSSH,
@@ -311,6 +314,35 @@ export function stopEditor(id: string): Promise<void> {
  */
 export function removeEditor(id: string, keepData: boolean): Promise<EditorRun> {
 	return mutate('DELETE', editorPath(id, keepData ? '?keep=data' : ''));
+}
+
+function desktopPath(id: string, rest = ''): string {
+	return `devices/${encodeURIComponent(id)}/desktop${rest}`;
+}
+
+/**
+ * Whether a device's desktop is turned on and can open, and who has it
+ * open. Bield asks the device over SSH, which takes a moment. Admins only.
+ */
+export function getDesktop(id: string): Promise<DeviceDesktop> {
+	return request('GET', desktopPath(id));
+}
+
+/**
+ * Turns a device's desktop on or off. Turning it off closes the desktops
+ * open on it. Admins only.
+ */
+export function setDesktop(id: string, enabled: boolean): Promise<SetDesktop> {
+	return mutate('PUT', desktopPath(id), { enabled } satisfies SetDesktop);
+}
+
+/**
+ * Installs x11vnc on a device, which can take a few minutes. If sudo wants a
+ * password there, it answers the command for an admin to run instead. A
+ * package manager that fails is an answer with `ok` false. Admins only.
+ */
+export function installDesktop(id: string): Promise<DesktopInstall> {
+	return mutate('POST', desktopPath(id, '/install'));
 }
 
 function checkPath(id: string): string {

@@ -1,0 +1,342 @@
+package desktop
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeLoginctl answers list-sessions with the files in $FAKE/sessions, one
+// session each, and show-session with the file's lines.
+const fakeLoginctl = `#!/bin/sh
+case $1 in
+list-sessions)
+	for f in "$FAKE"/sessions/*; do [ -f "$f" ] && echo "${f##*/} 1000 someone seat0 tty2"; done
+	;;
+show-session) cat "$FAKE/sessions/$2" ;;
+esac
+`
+
+// fakeX11VNC writes its arguments to $FAKE/args, then serves one VNC client
+// on its -unixsock: it says the version and echoes what it's sent.
+const fakeX11VNC = `#!/bin/sh
+printf '%s\n' "$@" >"$FAKE/args"
+while [ $# -gt 0 ]; do
+	case $1 in -unixsock) sock=$2; shift ;; esac
+	shift
+done
+exec python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen()
+c, _ = s.accept()
+c.sendall(b"RFB 003.008\n")
+while True:
+    b = c.recv(4096)
+    if not b:
+        break
+    c.sendall(b)
+' "$sock"
+`
+
+// sandbox returns a PATH with only the tools the scripts use, from this
+// machine, and loginctl and x11vnc if asked for, as fakes.
+func sandbox(t *testing.T, loginctl, x11vnc bool) string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, tool := range []string{"sh", "id", "awk", "ps", "tr", "head", "tail", "mktemp", "rm", "sleep", "cat", "uname", "getent", "cut", "python3", "sudo"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{"loginctl": fakeLoginctl, "x11vnc": fakeX11VNC} {
+		if (name == "loginctl" && !loginctl) || (name == "x11vnc" && !x11vnc) {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil { //nolint:gosec // G306: a script to run.
+			t.Fatal(err)
+		}
+	}
+	return bin
+}
+
+// machine is what the scripts find: sessions in logind, by ID, as
+// show-session prints them, and X sockets.
+type machine struct {
+	loginctl, x11vnc bool
+	sessions         map[string]string
+	// sockets are the X servers in /tmp/.X11-unix, by number.
+	sockets []string
+}
+
+// script returns a command that runs script on m, with fake as $FAKE, and
+// the X sockets in a folder of the test's own.
+func (m machine) script(t *testing.T, ctx context.Context, script string) (*exec.Cmd, string) {
+	t.Helper()
+	fake := t.TempDir()
+	if err := os.Mkdir(filepath.Join(fake, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for id, body := range m.sessions {
+		if err := os.WriteFile(filepath.Join(fake, "sessions", id), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xdir := filepath.Join(fake, "x11")
+	if err := os.Mkdir(xdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range m.sockets {
+		var lc net.ListenConfig
+		ln, err := lc.Listen(t.Context(), "unix", filepath.Join(xdir, "X"+n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+	}
+	script = strings.ReplaceAll(script, "/tmp/.X11-unix", xdir)
+	cmd := exec.CommandContext(ctx, "sh", "-c", script, "sh") //nolint:gosec // G204: the scripts under test.
+	cmd.Env = []string{"PATH=" + sandbox(t, m.loginctl, m.x11vnc), "HOME=" + fake, "FAKE=" + fake}
+	return cmd, fake
+}
+
+func session(name, typ, display string, active bool) string {
+	a := "no"
+	if active {
+		a = "yes"
+	}
+	return "Name=" + name + "\nType=" + typ + "\nDisplay=" + display + "\nActive=" + a + "\nRemote=no\nClass=user\n"
+}
+
+func requireTools(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the scripts are for Linux")
+	}
+	for _, tool := range []string{"python3", "ps", "awk"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s isn't installed", tool)
+		}
+	}
+}
+
+func TestStatusScript(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := u.Username
+	tests := []struct {
+		name string
+		m    machine
+		want Status
+	}{
+		{
+			name: "an active X11 session of the user's",
+			m:    machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "x11", ":0", true)}},
+			want: Status{Type: "x11", Display: ":0", Owner: me, X11VNC: true},
+		},
+		{
+			name: "the active session comes first",
+			m: machine{loginctl: true, sessions: map[string]string{
+				"2": session(me, "x11", ":1", false),
+				"3": session("bob", "wayland", "", true),
+			}},
+			want: Status{Type: "wayland", Owner: "bob"},
+		},
+		{
+			name: "then the user's own",
+			m: machine{loginctl: true, sessions: map[string]string{
+				"2": session("bob", "x11", ":0", false),
+				"3": session(me, "x11", ":1", false),
+			}},
+			want: Status{Type: "x11", Display: ":1", Owner: me},
+		},
+		{
+			name: "SSH logins, consoles and greeters aren't desktops",
+			m: machine{loginctl: true, sessions: map[string]string{
+				"2": session(me, "tty", "", true),
+				"3": strings.Replace(session(me, "x11", ":0", true), "Remote=no", "Remote=yes", 1),
+				"4": strings.Replace(session("gdm", "x11", ":1", true), "Class=user", "Class=greeter", 1),
+			}},
+		},
+		{
+			name: "an X server of the user's own, without logind",
+			m:    machine{sockets: []string{"5"}},
+			want: Status{Type: "x11", Display: ":5", Owner: me},
+		},
+		{
+			name: "no desktop at all",
+			m:    machine{loginctl: true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cmd, _ := tt.m.script(t, t.Context(), statusScript)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("the script failed: %v", err)
+			}
+			got := parseStatus(out)
+			if got.System != "Linux" || got.User != me {
+				t.Errorf("system %q and user %q, want Linux and %s", got.System, got.User, me)
+			}
+			got.System, got.User, got.PackageManager, got.Root, got.Sudo = "", "", "", false, false
+			if got != tt.want {
+				t.Errorf("the script found %+v, want %+v\n%s", got, tt.want, out)
+			}
+		})
+	}
+}
+
+func TestStartScript(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := u.Username
+
+	t.Run("serves x11vnc on a socket until its input ends", func(t *testing.T) {
+		t.Parallel()
+		m := machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "x11", ":7", true)}}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		cmd, fake := m.script(t, ctx, startScript)
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		out := bufio.NewReader(stdout)
+		path, ok := strings.CutPrefix(readLine(t, out), "socket=")
+		if !ok {
+			t.Fatalf("the script didn't say where x11vnc listens; stderr: %s", stderr.String())
+		}
+		dir := filepath.Dir(path)
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("the socket's folder: %v, %v; want it only for its user", info.Mode(), err)
+		}
+		args, err := os.ReadFile(filepath.Join(fake, "args")) //nolint:gosec // G304: the test's own folder.
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"-unixsock\n" + path, "-rfbport\n0", "-rfbportv6\n0", "-display\n:7", "-ncache\n0", "-once", "-nopw", "-norc", "-noremote"} {
+			if !strings.Contains(string(args), want+"\n") {
+				t.Errorf("x11vnc's arguments don't have %q:\n%s", want, args)
+			}
+		}
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		banner := make([]byte, 12)
+		if _, err := io.ReadFull(conn, banner); err != nil || string(banner) != "RFB 003.008\n" {
+			t.Fatalf("x11vnc said %q, %v", banner, err)
+		}
+		if _, err := io.WriteString(stdin, "connected\n"); err != nil {
+			t.Fatal(err)
+		}
+		// The socket goes once the hub is connected, and the stream stays.
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the socket is still there")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if _, err := io.WriteString(conn, "ping"); err != nil {
+			t.Fatal(err)
+		}
+		echo := make([]byte, 4)
+		if _, err := io.ReadFull(conn, echo); err != nil || string(echo) != "ping" {
+			t.Errorf("the stream echoed %q, %v", echo, err)
+		}
+		_ = stdin.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("the script ended with %v; stderr: %s", err, stderr.String())
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the socket's folder is still there: %v", err)
+		}
+		// x11vnc stopped, so the stream ends.
+		if _, err := io.ReadAll(conn); err != nil {
+			t.Errorf("reading the rest of the stream: %v", err)
+		}
+	})
+
+	tests := []struct {
+		name string
+		m    machine
+		code int
+		out  string
+	}{
+		{"Wayland", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "wayland", "", true)}}, exitWayland, ""},
+		{"no desktop", machine{loginctl: true, x11vnc: true}, exitNoDesktop, ""},
+		{"another user's", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session("bob", "x11", ":0", true)}}, exitOtherUser, "owner=bob"},
+		{"no x11vnc", machine{loginctl: true, sessions: map[string]string{"2": session(me, "x11", ":0", true)}}, exitNoX11VNC, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if me == "root" && tt.code == exitOtherUser {
+				t.Skip("root opens anyone's desktop")
+			}
+			cmd, _ := tt.m.script(t, t.Context(), startScript)
+			out, err := cmd.Output()
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || exit.ExitCode() != tt.code || strings.TrimSpace(string(out)) != tt.out {
+				t.Errorf("the script ended with %v and said %q, want status %d and %q", err, out, tt.code, tt.out)
+			}
+		})
+	}
+}
+
+// readLine reads a line from r, or fails the test after a while.
+func readLine(t *testing.T, r *bufio.Reader) string {
+	t.Helper()
+	got := make(chan string, 1)
+	go func() {
+		line, _ := r.ReadString('\n')
+		got <- strings.TrimRight(line, "\n")
+	}()
+	select {
+	case line := <-got:
+		return line
+	case <-time.After(30 * time.Second):
+		t.Fatal("no line in 30 seconds")
+		return ""
+	}
+}

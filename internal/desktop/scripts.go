@@ -1,0 +1,218 @@
+package desktop
+
+import (
+	"bufio"
+	"bytes"
+	"strings"
+)
+
+// prelude starts every script. find_desktop sets stype, sdisplay and sowner
+// to the graphical session's type (x11 or wayland), its X display and the
+// login of its user. It asks logind for a local session of a user, the
+// active one first and then the SSH user's own, and with no logind, or none
+// there, it takes an X server whose socket the SSH user owns, as Xvfb's is.
+// Nothing from loginctl is ever run as code: each line is split at the first
+// "=".
+const prelude = `me=$(id -un)
+uid=$(id -u)
+find_desktop() {
+	stype='' sdisplay='' sowner='' best=-1
+	if command -v loginctl >/dev/null 2>&1; then
+		for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
+			Name='' Type='' Display='' Active='' Remote='' Class=''
+			while IFS='=' read -r k v; do
+				case $k in
+				Name) Name=$v ;;
+				Type) Type=$v ;;
+				Display) Display=$v ;;
+				Active) Active=$v ;;
+				Remote) Remote=$v ;;
+				Class) Class=$v ;;
+				esac
+			done <<EOF
+$(loginctl show-session "$s" -p Name -p Type -p Display -p Active -p Remote -p Class 2>/dev/null)
+EOF
+			[ "$Class" = user ] && [ "$Remote" != yes ] || continue
+			case $Type in x11 | wayland | mir) ;; *) continue ;; esac
+			score=0
+			if [ "$Active" = yes ]; then score=2; fi
+			if [ "$Name" = "$me" ]; then score=$((score + 1)); fi
+			if [ "$score" -gt "$best" ]; then
+				best=$score stype=$Type sdisplay=$Display sowner=$Name
+			fi
+		done
+	fi
+	if [ -z "$stype" ]; then
+		for sock in /tmp/.X11-unix/X*; do
+			[ -S "$sock" ] && [ -O "$sock" ] || continue
+			n=${sock##*/X}
+			case $n in '' | *[!0-9]*) continue ;; esac
+			stype=x11 sdisplay=":$n" sowner=$me
+			break
+		done
+	fi
+}
+`
+
+// statusScript says what the machine has for a desktop, as key=value lines
+// (see parseStatus).
+const statusScript = prelude + `echo "system=$(uname -s)"
+echo "user=$me"
+find_desktop
+echo "type=$stype"
+echo "display=$sdisplay"
+echo "owner=$sowner"
+if command -v x11vnc >/dev/null 2>&1; then echo "x11vnc=1"; fi
+for pm in apt-get dnf pacman zypper apk; do
+	if command -v "$pm" >/dev/null 2>&1; then
+		echo "pm=$pm"
+		break
+	fi
+done
+if [ "$uid" = 0 ]; then
+	echo "root=1"
+elif command -v sudo >/dev/null 2>&1 && sudo -n true </dev/null >/dev/null 2>&1; then
+	echo "sudo=1"
+fi
+`
+
+// The exit codes of startScript, for what stops it before x11vnc runs.
+const (
+	exitWayland   = 3
+	exitNoX11VNC  = 4
+	exitNoDesktop = 5
+	exitOtherUser = 6
+	exitX11VNC    = 7
+	exitTimeout   = 8
+)
+
+// startScript runs x11vnc on the desktop's display, listening only on a Unix
+// socket in a folder of its own that only the SSH user can open, and answers
+// socket=path once it listens. Its input stays open while the hub uses the
+// desktop: the hub sends a line once it's connected, and the script removes
+// the socket then, so no one else can connect, and when the input ends,
+// which is when the hub closes the session or the connection drops, it stops
+// x11vnc and removes the folder.
+//
+// x11vnc can't speak on the session's own output instead (-inetd), because
+// sshd gives a command pipes, and x11vnc drops a client that isn't on a
+// socket. -rfbport 0 alone still listens on IPv6 port 5900, hence
+// -rfbportv6 0. -ncache 0 keeps the screen its own size. x11vnc finds the
+// display's XAUTHORITY in the environment of a process of the desktop's user,
+// or else in ~/.Xauthority, and without one it connects as the display's own
+// user may, as to an Xvfb.
+//
+//nolint:dupword // sh ends nested ifs with fi and fi.
+const startScript = prelude + `find_desktop
+case $stype in
+wayland | mir) exit 3 ;;
+'') exit 5 ;;
+esac
+if [ "$sowner" != "$me" ] && [ "$uid" != 0 ]; then
+	echo "owner=$sowner"
+	exit 6
+fi
+command -v x11vnc >/dev/null 2>&1 || exit 4
+d=$sdisplay xa=''
+for pid in $(ps -o pid= -u "$sowner" 2>/dev/null); do
+	found=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk -v want="$d" '
+		/^DISPLAY=/ { disp = substr($0, 9) }
+		/^XAUTHORITY=/ { auth = substr($0, 12) }
+		END { if (disp != "" && auth != "" && (want == "" || disp == want)) { print disp; print auth } }')
+	if [ -n "$found" ]; then
+		d=$(echo "$found" | head -n 1) xa=$(echo "$found" | tail -n 1)
+		[ -r "$xa" ] && break
+		xa=''
+	fi
+done
+[ -n "$d" ] || exit 5
+if [ -z "$xa" ]; then
+	home=$HOME
+	if [ "$sowner" != "$me" ]; then home=$(getent passwd "$sowner" 2>/dev/null | cut -d: -f6); fi
+	if [ -r "$home/.Xauthority" ]; then xa=$home/.Xauthority; fi
+fi
+umask 077
+dir=$(mktemp -d /tmp/bield-desktop.XXXXXX) || exit 1
+sock=$dir/rfb.sock
+pid=''
+trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; fi; rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
+set -- -unixsock "$sock" -rfbport 0 -rfbportv6 0 -display "$d" -once -q -nopw -norc -noremote -ncache 0
+if [ -n "$xa" ]; then set -- "$@" -auth "$xa"; fi
+x11vnc "$@" >/dev/null </dev/null &
+pid=$!
+i=0
+while [ ! -S "$sock" ]; do
+	if ! kill -0 "$pid" 2>/dev/null; then
+		pid=''
+		exit 7
+	fi
+	if [ "$i" -ge 150 ]; then exit 8; fi
+	sleep 0.2 2>/dev/null || sleep 1
+	i=$((i + 1))
+done
+echo "socket=$sock"
+read -r _ || exit 0
+rm -f "$sock"
+cat >/dev/null
+`
+
+// installScript runs its arguments, the command that installs x11vnc, as
+// root: with sudo -n unless it's root already, so it fails rather than asks
+// for a password.
+const installScript = `exec 2>&1
+if [ "$(id -u)" = 0 ]; then exec "$@"; fi
+exec sudo -n "$@"
+`
+
+// Status is what a machine has for a desktop, as statusScript says.
+type Status struct {
+	// System is what uname -s says, such as Linux or Darwin.
+	System string
+	// User is who Bield logs in as.
+	User string
+	// Type is the graphical session's type, x11 or wayland, or "" if no one
+	// is logged in to a desktop. Display is its X display, such as :0, and
+	// Owner its user's login.
+	Type, Display, Owner string
+	// X11VNC says x11vnc is installed.
+	X11VNC bool
+	// PackageManager is the first of apt-get, dnf, pacman, zypper and apk
+	// the machine has, or "".
+	PackageManager string
+	// Root says Bield logs in as root, and Sudo that sudo -n works for it.
+	Root, Sudo bool
+}
+
+// parseStatus reads statusScript's output.
+func parseStatus(out []byte) Status {
+	var st Status
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		key, val, ok := strings.Cut(sc.Text(), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "system":
+			st.System = val
+		case "user":
+			st.User = val
+		case "type":
+			st.Type = val
+		case "display":
+			st.Display = val
+		case "owner":
+			st.Owner = val
+		case "x11vnc":
+			st.X11VNC = val == "1"
+		case "pm":
+			st.PackageManager = val
+		case "root":
+			st.Root = val == "1"
+		case "sudo":
+			st.Sudo = val == "1"
+		}
+	}
+	return st
+}

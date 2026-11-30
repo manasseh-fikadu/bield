@@ -13,6 +13,7 @@ func init() {
 		dockerCommands(),
 		fileCommands(),
 		editorCommands(),
+		desktopCommands(),
 		aiCommands(),
 		adminCommands(),
 		tokenCommands(),

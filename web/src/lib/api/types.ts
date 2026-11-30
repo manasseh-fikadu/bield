@@ -2171,9 +2171,14 @@ export const EventKindNotification = "notification";
  */
 export const EventKindEditor = "editor";
 /**
+ * EventKindDesktop is a device's desktop that an admin turned on or off,
+ * installed x11vnc for, opened or closed.
+ */
+export const EventKindDesktop = "desktop";
+/**
  * The kinds of Event.
  */
-export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor;
+export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop;
 /**
  * EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
  * events, newest first. Before and After are event IDs.
@@ -4005,4 +4010,95 @@ export interface EditorRun {
  */
 export interface EditorOpen {
   url: string;
+}
+/**
+ * DeviceDesktop is a device's desktop in the browser, for admins: the
+ * response to GET /api/devices/{id}/desktop. Bield runs x11vnc over SSH for
+ * each session, on the desktop someone is logged in to, and the browser
+ * speaks VNC to it through GET /api/devices/{id}/desktop/connect.
+ */
+export interface DeviceDesktop {
+  state: DesktopState;
+  /**
+   * Reason says why the desktop can't open, while the State is
+   * DesktopStateUnavailable.
+   */
+  reason?: string;
+  /**
+   * Enabled says an admin turned the desktop on for this device, which it
+   * needs to open: EnabledBy, at EnabledAt.
+   */
+  enabled: boolean;
+  enabledBy?: string;
+  enabledAt?: string /* RFC 3339 */;
+  /**
+   * Session is the desktop's kind, such as x11 or wayland, Display its X
+   * display, such as :0, and Owner the login of who is logged in to it, as
+   * far as the device said.
+   */
+  session?: string;
+  display?: string;
+  owner?: string;
+  /**
+   * Install is the command that installs x11vnc, while the State is
+   * DesktopStateNotInstalled, and CanInstall says Bield can run it itself:
+   * it logs in as root, or sudo needs no password.
+   */
+  install?: string;
+  canInstall: boolean;
+  /**
+   * OpenBy are the logins of the admins who have it open now.
+   */
+  openBy: string[];
+  /**
+   * MaxPerDevice and MaxOpen are how many desktops can be open at once, on
+   * one device and in all, and IdleMinutes how long one stays open with no
+   * key, mouse or paste.
+   */
+  maxPerDevice: number /* int */;
+  maxOpen: number /* int */;
+  idleMinutes: number /* int */;
+}
+/**
+ * DesktopState says whether a device's desktop can open.
+ */
+/**
+ * DesktopStateUnavailable means it can't, or Bield can't tell yet, such
+ * as before SSH access is set up.
+ */
+export const DesktopStateUnavailable = "unavailable";
+/**
+ * DesktopStateNotInstalled means it can once x11vnc is installed.
+ */
+export const DesktopStateNotInstalled = "not-installed";
+export const DesktopStateReady = "ready";
+/**
+ * The states of a DeviceDesktop.
+ */
+export type DesktopState = typeof DesktopStateUnavailable | typeof DesktopStateNotInstalled | typeof DesktopStateReady;
+/**
+ * SetDesktop is the body of PUT /api/devices/{id}/desktop, which turns the
+ * device's desktop on or off, and the response to it. Turning it off closes
+ * the desktops open on the device.
+ */
+export interface SetDesktop {
+  enabled: boolean;
+}
+/**
+ * DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
+ * which installs x11vnc on the device. A package manager that fails is still
+ * a 200, with OK false.
+ */
+export interface DesktopInstall {
+  ok: boolean;
+  /**
+   * Command is what Bield ran, or what an admin has to run on the device,
+   * when Manual says Bield can't: sudo wants a password there.
+   */
+  command: string;
+  manual: boolean;
+  /**
+   * Output is the end of what the package manager printed.
+   */
+  output?: string;
 }

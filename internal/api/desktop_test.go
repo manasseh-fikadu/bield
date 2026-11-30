@@ -1,0 +1,523 @@
+package api_test
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/manasseh-fikadu/bield/internal/api"
+	"github.com/manasseh-fikadu/bield/internal/desktop"
+	"github.com/manasseh-fikadu/bield/internal/ssh/sshtest"
+)
+
+const desktopSocket = "/tmp/bield-desktop.test/rfb.sock"
+
+// fakeDesktop answers the desktop's scripts as a Linux laptop would, with an
+// X11 desktop alice is logged in to, and serves a fake x11vnc on the socket
+// once the start script runs: it says its version, then echoes.
+type fakeDesktop struct {
+	mu sync.Mutex
+	// status is what the status script says.
+	status string
+	// startCode, if set, is how the start script fails.
+	startCode int
+	// installCode is how the install ends, and installs counts them.
+	installCode int
+	installs    int
+	installArgs string
+	// starts counts the start scripts, and running those still running.
+	starts, running int
+}
+
+const readyStatus = "system=Linux\nuser=alice\ntype=x11\ndisplay=:0\nowner=alice\nx11vnc=1\npm=apt-get\nsudo=1\n"
+
+func (f *fakeDesktop) handle(x *sshtest.Exec) int {
+	cmd := x.Command
+	switch {
+	case strings.Contains(cmd, `if command -v x11vnc >/dev/null 2>&1; then echo "x11vnc=1"; fi`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		_, _ = io.WriteString(x.Stdout, f.status)
+	case strings.Contains(cmd, "-unixsock"):
+		f.mu.Lock()
+		f.starts++
+		code := f.startCode
+		f.mu.Unlock()
+		if code != 0 {
+			return code
+		}
+		f.mu.Lock()
+		f.running++
+		f.mu.Unlock()
+		defer func() {
+			f.mu.Lock()
+			f.running--
+			f.mu.Unlock()
+		}()
+		_, _ = io.WriteString(x.Stdout, "socket="+desktopSocket+"\n")
+		// It runs until the hub closes the session.
+		_, _ = io.Copy(io.Discard, x.Stdin)
+	case strings.Contains(cmd, `exec sudo -n "$@"`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.installs++
+		f.installArgs = cmd[strings.Index(cmd, "' sh ")+5:]
+		if f.installCode != 0 {
+			_, _ = io.WriteString(x.Stdout, "E: Unable to locate package x11vnc\n")
+			return f.installCode
+		}
+		_, _ = io.WriteString(x.Stdout, "Setting up x11vnc (0.9.17-1) ...\n")
+		f.status = strings.Replace(f.status, "pm=", "x11vnc=1\npm=", 1)
+	}
+	return 0
+}
+
+func (f *fakeDesktop) runningNow() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.running
+}
+
+// x11vnc is a fake x11vnc's side of the forwarded socket.
+func x11vnc(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "RFB 003.008\n"); err != nil {
+		return
+	}
+	_, _ = io.Copy(conn, conn)
+}
+
+type desktopEnv struct {
+	*sshEnv
+	laptop *fakeDesktop
+}
+
+func newDesktopEnv(t *testing.T) *desktopEnv {
+	t.Helper()
+	e := &desktopEnv{sshEnv: newSSHEnv(t, testStore(t), nil), laptop: &fakeDesktop{status: readyStatus}}
+	e.sshd.Handle(e.laptop.handle)
+	e.sshd.HandleSocket(desktopSocket, x11vnc)
+	e.opts.Desktops = desktop.NewManager(desktop.SSH(e.opts.SSH), nil)
+	e.h = api.New(e.opts)
+	return e
+}
+
+func (e *desktopEnv) desktop(t *testing.T) api.DeviceDesktop {
+	t.Helper()
+	var out api.DeviceDesktop
+	get(t, e.h, "/api/devices/laptop/desktop", laptopIP, &out)
+	return out
+}
+
+func (e *desktopEnv) turn(t *testing.T, on bool) {
+	t.Helper()
+	body := `{"enabled":false}`
+	if on {
+		body = `{"enabled":true}`
+	}
+	if rec := send(t, e.h, http.MethodPut, "/api/devices/laptop/desktop", laptopIP, body); rec.Code != http.StatusOK {
+		t.Fatalf("PUT desktop = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// messages returns the messages of the activity log's desktop events,
+// oldest first.
+func (e *desktopEnv) messages(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, ev := range e.events(t, api.EventKindDesktop) {
+		out = append(out, ev.Actor+": "+ev.Message)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// dialDesktop serves e on its tailnet, and opens the laptop's desktop as
+// alice, from one of Bield's pages, as noVNC does: the stream of a
+// WebSocket's binary messages.
+func dialDesktop(t *testing.T, e *desktopEnv) (net.Conn, *websocket.Conn) {
+	t.Helper()
+	if !e.served {
+		ln, _, err := e.tn.Listen(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{Handler: e.h, ReadHeaderTimeout: time.Second}
+		go func() { _ = srv.Serve(ln) }()
+		t.Cleanup(func() { _ = srv.Close() })
+		e.served = true
+	}
+	client := e.tn.Client(laptopIP)
+	t.Cleanup(client.CloseIdleConnections)
+	//nolint:bodyclose // The WebSocket owns the response's body.
+	conn, _, err := websocket.Dial(t.Context(), "ws://"+bieldHost+"/api/devices/laptop/desktop/connect", &websocket.DialOptions{
+		HTTPClient: client, HTTPHeader: http.Header{"Origin": {bieldOrigin}}, Subprotocols: []string{"binary"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return websocket.NetConn(context.Background(), conn, websocket.MessageBinary), conn
+}
+
+// refusal reads the reason Bield turns a VNC client away with.
+func refusal(t *testing.T, nc net.Conn) string {
+	t.Helper()
+	version := make([]byte, 12)
+	if _, err := io.ReadFull(nc, version); err != nil || string(version) != "RFB 003.008\n" {
+		t.Fatalf("Bield said %q, %v", version, err)
+	}
+	if _, err := io.WriteString(nc, "RFB 003.008\n"); err != nil {
+		t.Fatal(err)
+	}
+	head := make([]byte, 5)
+	if _, err := io.ReadFull(nc, head); err != nil || head[0] != 0 {
+		t.Fatalf("Bield offered %v, %v; want no security types", head, err)
+	}
+	reason := make([]byte, binary.BigEndian.Uint32(head[1:]))
+	if _, err := io.ReadFull(nc, reason); err != nil {
+		t.Fatal(err)
+	}
+	return string(reason)
+}
+
+// handshake reads x11vnc's version through Bield and answers it, as noVNC
+// does, so what follows is input.
+func handshake(t *testing.T, nc net.Conn) {
+	t.Helper()
+	version := make([]byte, 12)
+	if _, err := io.ReadFull(nc, version); err != nil || string(version) != "RFB 003.008\n" {
+		t.Fatalf("x11vnc said %q, %v", version, err)
+	}
+	// The fake x11vnc echoes, which is enough to see the bytes go both ways.
+	hello := []byte("RFB 003.008\n\x01\x01")
+	if _, err := nc.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	echo := make([]byte, len(hello))
+	if _, err := io.ReadFull(nc, echo); err != nil || string(echo) != string(hello) {
+		t.Fatalf("the stream echoed %q, %v", echo, err)
+	}
+}
+
+func TestDesktop_status(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	got := e.desktop(t)
+	if got.State != api.DesktopStateUnavailable || !strings.Contains(got.Reason, "Set up SSH access") || got.Enabled {
+		t.Errorf("before SSH is set up, %+v", got)
+	}
+	if got.MaxPerDevice != 2 || got.MaxOpen != 8 || got.IdleMinutes != 15 {
+		t.Errorf("the limits are %d, %d and %d minutes", got.MaxPerDevice, got.MaxOpen, got.IdleMinutes)
+	}
+	e.setUp(t)
+	tests := []struct {
+		name, status string
+		want         api.DeviceDesktop
+	}{
+		{"ready", readyStatus, api.DeviceDesktop{State: api.DesktopStateReady, Session: "x11", Display: ":0", Owner: "alice"}},
+		{
+			"x11vnc to install with sudo",
+			strings.Replace(readyStatus, "x11vnc=1\n", "", 1),
+			api.DeviceDesktop{
+				State: api.DesktopStateNotInstalled, Session: "x11", Display: ":0", Owner: "alice",
+				Install: "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y x11vnc", CanInstall: true,
+			},
+		},
+		{
+			"x11vnc for an admin to install",
+			strings.Replace(readyStatus, "x11vnc=1\npm=apt-get\nsudo=1\n", "pm=dnf\n", 1),
+			api.DeviceDesktop{State: api.DesktopStateNotInstalled, Session: "x11", Display: ":0", Owner: "alice", Install: "sudo dnf install -y x11vnc"},
+		},
+		{
+			"Wayland",
+			strings.Replace(readyStatus, "type=x11\ndisplay=:0", "type=wayland\ndisplay=", 1),
+			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonWayland, Session: "wayland", Owner: "alice"},
+		},
+		{
+			"a Mac",
+			"system=Darwin\nuser=alice\n",
+			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonMac},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e.laptop.mu.Lock()
+			e.laptop.status = tt.status
+			e.laptop.mu.Unlock()
+			got := e.desktop(t)
+			want := tt.want
+			want.OpenBy, want.MaxPerDevice, want.MaxOpen, want.IdleMinutes = []string{}, 2, 8, 15
+			if !slices.Equal(got.OpenBy, want.OpenBy) {
+				t.Errorf("OpenBy = %q", got.OpenBy)
+			}
+			got.OpenBy = want.OpenBy
+			if got.State != want.State || got.Reason != want.Reason || got.Session != want.Session || got.Display != want.Display ||
+				got.Owner != want.Owner || got.Install != want.Install || got.CanInstall != want.CanInstall {
+				t.Errorf("desktop = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestDesktop_turnOnAndOff(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	e.setUp(t)
+	e.turn(t, true)
+	got := e.desktop(t)
+	if !got.Enabled || got.EnabledBy != alice || got.EnabledAt == nil {
+		t.Errorf("after alice turned it on, %+v", got)
+	}
+	e.turn(t, true)
+	e.turn(t, false)
+	if e.desktop(t).Enabled {
+		t.Error("it's still on")
+	}
+	want := []string{alice + ": Turned on the desktop of laptop", alice + ": Turned off the desktop of laptop"}
+	if got := e.messages(t); !slices.Equal(got, want) {
+		t.Errorf("activity = %q, want %q", got, want)
+	}
+	// Only admins see what's done with desktops.
+	var events api.EventList
+	get(t, e.h, "/api/events?kind=desktop", phoneIP, &events)
+	if len(events.Events) != 0 {
+		t.Errorf("bob, a viewer, sees %+v", events.Events)
+	}
+}
+
+func TestDesktop_install(t *testing.T) {
+	t.Parallel()
+	notInstalled := strings.Replace(readyStatus, "x11vnc=1\n", "", 1)
+	tests := []struct {
+		name, status string
+		code         int
+		want         api.DesktopInstall
+		installs     int
+		activity     string
+	}{
+		{
+			name: "with sudo", status: notInstalled, installs: 1,
+			want: api.DesktopInstall{
+				OK: true, Command: "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y x11vnc",
+				Output: "Setting up x11vnc (0.9.17-1) ...",
+			},
+			activity: "Installed x11vnc on laptop for its desktop",
+		},
+		{
+			name: "the package manager fails", status: notInstalled, code: 100, installs: 1,
+			want: api.DesktopInstall{
+				Command: "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y x11vnc",
+				Output:  "E: Unable to locate package x11vnc",
+			},
+			activity: "Installing x11vnc on laptop failed",
+		},
+		{
+			name: "sudo wants a password", status: strings.Replace(notInstalled, "sudo=1\n", "", 1),
+			want: api.DesktopInstall{Command: "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y x11vnc", Manual: true},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newDesktopEnv(t)
+			e.setUp(t)
+			e.laptop.status, e.laptop.installCode = tt.status, tt.code
+			var got api.DesktopInstall
+			rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/desktop/install", laptopIP, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("install = %d %s", rec.Code, rec.Body)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want || e.laptop.installs != tt.installs {
+				t.Errorf("install = %+v after %d installs, want %+v", got, e.laptop.installs, tt.want)
+			}
+			if tt.installs > 0 && e.laptop.installArgs != "'env' 'DEBIAN_FRONTEND=noninteractive' 'apt-get' 'install' '-y' 'x11vnc'" {
+				t.Errorf("the device ran %s", e.laptop.installArgs)
+			}
+			var msgs []string
+			if tt.activity != "" {
+				msgs = []string{alice + ": " + tt.activity}
+			}
+			if got := e.messages(t); !slices.Equal(got, msgs) {
+				t.Errorf("activity = %q, want %q", got, msgs)
+			}
+		})
+	}
+
+	t.Run("installed already", func(t *testing.T) {
+		t.Parallel()
+		e := newDesktopEnv(t)
+		e.setUp(t)
+		rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/desktop/install", laptopIP, "")
+		if rec.Code != http.StatusConflict || e.laptop.installs != 0 {
+			t.Errorf("install = %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+// A desktop fails closed: it opens only once an admin turned it on and SSH is
+// set up, and the browser hears why in VNC.
+func TestDesktop_connectRefused(t *testing.T) {
+	t.Parallel()
+	t.Run("turned off", func(t *testing.T) {
+		t.Parallel()
+		e := newDesktopEnv(t)
+		e.setUp(t)
+		nc, _ := dialDesktop(t, e)
+		if got := refusal(t, nc); !strings.Contains(got, "turned off for this device") {
+			t.Errorf("reason = %q", got)
+		}
+		if e.laptop.starts != 0 {
+			t.Error("x11vnc started")
+		}
+	})
+	t.Run("no SSH", func(t *testing.T) {
+		t.Parallel()
+		e := newDesktopEnv(t)
+		e.turn(t, true)
+		nc, _ := dialDesktop(t, e)
+		if got := refusal(t, nc); !strings.Contains(got, "Set up SSH access") {
+			t.Errorf("reason = %q", got)
+		}
+	})
+	t.Run("Wayland", func(t *testing.T) {
+		t.Parallel()
+		e := newDesktopEnv(t)
+		e.setUp(t)
+		e.turn(t, true)
+		e.laptop.startCode = 3
+		nc, _ := dialDesktop(t, e)
+		if got := refusal(t, nc); got != "Bield couldn't open the desktop: "+desktop.ReasonWayland {
+			t.Errorf("reason = %q", got)
+		}
+		if got := e.messages(t); len(got) != 1 {
+			t.Errorf("activity = %q, want only turning it on", got)
+		}
+	})
+}
+
+func TestDesktop_connect(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	e.setUp(t)
+	e.turn(t, true)
+	nc, conn := dialDesktop(t, e)
+	handshake(t, nc)
+	if got := e.desktop(t).OpenBy; !slices.Equal(got, []string{alice}) {
+		t.Errorf("OpenBy = %q", got)
+	}
+
+	// Two at once on a device, and no more.
+	second, _ := dialDesktop(t, e)
+	handshake(t, second)
+	third, _ := dialDesktop(t, e)
+	if got := refusal(t, third); !strings.Contains(got, "open 2 times already") {
+		t.Errorf("the third's reason = %q", got)
+	}
+
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	_ = second.Close()
+	waitFor(t, "x11vnc to stop", func() bool { return e.laptop.runningNow() == 0 })
+	waitFor(t, "the closes in the activity log", func() bool { return len(e.messages(t)) == 5 })
+	got := e.messages(t)
+	for i, want := range []string{
+		"Turned on the desktop of laptop", "Opened the desktop of laptop", "Opened the desktop of laptop",
+		"Closed the desktop of laptop after 0 seconds: the browser closed it",
+		"Closed the desktop of laptop after 0 seconds: the browser closed it",
+	} {
+		if got[i] != alice+": "+want {
+			t.Errorf("activity[%d] = %q, want %q", i, got[i], want)
+		}
+	}
+	if got := e.desktop(t).OpenBy; len(got) != 0 {
+		t.Errorf("OpenBy = %q after they closed", got)
+	}
+}
+
+func TestDesktop_turnOffCloses(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	e.setUp(t)
+	e.turn(t, true)
+	nc, _ := dialDesktop(t, e)
+	handshake(t, nc)
+	e.turn(t, false)
+	if _, err := io.ReadAll(nc); err != nil && websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Errorf("the desktop ended with %v", err)
+	}
+	waitFor(t, "the close in the activity log", func() bool { return len(e.messages(t)) == 4 })
+	got := e.messages(t)
+	if !strings.HasSuffix(got[2], "Turned off the desktop of laptop, and closed 1 open desktop") ||
+		!strings.HasSuffix(got[3], ": an admin turned the desktop off") {
+		t.Errorf("activity = %q", got)
+	}
+}
+
+// A desktop no one types in or moves the mouse on closes after 15 minutes,
+// and input keeps it open.
+func TestDesktop_idle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newDesktopEnv(t)
+		e.setUp(t)
+		e.turn(t, true)
+		nc, _ := dialDesktop(t, e)
+		handshake(t, nc)
+		// A browser reads all the time, which answers the hub's pings.
+		ended := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(io.Discard, nc)
+			ended <- err
+		}()
+		// noVNC asks for updates all the time, which isn't input.
+		pointer := []byte{5, 0, 0, 10, 0, 20}
+		update := []byte{3, 1, 0, 0, 0, 0, 5, 0, 3, 32}
+		for range 4 {
+			time.Sleep(10 * time.Minute)
+			for _, msg := range [][]byte{update, pointer} {
+				if _, err := nc.Write(msg); err != nil {
+					t.Fatalf("the desktop closed with input every 10 minutes: %v", err)
+				}
+			}
+		}
+		for range 3 {
+			time.Sleep(5 * time.Minute)
+			if _, err := nc.Write(update); err != nil {
+				break
+			}
+		}
+		if err := <-ended; err != nil && websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+			t.Errorf("the desktop ended with %v", err)
+		}
+		synctest.Wait()
+		got := e.messages(t)
+		if len(got) != 3 || got[2] != alice+": Closed the desktop of laptop after 55 minutes: no one used it for 15 minutes" {
+			t.Errorf("activity = %q", got)
+		}
+	})
+}
+
+// waitFor waits up to 10 seconds for done to be true.
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited 10 seconds for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

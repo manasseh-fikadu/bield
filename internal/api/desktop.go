@@ -1,0 +1,517 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/manasseh-fikadu/bield/internal/desktop"
+	"github.com/manasseh-fikadu/bield/internal/ssh"
+	"github.com/manasseh-fikadu/bield/internal/store"
+)
+
+const (
+	// desktopMaxPerDevice and desktopMaxOpen are how many desktops can be
+	// open at once, on one device and in all. Each is an x11vnc on the
+	// device and a stream of pixels through the hub.
+	desktopMaxPerDevice = 2
+	desktopMaxOpen      = 8
+	// desktopIdle is how long a desktop stays open with no key, mouse or
+	// paste from the browser.
+	desktopIdle = 15 * time.Minute
+	// desktopStatusTimeout is how long Bield waits for a device to say what
+	// it has for a desktop, and desktopOpenTimeout for x11vnc to start.
+	desktopStatusTimeout = 20 * time.Second
+	desktopOpenTimeout   = 45 * time.Second
+	// desktopInstallTimeout is how long installing x11vnc can take, which
+	// may update the package lists first.
+	desktopInstallTimeout = 5 * time.Minute
+	// desktopRefuseTimeout is how long a browser has to answer the version
+	// Bield says when it turns it away.
+	desktopRefuseTimeout = 10 * time.Second
+)
+
+// errNoDesktops is the answer of every desktop route when Bield runs without
+// desktops, as in tests that don't give it a Manager.
+var errNoDesktops = errors.New("this Bield doesn't open desktops")
+
+// Why an open desktop closed, in the activity log.
+const (
+	closedByBrowser = "the browser closed it"
+	closedByDevice  = "the device closed it"
+	closedIdle      = "no one used it for 15 minutes"
+	closedRole      = "the admin's role changed"
+	closedOff       = "an admin turned the desktop off"
+	closedStopping  = "Bield stopped"
+)
+
+// deviceDesktop answers GET /api/devices/{id}/desktop with whether the
+// device's desktop can open. It asks the device over SSH.
+func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
+	d, _, ok := h.device(r)
+	if !ok {
+		h.notFound(w, r)
+		return
+	}
+	out := DeviceDesktop{
+		State: DesktopStateUnavailable, OpenBy: []string{},
+		MaxPerDevice: desktopMaxPerDevice, MaxOpen: desktopMaxOpen, IdleMinutes: int(desktopIdle / time.Minute),
+	}
+	if h.opts.Demo {
+		out.Reason = "Desktops are turned off in this demo, since its machines are made up. Run Bield on your own tailnet to use them."
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	if h.opts.Desktops == nil {
+		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
+		return
+	}
+	self := h.opts.Snapshot().Status.Self.ID == d.ID
+	if !ssh.Supported(d, self) {
+		out.Reason = "Bield can't log in to this device over SSH, which the desktop needs"
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	accessID := ssh.AccessID(d, self)
+	out.OpenBy = h.desktopSessions.openBy(accessID)
+	on, enabled, err := h.opts.Store.Desktop(r.Context(), accessID)
+	if err != nil {
+		h.fail(w, r, "read whether a desktop is on", err)
+		return
+	}
+	if enabled {
+		out.Enabled, out.EnabledBy, out.EnabledAt = true, on.EnabledBy, &on.EnabledAt
+	}
+	if h.sshOf(d.ID).State == SSHStateNotSetUp {
+		out.Reason = "Set up SSH access to this device first: Bield opens its desktop over SSH"
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), desktopStatusTimeout)
+	defer cancel()
+	st, err := h.opts.Desktops.Status(ctx, d.ID)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		out.Reason = "Bield couldn't ask the device what it has: " + desktopMessage(err)
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	state, reason := st.State()
+	out.State, out.Reason = DesktopState(state), reason
+	out.Session, out.Display, out.Owner = st.Type, st.Display, st.Owner
+	if state == desktop.StateNotInstalled {
+		out.Install, out.CanInstall = st.Command(), st.CanInstall()
+	}
+	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// setDesktop answers PUT /api/devices/{id}/desktop, which turns the device's
+// desktop on or off. Turning it off closes the desktops open on it.
+func (h *handler) setDesktop(w http.ResponseWriter, r *http.Request) {
+	d, accessID, ok := h.desktopDevice(w, r)
+	if !ok {
+		return
+	}
+	var body SetDesktop
+	if !h.readJSON(w, r, &body) {
+		return
+	}
+	changed, err := h.opts.Store.SetDesktop(r.Context(), accessID, body.Enabled, callerOf(r).login())
+	if err != nil {
+		h.fail(w, r, "turn a desktop on or off", err)
+		return
+	}
+	closed := 0
+	if !body.Enabled {
+		closed = h.desktopSessions.closeDevice(accessID)
+	}
+	if changed {
+		name := h.deviceName(r, d)
+		msg := "Turned on the desktop of " + name
+		if !body.Enabled {
+			msg = "Turned off the desktop of " + name
+			if closed > 0 {
+				msg += ", and closed " + plural(closed, "open desktop")
+			}
+		}
+		h.logAction(r, EventKindDesktop, d, msg)
+	}
+	h.writeJSON(w, r, http.StatusOK, body)
+}
+
+// installDesktop answers POST /api/devices/{id}/desktop/install, which
+// installs x11vnc on the device with its package manager, as root. If sudo
+// wants a password there, it answers the command for an admin to run.
+func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
+	d, _, ok := h.desktopDevice(w, r)
+	if !ok {
+		return
+	}
+	if h.sshOf(d).State == SSHStateNotSetUp {
+		h.sshError(w, r, ssh.ErrNotSetUp)
+		return
+	}
+	// The install, and the activity log's line about it, go on if the
+	// browser goes away.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), desktopInstallTimeout)
+	defer cancel()
+	st, err := h.opts.Desktops.Status(ctx, d)
+	if err != nil {
+		h.desktopError(w, r, err)
+		return
+	}
+	if state, reason := st.State(); state != desktop.StateNotInstalled {
+		if state == desktop.StateReady {
+			reason = desktop.ErrInstalled.Error()
+		}
+		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: reason})
+		return
+	}
+	out := DesktopInstall{Command: st.Command()}
+	if !st.CanInstall() {
+		out.Manual = true
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	res, err := h.opts.Desktops.Install(ctx, d, st)
+	out.Output = res
+	name := h.deviceName(r, d)
+	e := store.Event{Kind: string(EventKindDesktop), DeviceID: d, Actor: callerOf(r).login()}
+	var script *desktop.ScriptError
+	switch {
+	case errors.As(err, &script):
+		out.Output = script.Output
+		e.Level, e.Message = string(EventLevelError), "Installing x11vnc on "+name+" failed"
+	case err != nil:
+		h.desktopError(w, r, err)
+		return
+	default:
+		out.OK = true
+		e.Message = "Installed x11vnc on " + name + " for its desktop"
+	}
+	h.logEvent(r, e)
+	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// desktopDevice returns the ID of the device a request is about, and its
+// access ID, or answers the request and returns false.
+func (h *handler) desktopDevice(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	d, _, ok := h.device(r)
+	if !ok {
+		h.notFound(w, r)
+		return "", "", false
+	}
+	if h.opts.Desktops == nil {
+		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
+		return "", "", false
+	}
+	self := h.opts.Snapshot().Status.Self.ID == d.ID
+	if !ssh.Supported(d, self) {
+		h.sshError(w, r, ssh.ErrUnsupported)
+		return "", "", false
+	}
+	return d.ID, ssh.AccessID(d, self), true
+}
+
+// desktopError answers with the status and message for an error from the
+// desktop manager or SSH.
+func (h *handler) desktopError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		return
+	}
+	var (
+		unavailable *desktop.UnavailableError
+		script      *desktop.ScriptError
+	)
+	switch {
+	case errors.As(err, &unavailable), errors.Is(err, desktop.ErrInstalled), errors.Is(err, desktop.ErrNoInstaller):
+		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: err.Error()})
+	case errors.As(err, &script):
+		h.writeJSON(w, r, http.StatusBadGateway, ErrorBody{Error: script.Output})
+	default:
+		if _, known := sshStatus(err); known {
+			h.sshError(w, r, err)
+			return
+		}
+		h.log.Warn("use a device's desktop", "path", r.URL.Path, "error", err)
+		h.writeJSON(w, r, http.StatusBadGateway, ErrorBody{Error: desktopMessage(err)})
+	}
+}
+
+// desktopMessage says what went wrong, for an admin.
+func desktopMessage(err error) string {
+	var (
+		ce     *ssh.ConnectError
+		socket *ssh.SocketError
+	)
+	switch {
+	case errors.As(err, &ce):
+		return "Bield couldn't log in: " + ce.Msg
+	case errors.As(err, &socket):
+		return "Bield couldn't reach x11vnc on the device: its SSH server didn't forward the socket. " +
+			"Bield needs AllowStreamLocalForwarding, which is on unless sshd_config turns it off"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the device took too long to answer"
+	}
+	return err.Error()
+}
+
+// connectDesktop answers GET /api/devices/{id}/desktop/connect, a WebSocket
+// that carries VNC between noVNC in the browser and x11vnc on the device.
+// guard has checked that it comes from one of Bield's own pages. Once the
+// WebSocket is open, why the desktop can't open is said in VNC itself, which
+// noVNC shows, rather than in an HTTP status, which it can't read.
+func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:    []string{"binary"},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		// Accept answered the request.
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	ctx := r.Context()
+	nc := websocket.NetConn(ctx, conn, websocket.MessageBinary)
+	refuse := func(reason string) {
+		_ = nc.SetDeadline(time.Now().Add(desktopRefuseTimeout))
+		_ = desktop.Refuse(nc, reason)
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}
+
+	d, _, ok := h.device(r)
+	if !ok {
+		refuse("No device with this ID is on the tailnet")
+		return
+	}
+	if h.opts.Desktops == nil {
+		refuse(errNoDesktops.Error())
+		return
+	}
+	self := h.opts.Snapshot().Status.Self.ID == d.ID
+	if !ssh.Supported(d, self) {
+		refuse("Bield can't log in to this device over SSH, which the desktop needs")
+		return
+	}
+	accessID := ssh.AccessID(d, self)
+	_, on, err := h.opts.Store.Desktop(ctx, accessID)
+	switch {
+	case err != nil:
+		h.log.Error("read whether a desktop is on", "error", err)
+		refuse("Bield couldn't read whether the desktop is turned on for this device. Try again in a moment")
+		return
+	case !on:
+		refuse("The desktop is turned off for this device. An admin turns it on from the device's page")
+		return
+	}
+	if h.sshOf(d.ID).State == SSHStateNotSetUp {
+		refuse("Set up SSH access to this device first: Bield opens its desktop over SSH")
+		return
+	}
+	c := callerOf(r)
+	sess := &desktopSession{accessID: accessID, login: c.login(), stop: make(chan struct{})}
+	if err := h.desktopSessions.add(sess); err != nil {
+		refuse(err.Error())
+		return
+	}
+	defer h.desktopSessions.remove(sess)
+
+	openCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
+	ds, err := h.opts.Desktops.Open(openCtx, d.ID)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			h.log.Info("couldn't open a desktop", "device", d.ID, "error", err)
+			refuse("Bield couldn't open the desktop: " + desktopMessage(err))
+		}
+		return
+	}
+	defer func() { _ = ds.Close() }()
+	if _, err := nc.Write(ds.Banner[:]); err != nil {
+		return
+	}
+	name := h.deviceName(r, d.ID)
+	h.logAction(r, EventKindDesktop, d.ID, "Opened the desktop of "+name)
+	started := time.Now()
+	why := h.bridgeDesktop(ctx, conn, nc, ds, sess, c)
+	h.addEvent(ctx, store.Event{
+		Kind: string(EventKindDesktop), DeviceID: d.ID, Actor: c.login(),
+		Message: "Closed the desktop of " + name + " after " + roughly(time.Since(started)) + ": " + why,
+	})
+}
+
+// bridgeDesktop copies VNC between the browser's nc and the device's ds until
+// one of them closes, no one has used the desktop for desktopIdle, the
+// caller's role changes, an admin turns the desktop off, or Bield stops. It
+// returns why it ended.
+func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc net.Conn, ds net.Conn, sess *desktopSession, c caller) string {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	input := make(chan struct{}, 1)
+	watcher := desktop.NewInputWatcher(func() {
+		select {
+		case input <- struct{}{}:
+		default:
+		}
+	})
+	ended := make(chan string, 2)
+	go func() {
+		_, _ = io.Copy(io.MultiWriter(ds, watcher), nc)
+		ended <- closedByBrowser
+	}()
+	go func() {
+		_, _ = io.Copy(nc, ds)
+		ended <- closedByDevice
+	}()
+	idle := time.NewTimer(desktopIdle)
+	defer idle.Stop()
+	ping := time.NewTicker(terminalPing)
+	defer ping.Stop()
+	roles := time.NewTicker(roleCheckInterval)
+	defer roles.Stop()
+	for {
+		select {
+		case why := <-ended:
+			return why
+		case <-input:
+			idle.Reset(desktopIdle)
+		case <-idle.C:
+			if watcher.Lost() {
+				// It can't tell input from the rest any more, so the desktop
+				// stays open until it closes some other way.
+				h.log.Debug("stopped watching a desktop for input: the browser sent a message Bield doesn't know", "device", sess.accessID)
+				continue
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "No one used the desktop for 15 minutes")
+			return closedIdle
+		case <-roles.C:
+			// If the store can't say, the desktop stays open, and the next
+			// check asks again.
+			if h.callerRoleChanged(ctx, c) {
+				_ = conn.Close(websocket.StatusPolicyViolation, "Your role changed")
+				return closedRole
+			}
+		case <-sess.stop:
+			_ = conn.Close(websocket.StatusNormalClosure, "An admin turned the desktop off")
+			return closedOff
+		case <-h.opts.Stopping:
+			_ = conn.Close(websocket.StatusGoingAway, "Bield is shutting down")
+			return closedStopping
+		case <-ping.C:
+			pctx, done := context.WithTimeout(ctx, terminalPing)
+			err := conn.Ping(pctx)
+			done()
+			if err != nil {
+				return closedByBrowser
+			}
+		}
+	}
+}
+
+// roughly says how long d is, in whole seconds, minutes or hours.
+func roughly(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return plural(int(d/time.Second), "second")
+	case d < time.Hour:
+		return plural(int(d/time.Minute), "minute")
+	}
+	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	if m == 0 {
+		return plural(h, "hour")
+	}
+	return plural(h, "hour") + " " + plural(m, "minute")
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+// desktopSessions are the desktops open now.
+type desktopSessions struct {
+	mu   sync.Mutex
+	open map[*desktopSession]struct{}
+}
+
+// desktopSession is a desktop an admin has open.
+type desktopSession struct {
+	accessID, login string
+	// stop is closed to close it.
+	stop chan struct{}
+	once sync.Once
+}
+
+func (s *desktopSession) close() { s.once.Do(func() { close(s.stop) }) }
+
+// add counts sess as open, unless desktopMaxPerDevice are open on its
+// device, or desktopMaxOpen in all.
+func (s *desktopSessions) add(sess *desktopSession) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.open) >= desktopMaxOpen {
+		return errors.New("Bield has " + strconv.Itoa(desktopMaxOpen) + " desktops open already, the most it opens at once. Close one first")
+	}
+	n := 0
+	for o := range s.open {
+		if o.accessID == sess.accessID {
+			n++
+		}
+	}
+	if n >= desktopMaxPerDevice {
+		return errors.New("This device's desktop is open " + strconv.Itoa(n) + " times already, the most Bield opens at once. Close one first")
+	}
+	if s.open == nil {
+		s.open = map[*desktopSession]struct{}{}
+	}
+	s.open[sess] = struct{}{}
+	return nil
+}
+
+func (s *desktopSessions) remove(sess *desktopSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.open, sess)
+}
+
+// closeDevice closes the desktops open on the device with an access ID, and
+// returns how many.
+func (s *desktopSessions) closeDevice(accessID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for o := range s.open {
+		if o.accessID == accessID {
+			o.close()
+			n++
+		}
+	}
+	return n
+}
+
+// openBy returns the logins of the admins who have the desktop of accessID
+// open, in order, each once.
+func (s *desktopSessions) openBy(accessID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []string{}
+	for o := range s.open {
+		if o.accessID == accessID && !slices.Contains(out, o.login) {
+			out = append(out, o.login)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

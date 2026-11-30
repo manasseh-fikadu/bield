@@ -1493,6 +1493,9 @@ const (
 	// EventKindEditor is VS Code that an admin installed, updated, removed,
 	// opened, closed or stopped on a device.
 	EventKindEditor EventKind = "editor"
+	// EventKindDesktop is a device's desktop that an admin turned on or off,
+	// installed x11vnc for, opened or closed.
+	EventKindDesktop EventKind = "desktop"
 )
 
 // EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
@@ -2837,4 +2840,72 @@ type EditorRun struct {
 // to open the editor, which runs now.
 type EditorOpen struct {
 	URL string `json:"url"`
+}
+
+// DeviceDesktop is a device's desktop in the browser, for admins: the
+// response to GET /api/devices/{id}/desktop. Bield runs x11vnc over SSH for
+// each session, on the desktop someone is logged in to, and the browser
+// speaks VNC to it through GET /api/devices/{id}/desktop/connect.
+type DeviceDesktop struct {
+	State DesktopState `json:"state"`
+	// Reason says why the desktop can't open, while the State is
+	// DesktopStateUnavailable.
+	Reason string `json:"reason,omitempty"`
+	// Enabled says an admin turned the desktop on for this device, which it
+	// needs to open: EnabledBy, at EnabledAt.
+	Enabled   bool       `json:"enabled"`
+	EnabledBy string     `json:"enabledBy,omitempty"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+	// Session is the desktop's kind, such as x11 or wayland, Display its X
+	// display, such as :0, and Owner the login of who is logged in to it, as
+	// far as the device said.
+	Session string `json:"session,omitempty"`
+	Display string `json:"display,omitempty"`
+	Owner   string `json:"owner,omitempty"`
+	// Install is the command that installs x11vnc, while the State is
+	// DesktopStateNotInstalled, and CanInstall says Bield can run it itself:
+	// it logs in as root, or sudo needs no password.
+	Install    string `json:"install,omitempty"`
+	CanInstall bool   `json:"canInstall"`
+	// OpenBy are the logins of the admins who have it open now.
+	OpenBy []string `json:"openBy"`
+	// MaxPerDevice and MaxOpen are how many desktops can be open at once, on
+	// one device and in all, and IdleMinutes how long one stays open with no
+	// key, mouse or paste.
+	MaxPerDevice int `json:"maxPerDevice"`
+	MaxOpen      int `json:"maxOpen"`
+	IdleMinutes  int `json:"idleMinutes"`
+}
+
+// DesktopState says whether a device's desktop can open.
+type DesktopState string
+
+// The states of a DeviceDesktop.
+const (
+	// DesktopStateUnavailable means it can't, or Bield can't tell yet, such
+	// as before SSH access is set up.
+	DesktopStateUnavailable DesktopState = "unavailable"
+	// DesktopStateNotInstalled means it can once x11vnc is installed.
+	DesktopStateNotInstalled DesktopState = "not-installed"
+	DesktopStateReady        DesktopState = "ready"
+)
+
+// SetDesktop is the body of PUT /api/devices/{id}/desktop, which turns the
+// device's desktop on or off, and the response to it. Turning it off closes
+// the desktops open on the device.
+type SetDesktop struct {
+	Enabled bool `json:"enabled"`
+}
+
+// DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
+// which installs x11vnc on the device. A package manager that fails is still
+// a 200, with OK false.
+type DesktopInstall struct {
+	OK bool `json:"ok"`
+	// Command is what Bield ran, or what an admin has to run on the device,
+	// when Manual says Bield can't: sudo wants a password there.
+	Command string `json:"command"`
+	Manual  bool   `json:"manual"`
+	// Output is the end of what the package manager printed.
+	Output string `json:"output,omitempty"`
 }
