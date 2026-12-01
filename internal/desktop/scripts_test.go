@@ -51,8 +51,9 @@ while True:
 `
 
 // sandbox returns a PATH with only the tools the scripts use, from this
-// machine, and loginctl and x11vnc if asked for, as fakes.
-func sandbox(t *testing.T, loginctl, x11vnc bool) string {
+// machine, and loginctl and x11vnc if asked for, as fakes, and the scripts
+// in extra, by name.
+func sandbox(t *testing.T, loginctl, x11vnc bool, extra map[string]string) string {
 	t.Helper()
 	bin := t.TempDir()
 	for _, tool := range []string{"sh", "id", "awk", "ps", "tr", "head", "tail", "mktemp", "rm", "sleep", "cat", "uname", "getent", "cut", "python3", "sudo"} {
@@ -72,6 +73,11 @@ func sandbox(t *testing.T, loginctl, x11vnc bool) string {
 			t.Fatal(err)
 		}
 	}
+	for name, body := range extra {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil { //nolint:gosec // G306: a script to run.
+			t.Fatal(err)
+		}
+	}
 	return bin
 }
 
@@ -82,6 +88,10 @@ type machine struct {
 	sessions         map[string]string
 	// sockets are the X servers in /tmp/.X11-unix, by number.
 	sockets []string
+	// tools are more programs, as scripts by name, and args the script's
+	// arguments.
+	tools map[string]string
+	args  []string
 }
 
 // script returns a command that runs script on m, with fake as $FAKE, and
@@ -110,8 +120,8 @@ func (m machine) script(t *testing.T, ctx context.Context, script string) (*exec
 		t.Cleanup(func() { _ = ln.Close() })
 	}
 	script = strings.ReplaceAll(script, "/tmp/.X11-unix", xdir)
-	cmd := exec.CommandContext(ctx, "sh", "-c", script, "sh") //nolint:gosec // G204: the scripts under test.
-	cmd.Env = []string{"PATH=" + sandbox(t, m.loginctl, m.x11vnc), "HOME=" + fake, "FAKE=" + fake}
+	cmd := exec.CommandContext(ctx, "sh", append([]string{"-c", script, "sh"}, m.args...)...) //nolint:gosec // G204: the scripts under test.
+	cmd.Env = []string{"PATH=" + sandbox(t, m.loginctl, m.x11vnc, m.tools), "HOME=" + fake, "FAKE=" + fake}
 	return cmd, fake
 }
 
@@ -319,6 +329,90 @@ func TestStartScript(t *testing.T) {
 			exit, ok := errors.AsType[*exec.ExitError](err)
 			if !ok || exit.ExitCode() != tt.code || strings.TrimSpace(string(out)) != tt.out {
 				t.Errorf("the script ended with %v and said %q, want status %d and %q", err, out, tt.code, tt.out)
+			}
+		})
+	}
+}
+
+// The start script scales the screen down to fit in its arguments, keeping
+// its shape, with what the machine has to say how big the screen is.
+func TestStartScript_scale(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each fake says the screen is 3000x2000, as its real one prints it, if
+	// it's asked about display :7.
+	xdpyinfo := `#!/bin/sh
+[ "$DISPLAY" = :7 ] || exit 1
+printf 'name of display:    :7\nscreen #0:\n  dimensions:    3000x2000 pixels (762x508 millimeters)\n'
+`
+	xrandr := `#!/bin/sh
+[ "$DISPLAY" = :7 ] || exit 1
+echo 'Screen 0: minimum 320 x 200, current 3000 x 2000, maximum 16384 x 16384'
+echo 'eDP-1 connected primary 3000x2000+0+0 (normal left inverted right x axis y axis) 260mm x 173mm'
+`
+	xwininfo := `#!/bin/sh
+[ "$DISPLAY" = :7 ] || exit 1
+printf 'xwininfo: Window id: 0x5a5 (the root window) (has no name)\n\n  Width: 3000\n  Height: 2000\n'
+`
+	tests := []struct {
+		name  string
+		tools map[string]string
+		args  []string
+		scale string
+	}{
+		{"half", map[string]string{"xdpyinfo": xdpyinfo}, []string{"1500", "1200"}, "0.500"},
+		{"the height decides", map[string]string{"xdpyinfo": xdpyinfo}, []string{"2400", "1000"}, "0.500"},
+		{"xrandr", map[string]string{"xrandr": xrandr}, []string{"1200", "800"}, "0.400"},
+		{"xwininfo", map[string]string{"xwininfo": xwininfo}, []string{"1200", "800"}, "0.400"},
+		{"not below a quarter", map[string]string{"xdpyinfo": xdpyinfo}, []string{"390", "260"}, "0.250"},
+		{"nearly its own size", map[string]string{"xdpyinfo": xdpyinfo}, []string{"2800", "1900"}, ""},
+		{"bigger", map[string]string{"xdpyinfo": xdpyinfo}, []string{"4000", "3000"}, ""},
+		{"no size asked for", map[string]string{"xdpyinfo": xdpyinfo}, nil, ""},
+		{"not numbers", map[string]string{"xdpyinfo": xdpyinfo}, []string{"1500", "1000;x"}, ""},
+		{"nothing says the screen's size", nil, []string{"1500", "1000"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := machine{
+				loginctl: true, x11vnc: true, tools: tt.tools, args: tt.args,
+				sessions: map[string]string{"2": session(u.Username, "x11", ":7", true)},
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			cmd, fake := m.script(t, ctx, startScript)
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = stdin.Close()
+				_ = cmd.Wait()
+			}()
+			if line := readLine(t, bufio.NewReader(stdout)); !strings.HasPrefix(line, "socket=") {
+				t.Fatalf("the script said %q", line)
+			}
+			args, err := os.ReadFile(filepath.Join(fake, "args")) //nolint:gosec // G304: the test's own folder.
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if _, rest, ok := strings.Cut(string(args), "-scale\n"); ok {
+				got, _, _ = strings.Cut(rest, "\n")
+			}
+			if got != tt.scale {
+				t.Errorf("-scale %q, want %q; x11vnc's arguments:\n%s", got, tt.scale, args)
 			}
 		})
 	}

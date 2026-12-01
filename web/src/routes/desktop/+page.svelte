@@ -9,8 +9,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AdminOnly from '#lib/AdminOnly.svelte';
-	import { extraKeys, type DesktopStatus } from '#lib/desktop.js';
+	import { extraKeys, type DesktopQuality, type DesktopStatus } from '#lib/desktop.js';
 	import DesktopView from '#lib/desktop/DesktopView.svelte';
+	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import { live } from '#lib/live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
@@ -31,6 +32,17 @@
 	let view = $state<DesktopView>();
 	let status = $state<DesktopStatus>({ state: 'connecting' });
 	let fit = $state<'fit' | 'actual'>('fit');
+	const quality = new Persisted<DesktopQuality>('bield.desktop.quality', 'fast');
+	/** How fast updates come in, in bytes a second, once the view knows. */
+	let rate = $state<number>();
+
+	function setQuality(q: DesktopQuality) {
+		if (q !== quality.value) {
+			quality.value = q;
+			rate = undefined;
+			view?.reconnect();
+		}
+	}
 
 	let pasteOpen = $state(false);
 	let pasteText = $state('');
@@ -120,7 +132,22 @@
 				<span class="mr-auto flex min-w-0 items-center gap-2 px-1 text-[13px] text-fg-muted">
 					<StatusDot status={dot} />
 					<span class="truncate">{device.name}</span>
+					{#if open && rate !== undefined}
+						<span class="shrink-0 font-mono text-[12px] text-fg-subtle tabular-nums">
+							{rate >= 1_000_000
+								? `${(rate / 1_000_000).toFixed(1)} MB/s`
+								: `${Math.round(rate / 1000)} KB/s`}
+						</span>
+					{/if}
 				</span>
+				<Segmented
+					label="Quality"
+					bind:value={() => quality.value, setQuality}
+					options={[
+						{ value: 'fast', label: 'Fast' },
+						{ value: 'sharp', label: 'Sharp' }
+					]}
+				/>
 				<Segmented
 					label="Size"
 					bind:value={fit}
@@ -155,7 +182,9 @@
 					bind:this={view}
 					deviceId={device.id}
 					scale={fit === 'fit'}
+					quality={quality.value}
 					onstatus={(s) => (status = s)}
+					onrate={(r) => (rate = r)}
 				/>
 				{#if status.state !== 'open'}
 					<div

@@ -37,7 +37,9 @@ type fakeDesktop struct {
 	installs    int
 	installArgs string
 	// starts counts the start scripts, and running those still running.
+	// startArgs are the last one's arguments, quoted.
 	starts, running int
+	startArgs       string
 }
 
 const readyStatus = "system=Linux\nuser=alice\ntype=x11\ndisplay=:0\nowner=alice\nx11vnc=1\npm=apt-get\nsudo=1\n"
@@ -52,6 +54,7 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 	case strings.Contains(cmd, "-unixsock"):
 		f.mu.Lock()
 		f.starts++
+		_, f.startArgs, _ = strings.CutLast(cmd, "' sh ")
 		code := f.startCode
 		f.mu.Unlock()
 		if code != 0 {
@@ -145,8 +148,8 @@ func (e *desktopEnv) messages(t *testing.T) []string {
 
 // dialDesktop serves e on its tailnet, and opens the laptop's desktop as
 // alice, from one of Bield's pages, as noVNC does: the stream of a
-// WebSocket's binary messages.
-func dialDesktop(t *testing.T, e *desktopEnv) (net.Conn, *websocket.Conn) {
+// WebSocket's binary messages. query, if any, goes on the URL.
+func dialDesktop(t *testing.T, e *desktopEnv, query ...string) (net.Conn, *websocket.Conn) {
 	t.Helper()
 	if !e.served {
 		ln, _, err := e.tn.Listen(t.Context())
@@ -160,8 +163,12 @@ func dialDesktop(t *testing.T, e *desktopEnv) (net.Conn, *websocket.Conn) {
 	}
 	client := e.tn.Client(laptopIP)
 	t.Cleanup(client.CloseIdleConnections)
+	u := "ws://" + bieldHost + "/api/devices/laptop/desktop/connect"
+	if len(query) > 0 {
+		u += "?" + query[0]
+	}
 	//nolint:bodyclose // The WebSocket owns the response's body.
-	conn, _, err := websocket.Dial(t.Context(), "ws://"+bieldHost+"/api/devices/laptop/desktop/connect", &websocket.DialOptions{
+	conn, _, err := websocket.Dial(t.Context(), u, &websocket.DialOptions{
 		HTTPClient: client, HTTPHeader: http.Header{"Origin": {bieldOrigin}}, Subprotocols: []string{"binary"},
 	})
 	if err != nil {
@@ -445,6 +452,38 @@ func TestDesktop_connect(t *testing.T) {
 	}
 	if got := e.desktop(t).OpenBy; len(got) != 0 {
 		t.Errorf("OpenBy = %q after they closed", got)
+	}
+}
+
+// The browser's width and height go to the start script, to scale the
+// screen down to, and ones out of range don't.
+func TestDesktop_connectFit(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query, args string
+	}{
+		{"width=1280&height=800", "'1280' '800'"},
+		{"", ""},
+		{"width=1280", ""},
+		{"width=0&height=800", ""},
+		{"width=99999&height=800", ""},
+		{"width=12a&height=800", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+			e := newDesktopEnv(t)
+			e.setUp(t)
+			e.turn(t, true)
+			nc, _ := dialDesktop(t, e, tt.query)
+			handshake(t, nc)
+			e.laptop.mu.Lock()
+			got := e.laptop.startArgs
+			e.laptop.mu.Unlock()
+			if got != tt.args {
+				t.Errorf("the start script's arguments = %q, want %q", got, tt.args)
+			}
+		})
 	}
 }
 

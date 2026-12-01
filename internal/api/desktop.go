@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -327,7 +328,7 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 	defer h.desktopSessions.remove(sess)
 
 	openCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
-	ds, err := h.opts.Desktops.Open(openCtx, d.ID)
+	ds, err := h.opts.Desktops.Open(openCtx, d.ID, desktopFit(r.URL.Query()))
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil {
@@ -348,6 +349,18 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		Kind: string(EventKindDesktop), DeviceID: d.ID, Actor: c.login(),
 		Message: "Closed the desktop of " + name + " after " + roughly(time.Since(started)) + ": " + why,
 	})
+}
+
+// desktopFit reads the size the browser wants the screen scaled down to fit
+// in, from the connect URL's width and height. Without both, or with either
+// out of range, the screen comes at its own size.
+func desktopFit(q url.Values) desktop.Size {
+	w, werr := strconv.Atoi(q.Get("width"))
+	h, herr := strconv.Atoi(q.Get("height"))
+	if werr != nil || herr != nil || w < 1 || h < 1 || w > desktop.MaxSide || h > desktop.MaxSide {
+		return desktop.Size{}
+	}
+	return desktop.Size{Width: w, Height: h}
 }
 
 // bridgeDesktop copies VNC between the browser's nc and the device's ds until

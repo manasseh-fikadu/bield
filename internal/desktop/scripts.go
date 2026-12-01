@@ -102,6 +102,13 @@ const (
 // or else in ~/.Xauthority, and without one it connects as the display's own
 // user may, as to an Xvfb.
 //
+// With a width and a height as its arguments, it scales the screen down to
+// fit in them. x11vnc's -scale WxH would stretch it to that shape, so the
+// script asks xdpyinfo, xrandr or xwininfo how big the screen is and gives
+// -scale a fraction. It doesn't scale for less than a tenth, which isn't
+// worth the blurring, nor below a quarter, where text can't be read even
+// zoomed in, and without one of those tools it sends the screen as it is.
+//
 //nolint:dupword // sh ends nested ifs with fi and fi.
 const startScript = prelude + `find_desktop
 case $stype in
@@ -131,6 +138,30 @@ if [ -z "$xa" ]; then
 	if [ "$sowner" != "$me" ]; then home=$(getent passwd "$sowner" 2>/dev/null | cut -d: -f6); fi
 	if [ -r "$home/.Xauthority" ]; then xa=$home/.Xauthority; fi
 fi
+xrun() {
+	if [ -n "$xa" ]; then DISPLAY=$d XAUTHORITY=$xa "$@"; else DISPLAY=$d "$@"; fi
+}
+scale=''
+if [ $# -ge 2 ] && [ "$1" -gt 0 ] 2>/dev/null && [ "$2" -gt 0 ] 2>/dev/null; then
+	size=''
+	if command -v xdpyinfo >/dev/null 2>&1; then
+		size=$(xrun xdpyinfo 2>/dev/null | awk '$1 == "dimensions:" { print $2; exit }')
+	fi
+	if [ -z "$size" ] && command -v xrandr >/dev/null 2>&1; then
+		size=$(xrun xrandr --current 2>/dev/null | awk '{
+			for (i = 1; i < NF - 2; i++) if ($i == "current") { h = $(i + 3); sub(/,.*/, "", h); print $(i + 1) "x" h; exit }
+		}')
+	fi
+	if [ -z "$size" ] && command -v xwininfo >/dev/null 2>&1; then
+		size=$(xrun xwininfo -root 2>/dev/null | awk '$1 == "Width:" { w = $2 } $1 == "Height:" { h = $2 } END { if (w && h) print w "x" h }')
+	fi
+	scale=$(echo "$size" | awk -F x -v w="$1" -v h="$2" '$1 > 0 && $2 > 0 {
+		f = w / $1
+		if (h / $2 < f) f = h / $2
+		if (f < 0.25) f = 0.25
+		if (f < 0.9) printf "%.3f", f
+	}')
+fi
 umask 077
 dir=$(mktemp -d /tmp/bield-desktop.XXXXXX) || exit 1
 sock=$dir/rfb.sock
@@ -139,6 +170,7 @@ trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; fi; rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 set -- -unixsock "$sock" -rfbport 0 -rfbportv6 0 -display "$d" -once -q -nopw -norc -noremote -ncache 0
 if [ -n "$xa" ]; then set -- "$@" -auth "$xa"; fi
+if [ -n "$scale" ]; then set -- "$@" -scale "$scale"; fi
 x11vnc "$@" >/dev/null </dev/null &
 pid=$!
 i=0

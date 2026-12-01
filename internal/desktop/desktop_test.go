@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,8 @@ func (p *fakeProcess) Close() error {
 type fakeRemote struct {
 	proc    *fakeProcess
 	scripts []string
+	// args are the last Start's arguments.
+	args []string
 	// dial answers DialUnix.
 	dial func(path string) (net.Conn, error)
 	exec func(script string, args []string) ssh.Result
@@ -123,8 +126,9 @@ func (r *fakeRemote) Exec(_ context.Context, _, script string, args ...string) (
 	return r.exec(script, args), nil
 }
 
-func (r *fakeRemote) Start(_ context.Context, _, script string, _ ...string) (desktop.Process, error) {
+func (r *fakeRemote) Start(_ context.Context, _, script string, args ...string) (desktop.Process, error) {
 	r.scripts = append(r.scripts, script)
+	r.args = args
 	return r.proc, nil
 }
 
@@ -156,12 +160,15 @@ func TestOpen(t *testing.T) {
 			return vncServer("RFB 003.008\n"), nil
 		}}
 		go func() { _, _ = io.WriteString(proc.say, "Xlib: some noise\nsocket=/tmp/bield-desktop.abc/rfb.sock\n") }()
-		s, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop")
+		s, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop", desktop.Size{Width: 1280, Height: 800})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if dialed != "/tmp/bield-desktop.abc/rfb.sock" || string(s.Banner[:]) != "RFB 003.008\n" {
 			t.Errorf("dialed %q and read %q", dialed, s.Banner)
+		}
+		if !slices.Equal(r.args, []string{"1280", "800"}) {
+			t.Errorf("the script's arguments = %q, want the size to fit in", r.args)
 		}
 		// The script removes the socket once the hub says it's connected.
 		if got := <-proc.input; got != "connected\n" {
@@ -214,7 +221,7 @@ func TestOpen(t *testing.T) {
 				_, _ = io.WriteString(proc.say, tt.say)
 				_ = proc.say.Close()
 			}()
-			_, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop")
+			_, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop", desktop.Size{})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Open = %v, want %q", err, tt.want)
 			}
@@ -229,7 +236,7 @@ func TestOpen(t *testing.T) {
 		proc := newFakeProcess()
 		r := &fakeRemote{proc: proc, dial: func(string) (net.Conn, error) { return vncServer("HTTP/1.1 400\n"), nil }}
 		go func() { _, _ = io.WriteString(proc.say, "socket=/tmp/s\n") }()
-		if _, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop"); err == nil {
+		if _, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop", desktop.Size{}); err == nil {
 			t.Fatal("Open worked")
 		}
 		<-proc.closed
@@ -241,7 +248,7 @@ func TestOpen(t *testing.T) {
 		r := &fakeRemote{proc: proc}
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
-		if _, err := desktop.NewManager(r, nil).Open(ctx, "laptop"); !errors.Is(err, context.DeadlineExceeded) {
+		if _, err := desktop.NewManager(r, nil).Open(ctx, "laptop", desktop.Size{}); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Open = %v, want the deadline", err)
 		}
 		<-proc.closed

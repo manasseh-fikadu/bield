@@ -9,10 +9,99 @@ export interface DesktopStatus {
 	message?: string;
 }
 
-/** The WebSocket that carries VNC between noVNC and the device's desktop. */
-export function desktopURL(location: { protocol: string; host: string }, deviceId: string): string {
+/**
+ * How a desktop trades sharpness for speed. Fast scales the screen down on
+ * the device to the size of the view, and lowers the JPEG quality when the
+ * link is slow. Sharp sends the screen at its own size.
+ */
+export type DesktopQuality = 'fast' | 'sharp';
+
+/**
+ * The WebSocket that carries VNC between noVNC and the device's desktop. With
+ * fit, the device scales its screen down to fit in it.
+ */
+export function desktopURL(
+	location: { protocol: string; host: string },
+	deviceId: string,
+	fit?: { width: number; height: number }
+): string {
 	const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-	return `${scheme}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/desktop/connect`;
+	const url = `${scheme}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/desktop/connect`;
+	const w = Math.round(fit?.width ?? 0);
+	const h = Math.round(fit?.height ?? 0);
+	return w > 0 && h > 0 ? `${url}?width=${w}&height=${h}` : url;
+}
+
+/**
+ * The JPEG quality, 0 to 9, to ask the device for, given how fast updates
+ * come in, in bytes a second, or null before Bield knows.
+ */
+export function qualityLevel(quality: DesktopQuality, bytesPerSecond: number | null): number {
+	const steps: [number, number][] =
+		quality === 'fast'
+			? [
+					[200_000, 1],
+					[600_000, 3],
+					[2_000_000, 5],
+					[Infinity, 7]
+				]
+			: [
+					[1_000_000, 5],
+					[Infinity, 8]
+				];
+	if (bytesPerSecond === null) {
+		return quality === 'fast' ? 2 : 6;
+	}
+	return steps.find(([below]) => bytesPerSecond < below)?.[1] ?? 7;
+}
+
+/**
+ * LinkMeter measures how fast the device's updates come in. noVNC asks for
+ * an update, waits for it, and asks for the next once it has read it, so the
+ * messages between one request and the next are one update. The time from
+ * its first message to its last is how long it took to arrive, without the
+ * round trip, the wait for the screen to change, or the time noVNC takes to
+ * read and draw it. Updates too small to time are left out.
+ */
+export class LinkMeter {
+	#first: number | null = null;
+	#last = 0;
+	#bytes = 0;
+	#rate: number | null = null;
+
+	/** Bytes a second, averaged over the last few updates, or null before one. */
+	get rate(): number | null {
+		return this.#rate;
+	}
+
+	/** Call with each message noVNC sends. */
+	sent(data: ArrayBufferLike | ArrayBufferView, now: number) {
+		const bytes = ArrayBuffer.isView(data)
+			? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+			: new Uint8Array(data);
+		// A FramebufferUpdateRequest: type 3, and ten bytes long.
+		if (bytes.length !== 10 || bytes[0] !== 3) {
+			return;
+		}
+		if (this.#first !== null && this.#bytes >= 16_000 && this.#last > this.#first) {
+			const sample = (this.#bytes * 1000) / (this.#last - this.#first);
+			this.#rate = this.#rate === null ? sample : (this.#rate + sample) / 2;
+		}
+		this.#first = null;
+		this.#bytes = 0;
+	}
+
+	/** Call with the size of each message that comes in. */
+	received(bytes: number, now: number) {
+		// The first message's bytes came in by the time it's seen, so the time
+		// is from it, and its bytes don't count.
+		if (this.#first === null) {
+			this.#first = now;
+		} else {
+			this.#bytes += bytes;
+			this.#last = now;
+		}
+	}
 }
 
 /**

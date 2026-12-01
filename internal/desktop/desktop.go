@@ -233,12 +233,29 @@ func (s *Session) Close() error {
 	return errors.Join(s.Conn.Close(), s.proc.Close())
 }
 
+// Size is a width and height in pixels.
+type Size struct {
+	Width, Height int
+}
+
+// MaxSide is the largest width or height Open takes as a Size.
+const MaxSide = 16384
+
 // Open starts x11vnc on a machine's desktop, connects to it, and reads the
 // version it says first. ctx bounds all of that; once Open returns, the
 // session lasts until it's closed. Why the desktop can't open is an
 // *UnavailableError, or a *ScriptError if x11vnc failed.
-func (m *Manager) Open(ctx context.Context, deviceID string) (*Session, error) {
-	proc, err := m.remote.Start(ctx, deviceID, startScript)
+//
+// If fit has a width and a height, x11vnc scales the screen down to fit in
+// them, keeping its shape, so a slow link carries fewer pixels. With a zero
+// Size, or if the machine can't say how big its screen is, it sends the
+// screen at its own size.
+func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session, error) {
+	var args []string
+	if fit.Width > 0 && fit.Height > 0 && fit.Width <= MaxSide && fit.Height <= MaxSide {
+		args = []string{strconv.Itoa(fit.Width), strconv.Itoa(fit.Height)}
+	}
+	proc, err := m.remote.Start(ctx, deviceID, startScript, args...)
 	if err != nil {
 		return nil, err
 	}

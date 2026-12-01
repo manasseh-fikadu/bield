@@ -3,7 +3,8 @@
 	x11vnc on the device. Why the hub couldn't open it comes as a VNC security
 	failure, with the reason. noVNC handles the mouse, the keyboard while the
 	screen has focus, and touch: a tap clicks, a long press right-clicks and
-	two fingers scroll. Call reconnect() to open it again.
+	two fingers scroll. Call reconnect() to open it again, which takes a new
+	quality.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -13,6 +14,9 @@
 		desktopURL,
 		keysymFor,
 		keysymsFor,
+		LinkMeter,
+		qualityLevel,
+		type DesktopQuality,
 		type DesktopStatus
 	} from '#lib/desktop.js';
 
@@ -20,10 +24,14 @@
 		deviceId: string;
 		/** Scale the screen to fit, or show it at its own size, scrolling. */
 		scale: boolean;
+		/** Read when the desktop connects. */
+		quality: DesktopQuality;
 		onstatus: (status: DesktopStatus) => void;
+		/** How fast updates come in, in bytes a second, once Bield knows. */
+		onrate?: (bytesPerSecond: number) => void;
 	}
 
-	let { deviceId, scale, onstatus }: Props = $props();
+	let { deviceId, scale, quality, onstatus, onrate }: Props = $props();
 
 	let host: HTMLDivElement;
 	let keyboard: HTMLTextAreaElement;
@@ -45,10 +53,34 @@
 		rfb = undefined;
 		end(old);
 		onstatus({ state: 'connecting' });
-		const r = new RFB(host, desktopURL(location, deviceId), { wsProtocols: ['binary'] });
+		const q = quality;
+		const fit = q === 'fast' ? { width: host.clientWidth, height: host.clientHeight } : undefined;
+		const ws = new WebSocket(desktopURL(location, deviceId, fit), ['binary']);
+		const meter = new LinkMeter();
+		ws.addEventListener('message', (e: MessageEvent<ArrayBuffer | Blob>) => {
+			meter.received(e.data instanceof Blob ? e.data.size : e.data.byteLength, performance.now());
+		});
+		const send = ws.send.bind(ws);
+		ws.send = (data) => {
+			if (typeof data !== 'string' && !(data instanceof Blob)) {
+				const before = meter.rate;
+				meter.sent(data, performance.now());
+				const after = meter.rate;
+				if (after !== null && after !== before) {
+					onrate?.(after);
+					const level = qualityLevel(q, after);
+					// noVNC asks the device for the new quality right away.
+					if (rfb === r && r.qualityLevel !== level) {
+						r.qualityLevel = level;
+					}
+				}
+			}
+			send(data);
+		};
+		const r = new RFB(host, ws);
 		r.scaleViewport = scale;
 		r.background = 'var(--color-canvas, #0b0c0d)';
-		r.qualityLevel = 6;
+		r.qualityLevel = qualityLevel(q, null);
 		r.compressionLevel = 2;
 		let failed = false;
 		left = false;
@@ -149,8 +181,11 @@
 	});
 
 	onMount(() => {
-		reconnect();
+		// The page sizes the view after this mounts, and Fast asks the device
+		// for the view's size, so it connects once that's laid out.
+		const frame = requestAnimationFrame(() => reconnect());
 		return () => {
+			cancelAnimationFrame(frame);
 			const r = rfb;
 			rfb = undefined;
 			end(r);
