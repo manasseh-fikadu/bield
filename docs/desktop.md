@@ -32,12 +32,33 @@ Flip **Allow** on the **Desktop** card, then press **Open desktop**. It opens on
 
 On the desktop's page:
 
+- **Fast** and **Sharp** pick how much the screen costs to send (see [Slow networks](#slow-networks)). Changing it reconnects.
 - **Fit** scales the screen to the window. **1:1** shows it at its own size, and you scroll to see the rest.
 - **Paste** sends text to the desktop's clipboard, to paste there with Ctrl+V, or types it key by key, for apps that don't read the clipboard.
 - **Ctrl+Alt+Del**, **Full screen** and **Disconnect** do what they say.
 - **Keyboard** brings up a phone's keyboard, whose keys go to the desktop, and phones get a row of keys a phone keyboard lacks: Esc, Tab and the arrows. A tap clicks, a long press right-clicks, and two fingers scroll.
 
 When a desktop can't open, the page says why: the desktop is off, SSH isn't set up, no one is logged in, the session is Wayland, it's another user's, or x11vnc failed and what it said.
+
+## Slow networks
+
+Every change on the screen travels from the machine to the hub and on to your browser, so a desktop is only as quick as the slower of those two links, and the hub's distance from both counts twice. **Fast**, the default, keeps that small:
+
+- **The machine scales its screen down** to the size of the view before sending it, with x11vnc's `-scale`, keeping its shape. Bield asks `xdpyinfo`, `xrandr` or `xwininfo` on the machine how big the screen is; without any of them, the screen comes at its own size. It doesn't scale below a quarter, or for less than a tenth. A 3000×2000 laptop screen in a 1500×1000 view is a quarter of the pixels.
+- **The JPEG quality follows the link.** The page times how fast each large update comes in and lowers the quality on a slow link, down to 1 of 9 under 200 KB/s, and raises it on a fast one. The toolbar shows the speed it measured.
+
+**Sharp** sends the screen at its own size and quality 5 to 8, for a fast network or small text. Your choice is kept in the browser.
+
+What it saves, for a full screen of text on a 3000×2000 screen, measured with x11vnc 0.9.17:
+
+| | Bytes |
+| --- | --- |
+| Its own size, quality 6 | 620–660 KB |
+| Half size, quality 6 | 254 KB |
+| Half size, quality 2 | 135–154 KB |
+| Half size, quality 0 | 88–100 KB |
+
+At 190 KB/s, a full screen takes about 3.3 seconds at its own size and about half a second at half size with low quality. A single change, such as a key you type, still takes a round trip from the browser to the machine and back through the hub. A hub near the machines it reaches makes that shorter.
 
 ## Limits
 
@@ -57,7 +78,7 @@ x11vnc runs with `-rfbport 0 -rfbportv6 0`, which turns off both of its TCP port
 
 Bield needs sshd to forward Unix sockets, which it does unless `AllowStreamLocalForwarding no` is in `sshd_config`. With [Tailscale SSH](ssh.md#two-ways-to-log-in), it works when the tailnet's control server allows port forwarding for the rule that lets Bield in. Headscale allows it for `accept` rules. It hasn't been tried with Tailscale's own control server yet.
 
-x11vnc finds the display's `XAUTHORITY` in the environment of a process of the desktop's user, or else in `~/.Xauthority`, and runs with the client-side cache off (`-ncache 0`), so the screen is its own size.
+x11vnc finds the display's `XAUTHORITY` in the environment of a process of the desktop's user, or else in `~/.Xauthority`, and runs with the client-side cache off (`-ncache 0`), so the screen isn't padded with a cache area. The page asks for the size to scale to in the connect URL (`/api/devices/{id}/desktop/connect?width=…&height=…`).
 
 ## Wayland, Macs, Windows and servers
 
