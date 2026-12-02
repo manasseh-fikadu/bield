@@ -168,12 +168,24 @@ export function keysymsFor(text: string): number[] {
 	return out;
 }
 
-/** Keys the phone keyboard has buttons for, which a phone's own keyboard lacks. */
-export const extraKeys: { label: string; keysym: number }[] = [
-	{ label: 'Esc', keysym: 0xff1b },
-	{ label: 'Tab', keysym: 0xff09 },
-	{ label: '←', keysym: 0xff51 },
-	{ label: '↑', keysym: 0xff52 },
-	{ label: '↓', keysym: 0xff54 },
-	{ label: '→', keysym: 0xff53 }
+/**
+ * Keys the phone keyboard has buttons for, which a phone's own keyboard
+ * lacks, with their keysyms for VNC and scancodes for RDP.
+ */
+export const extraKeys: { label: string; keysym: number; scancode: number }[] = [
+	{ label: 'Esc', keysym: 0xff1b, scancode: 0x01 },
+	{ label: 'Tab', keysym: 0xff09, scancode: 0x0f },
+	{ label: '←', keysym: 0xff51, scancode: 0xe04b },
+	{ label: '↑', keysym: 0xff52, scancode: 0xe048 },
+	{ label: '↓', keysym: 0xff54, scancode: 0xe050 },
+	{ label: '→', keysym: 0xff53, scancode: 0xe04d }
 ];
+
+/**
+ * The WebSocket that carries RDP between IronRDP and the device's desktop,
+ * which POST /api/devices/{id}/desktop/rdp opened.
+ */
+export function rdpURL(location: { protocol: string; host: string }, deviceId: string): string {
+	const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+	return `${scheme}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/desktop/rdp`;
+}

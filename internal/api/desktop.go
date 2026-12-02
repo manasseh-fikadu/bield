@@ -73,7 +73,7 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := DeviceDesktop{
-		State: DesktopStateUnavailable, OpenBy: []string{},
+		State: DesktopStateUnavailable, OpenBy: []string{}, Protocol: DesktopProtocolVNC,
 		MaxPerDevice: desktopMaxPerDevice, MaxOpen: desktopMaxOpen, IdleMinutes: int(desktopIdle / time.Minute),
 	}
 	if h.opts.Demo {
@@ -120,6 +120,10 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 	state, reason := st.State()
 	out.State, out.Reason = DesktopState(state), reason
 	out.Session, out.Display, out.Owner = st.Type, st.Display, st.Owner
+	out.Protocol, out.Server = DesktopProtocol(st.Protocol()), st.Server()
+	if st.IsWayland() {
+		out.Desktop = st.Wayland.Desktop
+	}
 	if st.System == "Darwin" {
 		out.Session = "macos"
 		if st.Owner == "root" {
@@ -225,10 +229,7 @@ func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusOK, out)
 		return
 	}
-	what := "x11vnc"
-	if st.IsVirtual() {
-		what = "a virtual desktop (" + strings.Join(st.VirtualPackages(), ", ") + ")"
-	}
+	what := st.Installing()
 	res, err := h.opts.Desktops.Install(ctx, d, st)
 	out.Output = res
 	name := h.deviceName(r, d)
@@ -468,6 +469,10 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = ds.Close() }()
+	if ds.RDP() != nil {
+		refuse("This desktop speaks RDP, not VNC. Reload the page to open it")
+		return
+	}
 	name := h.deviceName(r, d.ID)
 	greetCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
 	err = ds.Greet(greetCtx, nc)
@@ -613,6 +618,8 @@ func plural(n int, what string) string {
 type desktopSessions struct {
 	mu   sync.Mutex
 	open map[*desktopSession]struct{}
+	// pending are the RDP desktops waiting for their browser, by token.
+	pending map[string]*pendingRDP
 }
 
 // desktopSession is a desktop an admin has open.

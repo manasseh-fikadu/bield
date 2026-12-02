@@ -1,7 +1,7 @@
 <!--
 	A device's desktop in the browser: whether admins may open it, whether it
-	can open, what installs x11vnc on Linux, or a virtual desktop on a machine
-	no one is logged in to, whether that runs, and who has it open. The
+	can open, what installs x11vnc on Linux, wayvnc or KRdp on Wayland, or a
+	virtual desktop on a machine no one is logged in to, whether that runs, and who has it open. The
 	desktop opens on a page of its own. Only admins see it.
 -->
 <script lang="ts">
@@ -52,6 +52,8 @@
 
 	const openBy = $derived(desktop?.openBy.join(', ') ?? '');
 	const virtual = $derived(desktop?.session === 'virtual' ? desktop.virtual : undefined);
+	/** What serves the desktop, which is what an install installs. */
+	const server = $derived(desktop?.server || 'x11vnc');
 
 	/** Counts the requests for an answer, so one that a newer request overtook is dropped. */
 	let seq = 0;
@@ -198,10 +200,17 @@
 									? 'macOS Screen Sharing'
 									: desktop.session === 'virtual'
 										? 'Virtual desktop'
-										: desktop.session}{desktop.display
+										: desktop.session === 'wayland'
+											? `Wayland${desktop.desktop ? ` (${desktop.desktop})` : ''}`
+											: desktop.session}{desktop.display
 								? ` on ${desktop.display}`
 								: ''}{desktop.owner ? `, ${desktop.owner}'s` : ''}
 						</span>
+					</DataRow>
+				{/if}
+				{#if desktop.server && desktop.session !== 'macos'}
+					<DataRow label="Through">
+						{desktop.server} over {desktop.protocol === 'rdp' ? 'RDP' : 'VNC'}
 					</DataRow>
 				{/if}
 				{#if virtual && desktop.state === 'ready'}
@@ -250,15 +259,21 @@
 					{/if}
 				{:else if desktop.state === 'not-installed'}
 					<p>
-						The desktop needs x11vnc on the device. Bield starts it over SSH when you open the
-						desktop, and stops it when you close it.
+						{#if server === 'KRdp'}
+							KDE's Wayland desktop needs KRdp on the device. Bield starts it over SSH when you open
+							the desktop, listening only on the device itself with a one-time password, and stops
+							it when you close it.
+						{:else}
+							The desktop needs {server} on the device. Bield starts it over SSH when you open the desktop,
+							and stops it when you close it.
+						{/if}
 					</p>
 					{#if desktop.install}
 						<Button
 							variant={desktop.enabled ? 'primary' : 'secondary'}
 							onclick={() => ((installed = null), (installOpen = true))}
 						>
-							Install x11vnc
+							Install {server}
 						</Button>
 					{/if}
 				{:else if desktop.enabled}
@@ -281,6 +296,12 @@
 							>Remove</Button
 						>
 					</div>
+				{/if}
+				{#if desktop.server === 'GNOME Remote Desktop' && desktop.state === 'ready'}
+					<p class="text-[12px] text-fg-subtle">
+						Opening it signs in with the user name and password set in GNOME's Desktop Sharing,
+						which Bield reads on the device and doesn't keep. GNOME shows that the screen is shared.
+					</p>
 				{/if}
 				{#if desktop.session === 'macos' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
@@ -372,7 +393,7 @@
 	bind:open={installOpen}
 	title={virtual
 		? `Install a virtual desktop on ${device.name}?`
-		: `Install x11vnc on ${device.name}?`}
+		: `Install ${server} on ${device.name}?`}
 >
 	{#if desktop?.install}
 		<div class="space-y-3 text-[13px] text-fg-muted">

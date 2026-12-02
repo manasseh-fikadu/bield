@@ -45,7 +45,7 @@ Commands that talk to a running Bield:
   desktop <device>                      show whether a device's desktop can open (admins)
   desktop enable <device>               let admins open a device's desktop (admins)
   desktop disable <device>              stop admins opening a device's desktop (admins)
-  desktop install <device>              install x11vnc on a device for its desktop, or a virtual desktop (admins)
+  desktop install <device>              install what a device's desktop needs: x11vnc, wayvnc, KRdp or a virtual desktop (admins)
   desktop stop <device>                 stop a device's virtual desktop (admins)
   desktop remove <device>               remove a device's virtual desktop (admins)
   ai watch                              turn on watching the AI tools on every machine that has an agent (admins)

@@ -25,6 +25,9 @@ func TestStatus_State(t *testing.T) {
 		change(&st)
 		return st
 	}
+	wayland := func(w desktop.Wayland) desktop.Status {
+		return with(func(s *desktop.Status) { s.Type, s.Wayland = "wayland", w })
+	}
 	tests := []struct {
 		name   string
 		st     desktop.Status
@@ -35,7 +38,19 @@ func TestStatus_State(t *testing.T) {
 		{"a Mac", desktop.Status{System: "Darwin", User: "alice", Owner: "alice", ScreenSharing: true}, desktop.StateReady, ""},
 		{"a Mac without Screen Sharing", desktop.Status{System: "Darwin", User: "alice", Owner: "alice"}, desktop.StateUnavailable, desktop.ReasonScreenSharing},
 		{"FreeBSD", with(func(s *desktop.Status) { s.System = "FreeBSD" }), desktop.StateUnavailable, desktop.ReasonNotLinux},
-		{"Wayland", with(func(s *desktop.Status) { s.Type = "wayland" }), desktop.StateUnavailable, desktop.ReasonWayland},
+		{"Wayland with no session found", with(func(s *desktop.Status) { s.Type = "wayland" }), desktop.StateUnavailable, desktop.ReasonNoWaylandSession},
+		{"sway with wayvnc", wayland(desktop.Wayland{Kind: desktop.KindWlroots, Found: true, WayVNC: true}), desktop.StateReady, ""},
+		{"sway without wayvnc", wayland(desktop.Wayland{Kind: desktop.KindWlroots, Found: true}), desktop.StateNotInstalled, ""},
+		{"sway without wayvnc, and no known package manager", with(func(s *desktop.Status) {
+			s.Type, s.PackageManager, s.Wayland = "wayland", "", desktop.Wayland{Kind: desktop.KindWlroots, Found: true}
+		}), desktop.StateUnavailable, "Install wayvnc with it"},
+		{"KDE with KRdp", wayland(desktop.Wayland{Kind: desktop.KindKDE, Found: true, KRDP: true, OpenSSL: true}), desktop.StateReady, ""},
+		{"KDE without openssl", wayland(desktop.Wayland{Kind: desktop.KindKDE, Found: true, KRDP: true}), desktop.StateNotInstalled, ""},
+		{"GNOME with Desktop Sharing", wayland(desktop.Wayland{Kind: desktop.KindGNOME, Found: true, GRDCtl: true, GRD: desktop.GRD{Enabled: true, Credentials: true}}), desktop.StateReady, ""},
+		{"GNOME without GNOME Remote Desktop", wayland(desktop.Wayland{Kind: desktop.KindGNOME, Found: true}), desktop.StateUnavailable, desktop.ReasonNoGRD},
+		{"GNOME with Desktop Sharing off", wayland(desktop.Wayland{Kind: desktop.KindGNOME, Found: true, GRDCtl: true}), desktop.StateUnavailable, desktop.ReasonGRDOff},
+		{"GNOME without credentials", wayland(desktop.Wayland{Kind: desktop.KindGNOME, Found: true, GRDCtl: true, GRD: desktop.GRD{Enabled: true}}), desktop.StateUnavailable, desktop.ReasonGRDOff},
+		{"GNOME view only", wayland(desktop.Wayland{Kind: desktop.KindGNOME, Found: true, GRDCtl: true, GRD: desktop.GRD{Enabled: true, Credentials: true, ViewOnly: true}}), desktop.StateUnavailable, desktop.ReasonGRDViewOnly},
 		{"no one logged in", with(func(s *desktop.Status) { s.Type, s.Owner = "", "" }), desktop.StateNotInstalled, ""},
 		{"no one logged in, and no known package manager", with(func(s *desktop.Status) { s.Type, s.Owner, s.PackageManager = "", "", "" }), desktop.StateUnavailable, desktop.ReasonNoVirtualManager},
 		{"a virtual desktop installed", with(func(s *desktop.Status) {
@@ -49,7 +64,9 @@ func TestStatus_State(t *testing.T) {
 		{"a virtual desktop running", with(func(s *desktop.Status) { s.Type, s.Owner, s.Virtual.Display = "", "", ":10" }), desktop.StateReady, ""},
 		{"another user's desktop", with(func(s *desktop.Status) { s.Owner = "bob" }), desktop.StateUnavailable, "belongs to bob"},
 		{"root opens anyone's", with(func(s *desktop.Status) { s.User, s.Root, s.Owner = "root", true, "bob" }), desktop.StateReady, ""},
-		{"Wayland comes before the owner", with(func(s *desktop.Status) { s.Type, s.Owner = "wayland", "bob" }), desktop.StateUnavailable, desktop.ReasonWayland},
+		{"root can't open someone else's Wayland desktop", with(func(s *desktop.Status) {
+			s.User, s.Root, s.Owner, s.Type = "root", true, "bob", "wayland"
+		}), desktop.StateUnavailable, "on Wayland, Bield only opens its own user's desktop"},
 		{"no x11vnc", with(func(s *desktop.Status) { s.X11VNC = false }), desktop.StateNotInstalled, ""},
 		{"no x11vnc and no known package manager", with(func(s *desktop.Status) { s.X11VNC, s.PackageManager = false, "" }), desktop.StateUnavailable, desktop.ReasonNoManager},
 	}
@@ -259,7 +276,14 @@ func TestOpen(t *testing.T) {
 		// unavailable says the error is an *UnavailableError.
 		unavailable bool
 	}{
-		{name: "Wayland", code: 3, want: desktop.ReasonWayland, unavailable: true},
+		{name: "no Wayland session", code: 3, want: desktop.ReasonNoWaylandSession, unavailable: true},
+		{name: "no wayvnc", code: 14, want: "wayvnc isn't installed", unavailable: true},
+		{name: "wayvnc failed", code: 15, stderr: "ERROR: Virtual Pointer protocol not supported by compositor.\n", want: "wayvnc stopped as it started: ERROR: Virtual Pointer"},
+		{name: "GNOME Remote Desktop isn't installed", code: 17, want: desktop.ReasonNoGRD, unavailable: true},
+		{name: "Desktop Sharing is off", code: 18, want: desktop.ReasonGRDOff, unavailable: true},
+		{name: "Remote Control is off", code: 19, want: desktop.ReasonGRDViewOnly, unavailable: true},
+		{name: "no KRdp", code: 20, want: "KRdp", unavailable: true},
+		{name: "KRdp failed", code: 22, stderr: "A valid TLS certificate is required\n", want: "KRdp stopped as it started: A valid TLS"},
 		{name: "no x11vnc", code: 4, want: "x11vnc isn't installed", unavailable: true},
 		{name: "no desktop", code: 5, want: desktop.ReasonNoDesktop, unavailable: true},
 		{name: "no virtual desktop", code: 10, want: "virtual desktop isn't installed", unavailable: true},
@@ -542,4 +566,73 @@ func TestSession_GreetMac(t *testing.T) {
 			t.Errorf("Greet = %v, want the deadline", err)
 		}
 	})
+}
+
+func TestOpen_rdp(t *testing.T) {
+	t.Parallel()
+	proc := newFakeProcess()
+	var dialed string
+	server, client := net.Pipe()
+	defer func() { _ = server.Close() }()
+	r := &fakeRemote{proc: proc, dialTCP: func(addr string) (net.Conn, error) {
+		dialed = addr
+		return client, nil
+	}}
+	go func() {
+		_, _ = io.WriteString(proc.say, "rdpserver=kde\nrdpuser=bield\nrdppass=0123abcd\nrdp=13390\n")
+	}()
+	s, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop", desktop.Size{Width: 1280, Height: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if dialed != "127.0.0.1:13390" {
+		t.Errorf("dialed %q", dialed)
+	}
+	if got := s.RDP(); got == nil || *got != (desktop.RDP{Username: "bield", Password: "0123abcd"}) {
+		t.Errorf("RDP() = %+v", got)
+	}
+	select {
+	case got := <-proc.input:
+		t.Errorf("the hub told the script %q", got)
+	default:
+	}
+
+	t.Run("a GNOME that isn't listening", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		r := &fakeRemote{proc: proc, dialTCP: func(string) (net.Conn, error) {
+			return nil, &ssh.SocketError{Path: "127.0.0.1:3389", Err: errors.New("connection refused")}
+		}}
+		go func() { _, _ = io.WriteString(proc.say, "rdpserver=gnome\nrdpuser=a\nrdppass=b\nrdp=3389\n") }()
+		_, err := desktop.NewManager(r, nil).Open(t.Context(), "laptop", desktop.Size{})
+		if u, ok := errors.AsType[*desktop.UnavailableError](err); !ok || !strings.Contains(u.Reason, "GNOME Remote Desktop isn't listening on port 3389") {
+			t.Errorf("Open = %v", err)
+		}
+	})
+}
+
+func TestStatus_Command_wayland(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		w    desktop.Wayland
+		pm   string
+		want string
+	}{
+		{"wayvnc", desktop.Wayland{Kind: desktop.KindWlroots}, "apt-get", "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y wayvnc"},
+		{"KRdp and openssl", desktop.Wayland{Kind: desktop.KindKDE}, "dnf", "sudo dnf install -y krdp openssl"},
+		{"KRdp alone", desktop.Wayland{Kind: desktop.KindKDE, OpenSSL: true}, "pacman", "sudo pacman -S --noconfirm krdp"},
+		{"nothing for GNOME", desktop.Wayland{Kind: desktop.KindGNOME}, "apt-get", ""},
+		{"nothing missing", desktop.Wayland{Kind: desktop.KindWlroots, WayVNC: true}, "apt-get", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			st := desktop.Status{System: "Linux", Type: "wayland", PackageManager: tt.pm, Wayland: tt.w}
+			if got := st.Command(); got != tt.want {
+				t.Errorf("Command() = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

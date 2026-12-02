@@ -4015,11 +4015,13 @@ export interface EditorOpen {
 /**
  * DeviceDesktop is a device's desktop in the browser, for admins: the
  * response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
- * SSH for each session, on the desktop someone is logged in to, or with no
- * one logged in, it runs a virtual desktop, and on a Mac it connects to
- * Screen Sharing over SSH. The browser speaks VNC to it
- * through GET /api/devices/{id}/desktop/connect, and signs in to a Mac with
- * an account's name and password.
+ * SSH for each session, on the desktop someone is logged in to, or wayvnc on
+ * a wlroots Wayland desktop, or with no one logged in, it runs a virtual
+ * desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
+ * speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+ * signs in to a Mac with an account's name and password. GNOME and KDE on
+ * Wayland have their own RDP servers, which the browser speaks RDP to
+ * through POST and then GET /api/devices/{id}/desktop/rdp.
  */
 export interface DeviceDesktop {
   state: DesktopState;
@@ -4044,8 +4046,20 @@ export interface DeviceDesktop {
   display?: string;
   owner?: string;
   /**
-   * Install is the command that installs x11vnc, or the virtual desktop's
-   * packages, while the State is DesktopStateNotInstalled, and CanInstall
+   * Desktop is a Wayland desktop's own name for itself, such as GNOME,
+   * KDE or sway.
+   */
+  desktop?: string;
+  /**
+   * Protocol is how the browser speaks to the desktop, and Server what
+   * serves it, such as x11vnc, wayvnc, GNOME Remote Desktop or KRdp.
+   */
+  protocol: DesktopProtocol;
+  server?: string;
+  /**
+   * Install is the command that installs x11vnc, what a Wayland desktop
+   * needs or the virtual desktop's packages, while the State is
+   * DesktopStateNotInstalled, and CanInstall
    * says Bield can run it itself: it logs in as root, or sudo needs no
    * password.
    */
@@ -4092,6 +4106,28 @@ export interface VirtualDesktop {
    * uninstalls.
    */
   packages: string[];
+}
+/**
+ * DesktopProtocol is how the browser speaks to a device's desktop.
+ */
+export const DesktopProtocolVNC = "vnc";
+export const DesktopProtocolRDP = "rdp";
+/**
+ * The protocols of a DeviceDesktop.
+ */
+export type DesktopProtocol = typeof DesktopProtocolVNC | typeof DesktopProtocolRDP;
+/**
+ * DesktopRDP is the response to POST /api/devices/{id}/desktop/rdp, which
+ * opens an RDP desktop: GNOME's Desktop Sharing, or KRdp, which Bield
+ * starts on the device with a one-time password. The browser signs in with
+ * Username and Password, which Bield doesn't keep, through the WebSocket at
+ * GET /api/devices/{id}/desktop/rdp, passing Token as RDCleanPath's
+ * proxy_auth, within a minute.
+ */
+export interface DesktopRDP {
+  token: string;
+  username: string;
+  password: string;
 }
 /**
  * DesktopState says whether a device's desktop can open.

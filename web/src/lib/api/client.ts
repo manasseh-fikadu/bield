@@ -16,6 +16,7 @@ import type {
 	ChannelDelivery,
 	ChannelInput,
 	DesktopInstall,
+	DesktopRDP,
 	DesktopRemove,
 	DesktopStop,
 	DeviceDesktop,
@@ -360,6 +361,15 @@ export function stopDesktop(id: string): Promise<DesktopStop> {
  */
 export function removeVirtualDesktop(id: string): Promise<DesktopRemove> {
 	return mutate('DELETE', desktopPath(id, '/virtual'));
+}
+
+/**
+ * Opens a device's RDP desktop, and answers how the browser signs in to it
+ * and the token for the WebSocket that carries it, which it has a minute to
+ * open. The desktop page says why it fails, so no toast does. Admins only.
+ */
+export function openRdp(id: string): Promise<DesktopRDP> {
+	return request('POST', desktopPath(id, '/rdp'));
 }
 
 function checkPath(id: string): string {

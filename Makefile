@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .DEFAULT_GOAL := help
-.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load lint types prices code-server clean
+.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load lint types prices code-server ironrdp clean
 
 ## build: build ./bield with the web UI embedded
 build: web
@@ -88,7 +88,7 @@ load:
 ## lint: run golangci-lint, shellcheck and prettier
 lint: web/node_modules site/node_modules site/docs-site/node_modules
 	golangci-lint run ./...
-	shellcheck agent/*.sh install.sh .github/scripts/*.sh
+	shellcheck agent/*.sh install.sh .github/scripts/*.sh web/scripts/*.sh
 	cd web && $(BUN) run lint
 	cd site && $(BUN) run lint
 	cd site/docs-site && $(BUN) run lint
@@ -104,6 +104,10 @@ prices:
 ## code-server: pin the latest code-server release, and its SHA-256s, in internal/editor/release.json
 code-server:
 	$(GO) run ./internal/editor/gen
+
+## ironrdp: rebuild IronRDP's WebAssembly client, for the RDP desktop, in Docker (DOCKER="sudo docker" if need be)
+ironrdp:
+	web/scripts/ironrdp.sh
 
 ## clean: remove build output
 clean:

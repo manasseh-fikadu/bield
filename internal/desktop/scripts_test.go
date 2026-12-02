@@ -58,7 +58,7 @@ func sandbox(t *testing.T, loginctl, x11vnc bool, extra map[string]string) strin
 	bin := t.TempDir()
 	for _, tool := range []string{
 		"sh", "id", "awk", "ps", "tr", "head", "tail", "mktemp", "rm", "sleep", "cat", "uname", "getent", "cut", "python3", "sudo",
-		"setsid", "od", "date", "mkdir", "rmdir", "chmod", "cp", "grep",
+		"setsid", "od", "date", "mkdir", "rmdir", "chmod", "cp", "grep", "sed", "env",
 	} {
 		path, err := exec.LookPath(tool)
 		if err != nil {
@@ -98,6 +98,8 @@ type machine struct {
 	// arguments.
 	tools map[string]string
 	args  []string
+	// files are more files in $FAKE, by name.
+	files map[string]string
 }
 
 // script returns a command that runs script on m, with fake as $FAKE, and
@@ -110,6 +112,11 @@ func (m machine) script(t *testing.T, ctx context.Context, script string) (*exec
 	}
 	for id, body := range m.sessions {
 		if err := os.WriteFile(filepath.Join(fake, "sessions", id), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range m.files {
+		if err := os.WriteFile(filepath.Join(fake, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

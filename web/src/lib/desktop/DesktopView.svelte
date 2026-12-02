@@ -158,6 +158,11 @@
 		rfb?.sendKey(keysym, null);
 	}
 
+	/** Gives the desktop the keyboard. */
+	export function focus() {
+		rfb?.focus();
+	}
+
 	/** Brings up a phone's keyboard, whose keys go to the desktop. */
 	export function showKeyboard() {
 		keyboard.focus();

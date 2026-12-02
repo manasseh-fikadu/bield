@@ -17,7 +17,14 @@ import (
 // Nothing from loginctl is ever run as code: each line is split at the first
 // "=". find_desktop skips the virtual desktop's display: read_virtual sets
 // vpid, vdisplay, vrun and vsince from its session file, and vup if it runs
-// (see virtualSession).
+// (see virtualSession). sdesk is the session's desktop, such as GNOME.
+//
+// wayland_env finds a Wayland session's socket, wd in the folder rd, its
+// D-Bus session bus and XDG_CURRENT_DESKTOP in the environment of one of the
+// SSH user's processes, since the SSH session has none of them, and sets kind
+// to how Bield opens it: gnome and kde through their RDP servers, and
+// wlroots, any other compositor, through wayvnc. grd_status runs GNOME
+// Remote Desktop's grdctl status on that bus, in English.
 const prelude = `me=$(id -un)
 uid=$(id -u)
 vstate=$HOME/.local/state/bield-desktop
@@ -42,10 +49,10 @@ read_virtual() {
 }
 find_desktop() {
 	read_virtual || :
-	stype='' sdisplay='' sowner='' best=-1
+	stype='' sdisplay='' sowner='' sdesk='' best=-1
 	if command -v loginctl >/dev/null 2>&1; then
 		for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
-			Name='' Type='' Display='' Active='' Remote='' Class=''
+			Name='' Type='' Display='' Active='' Remote='' Class='' Desktop=''
 			while IFS='=' read -r k v; do
 				case $k in
 				Name) Name=$v ;;
@@ -54,9 +61,10 @@ find_desktop() {
 				Active) Active=$v ;;
 				Remote) Remote=$v ;;
 				Class) Class=$v ;;
+				Desktop) Desktop=$v ;;
 				esac
 			done <<EOF
-$(loginctl show-session "$s" -p Name -p Type -p Display -p Active -p Remote -p Class 2>/dev/null)
+$(loginctl show-session "$s" -p Name -p Type -p Display -p Active -p Remote -p Class -p Desktop 2>/dev/null)
 EOF
 			[ "$Class" = user ] && [ "$Remote" != yes ] || continue
 			case $Type in x11 | wayland | mir) ;; *) continue ;; esac
@@ -64,7 +72,7 @@ EOF
 			if [ "$Active" = yes ]; then score=2; fi
 			if [ "$Name" = "$me" ]; then score=$((score + 1)); fi
 			if [ "$score" -gt "$best" ]; then
-				best=$score stype=$Type sdisplay=$Display sowner=$Name
+				best=$score stype=$Type sdisplay=$Display sowner=$Name sdesk=$Desktop
 			fi
 		done
 	fi
@@ -79,12 +87,49 @@ EOF
 		done
 	fi
 }
+wayland_env() {
+	wd='' rd='' bus='' cur=''
+	for pid in $(ps -o pid= -u "$me" 2>/dev/null); do
+		found=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk '
+			/^WAYLAND_DISPLAY=/ { w = substr($0, 17) }
+			/^XDG_RUNTIME_DIR=/ { r = substr($0, 17) }
+			/^DBUS_SESSION_BUS_ADDRESS=/ { b = substr($0, 26) }
+			/^XDG_CURRENT_DESKTOP=/ { c = substr($0, 21) }
+			END { if (w != "") { print w; print r; print b; print c } }')
+		[ -n "$found" ] || continue
+		wd=$(echo "$found" | sed -n 1p) rd=$(echo "$found" | sed -n 2p)
+		bus=$(echo "$found" | sed -n 3p) cur=$(echo "$found" | sed -n 4p)
+		[ -n "$rd" ] || rd=/run/user/$uid
+		case $wd in /*) sock=$wd ;; *) sock=$rd/$wd ;; esac
+		[ -S "$sock" ] && break
+		wd=''
+	done
+	[ -n "$bus" ] || bus=unix:path=${rd:-/run/user/$uid}/bus
+	case "$sdesk:$cur" in
+	*[Gg][Nn][Oo][Mm][Ee]*) kind=gnome ;;
+	*[Kk][Dd][Ee]* | *[Pp][Ll][Aa][Ss][Mm][Aa]*) kind=kde ;;
+	*) kind=wlroots ;;
+	esac
+}
+grd_status() {
+	LC_ALL=C DBUS_SESSION_BUS_ADDRESS=$bus XDG_RUNTIME_DIR=$rd grdctl status "$@" 2>/dev/null </dev/null | awk '
+		/^[A-Z]+:$/ { rdp = ($0 == "RDP:"); next }
+		!rdp { next }
+		{ sub(/^[ \t]+/, "") }
+		/^Status: / { print "grd=" substr($0, 9) }
+		/^Port: / { print "grdport=" substr($0, 7) }
+		/^View-only: / { print "grdviewonly=" substr($0, 12) }
+		/^Username: / { print "grduser=" substr($0, 11) }
+		/^Password: / { print "grdpass=" substr($0, 11) }'
+}
 `
 
 // statusScript says what the machine has for a desktop, as key=value lines
 // (see parseStatus). The virtual desktop's memory counts the processes of
 // its session and the user's processes on its display, since xterm gives
 // its shell a session of its own, and so whatever starts from the terminal.
+//
+//nolint:dupword // sh ends nested ifs with fi and fi.
 const statusScript = prelude + `echo "system=$(uname -s)"
 echo "user=$me"
 if [ "$(uname -s)" = Darwin ]; then
@@ -96,8 +141,17 @@ find_desktop
 echo "type=$stype"
 echo "display=$sdisplay"
 echo "owner=$sowner"
+if [ "$stype" = wayland ] && [ "$sowner" = "$me" ]; then
+	wayland_env
+	echo "kind=$kind"
+	echo "desktop=${sdesk:-$cur}"
+	if [ -n "$wd" ]; then echo "wayland=1"; fi
+	if [ "$kind" = gnome ] && command -v grdctl >/dev/null 2>&1; then
+		grd_status | sed -e '/^grdpass=/d' -e '/^grduser=\((empty)\)\{0,1\}$/d' -e 's/^grduser=.*/grdcreds=1/'
+	fi
+fi
 if command -v x11vnc >/dev/null 2>&1; then echo "x11vnc=1"; fi
-for t in Xvnc xauth icewm xterm; do
+for t in Xvnc xauth icewm xterm wayvnc krdpserver grdctl openssl; do
 	if command -v "$t" >/dev/null 2>&1; then echo "has=$t"; fi
 done
 for b in firefox-esr firefox chromium chromium-browser; do
@@ -157,15 +211,27 @@ const (
 	exitNoDisplay   = 11
 	exitXvnc        = 12
 	exitXvncTimeout = 13
+	// The rest are for Wayland (see startWayland).
+	exitNoWayVNC      = 14
+	exitWayVNC        = 15
+	exitWayVNCTimeout = 16
+	exitNoGRD         = 17
+	exitGRDOff        = 18
+	exitGRDViewOnly   = 19
+	exitNoKRDP        = 20
+	exitNoOpenSSL     = 21
+	exitKRDP          = 22
+	exitKRDPTimeout   = 23
 )
 
 // startScript, on a Mac, answers screensharing=1 if Screen Sharing is on,
 // and exits, since the hub connects to it on port 5900 itself.
 //
 // On Linux with no one logged in to a desktop, it opens the virtual desktop,
-// starting it if it doesn't run (see startVirtual).
+// starting it if it doesn't run (see startVirtual), and on Wayland, it opens
+// the desktop as its compositor allows (see startWayland).
 //
-// On Linux, it runs x11vnc on the desktop's display, listening only on a Unix
+// On X11, it runs x11vnc on the desktop's display, listening only on a Unix
 // socket in a folder of its own that only the SSH user can open, and answers
 // socket=path once it listens. Its input stays open while the hub uses the
 // desktop: the hub sends a line once it's connected, and the script removes
@@ -189,14 +255,14 @@ const (
 // zoomed in, and without one of those tools it sends the screen as it is.
 //
 //nolint:dupword // sh ends nested ifs with fi and fi.
-const startScript = prelude + startVirtual + `if [ "$(uname -s)" = Darwin ]; then
+const startScript = prelude + startVirtual + startWayland + `if [ "$(uname -s)" = Darwin ]; then
 	screen_sharing || exit 9
 	echo "screensharing=1"
 	exit 0
 fi
 find_desktop
 case $stype in
-wayland | mir) exit 3 ;;
+wayland | mir) start_wayland ;;
 '') start_virtual "$@" ;;
 esac
 if [ "$sowner" != "$me" ] && [ "$uid" != 0 ]; then
@@ -255,22 +321,7 @@ trap 'exit 1' HUP INT TERM
 set -- -unixsock "$sock" -rfbport 0 -rfbportv6 0 -display "$d" -once -q -nopw -norc -noremote -ncache 0
 if [ -n "$xa" ]; then set -- "$@" -auth "$xa"; fi
 if [ -n "$scale" ]; then set -- "$@" -scale "$scale"; fi
-x11vnc "$@" >/dev/null </dev/null &
-pid=$!
-i=0
-while [ ! -S "$sock" ]; do
-	if ! kill -0 "$pid" 2>/dev/null; then
-		pid=''
-		exit 7
-	fi
-	if [ "$i" -ge 150 ]; then exit 8; fi
-	sleep 0.2 2>/dev/null || sleep 1
-	i=$((i + 1))
-done
-echo "socket=$sock"
-read -r _ || exit 0
-rm -f "$sock"
-cat >/dev/null
+serve 7 8 x11vnc "$@"
 `
 
 // installScript runs its arguments, the command that installs x11vnc, as
@@ -305,6 +356,8 @@ type Status struct {
 	OS, OSLike string
 	// Virtual is what the machine has for a virtual desktop.
 	Virtual Virtual
+	// Wayland is what a Wayland desktop has, when Bield logs in as its user.
+	Wayland Wayland
 }
 
 // parseStatus reads statusScript's output.
@@ -351,7 +404,29 @@ func parseStatus(out []byte) Status {
 				st.Virtual.IceWM = true
 			case "xterm":
 				st.Virtual.XTerm = true
+			case "wayvnc":
+				st.Wayland.WayVNC = true
+			case "krdpserver":
+				st.Wayland.KRDP = true
+			case "grdctl":
+				st.Wayland.GRDCtl = true
+			case "openssl":
+				st.Wayland.OpenSSL = true
 			}
+		case "kind":
+			st.Wayland.Kind = val
+		case "desktop":
+			st.Wayland.Desktop = val
+		case "wayland":
+			st.Wayland.Found = val == "1"
+		case "grd":
+			st.Wayland.GRD.Enabled = val == "enabled"
+		case "grdport":
+			st.Wayland.GRD.Port, _ = strconv.Atoi(val)
+		case "grdviewonly":
+			st.Wayland.GRD.ViewOnly = val == "yes"
+		case "grdcreds":
+			st.Wayland.GRD.Credentials = val == "1"
 		case "browser":
 			st.Virtual.Browser = val
 		case "virtual":

@@ -31,7 +31,7 @@ func desktopCommands() []*Command {
 		},
 		{
 			Name: "desktop install", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDesktopInstall, Wait: 6 * time.Minute,
-			Summary: "install x11vnc on a device for its desktop, or a virtual desktop",
+			Summary: "install what a device's desktop needs: x11vnc, wayvnc, KRdp or a virtual desktop",
 			What: "On a machine no one is logged in to a desktop on, it installs TigerVNC's Xvnc, IceWM, xterm and a browser for a virtual desktop. " +
 				"It runs the device's package manager as root, with sudo -n, so sudo must need no password there. " +
 				"If it does, this prints the command to run on the device yourself.",
@@ -80,8 +80,11 @@ func runDesktop(c *Call) error {
 			state = v.Paint(good, "ready")
 		case api.DesktopStateNotInstalled:
 			state = v.Paint(warn, "x11vnc isn't installed")
-			if ds.Session == "virtual" {
+			switch {
+			case ds.Session == "virtual":
 				state = v.Paint(warn, "the virtual desktop isn't installed")
+			case ds.Server != "":
+				state = v.Paint(warn, ds.Server+" isn't installed")
 			}
 		case api.DesktopStateUnavailable:
 			state = v.Paint(dim, "unavailable")
@@ -97,6 +100,11 @@ func runDesktop(c *Call) error {
 				session = "macOS Screen Sharing"
 			case "virtual":
 				session = "virtual desktop"
+			case "wayland":
+				session = "Wayland"
+				if ds.Desktop != "" {
+					session += " (" + ds.Desktop + ")"
+				}
 			}
 			if ds.Display != "" {
 				session += " on " + ds.Display
@@ -105,6 +113,9 @@ func runDesktop(c *Call) error {
 				session += ", " + ds.Owner + "'s"
 			}
 			v.Field("Session", session)
+		}
+		if ds.Server != "" {
+			v.Field("Through", ds.Server+" over "+strings.ToUpper(string(ds.Protocol)))
 		}
 		if ds.Install != "" {
 			install := ds.Install

@@ -9,12 +9,16 @@
 // On a Linux machine no one is logged in to a desktop on, such as a server,
 // it's a virtual desktop that Bield installs and starts (see Virtual).
 //
+// On Wayland, which x11vnc can't capture, it's wayvnc for wlroots
+// compositors, the same way, and RDP for GNOME and KDE, through their own
+// RDP servers, which the browser speaks with IronRDP (see StartRDP).
+//
 // On a Mac, it's Screen Sharing, which the Mac's own admin turns on and
 // which listens on port 5900. The hub reaches it by forwarding the port over
 // SSH from the Mac itself, and it signs in with a Mac account's name and
 // password, which the browser sends encrypted for the Mac (see Session.Greet).
 //
-// The browser speaks RFB, the VNC protocol, with noVNC.
+// The browser speaks RFB, the VNC protocol, with noVNC, to all but those.
 package desktop
 
 import (
@@ -102,7 +106,6 @@ const (
 	ReasonNoForward     = "Bield couldn't reach Screen Sharing on this Mac: its SSH server didn't forward port 5900. " +
 		"Check that Screen Sharing is on, and that sshd_config doesn't turn off AllowTcpForwarding"
 	ReasonNotLinux  = "Bield opens the desktops of Linux machines and Macs only, for now"
-	ReasonWayland   = "This desktop runs on Wayland, and classic VNC servers can't capture a Wayland screen. Log in to an X11 (Xorg) session on the machine to open it from Bield"
 	ReasonNoDesktop = "No one is logged in to a desktop on this machine"
 	ReasonNoManager = "x11vnc isn't installed on this machine, and Bield doesn't know its package manager. Install x11vnc with it, then check again"
 	// ReasonNoVirtualManager is a machine with no desktop, whose package
@@ -128,8 +131,8 @@ func (st Status) State() (State, string) {
 		return StateReady, ""
 	case st.System != "Linux":
 		return StateUnavailable, ReasonNotLinux
-	case st.Type == "wayland" || st.Type == "mir":
-		return StateUnavailable, ReasonWayland
+	case st.IsWayland():
+		return st.waylandState()
 	case st.Type == "" && (st.Virtual.Running() || st.Virtual.Installed()):
 		return StateReady, ""
 	case st.Type == "" && st.VirtualPackages() == nil:
@@ -169,17 +172,43 @@ func InstallCommand(pm string) []string {
 }
 
 // Command returns the command that installs what the desktop of a machine
-// with status st needs, x11vnc or the virtual desktop's packages, as an
-// admin would type it, with sudo unless Bield logs in as root, or "".
+// with status st needs, x11vnc, what a Wayland desktop needs or the virtual
+// desktop's packages, as an admin would type it, with sudo unless Bield logs
+// in as root, or "".
 func (st Status) Command() string {
-	cmd := InstallCommand(st.PackageManager)
-	if st.IsVirtual() {
-		cmd = virtualInstallCommand(st.PackageManager, st.VirtualPackages())
-	}
+	cmd := st.installCommand()
 	if cmd == nil {
 		return ""
 	}
 	return asTyped(cmd, st.Root)
+}
+
+// installCommand returns the command that installs what the desktop needs,
+// or nil if Bield doesn't know how.
+func (st Status) installCommand() []string {
+	switch {
+	case st.IsVirtual():
+		return virtualInstallCommand(st.PackageManager, st.VirtualPackages())
+	case st.IsWayland():
+		pkgs := st.waylandPackages()
+		if len(pkgs) == 0 {
+			return nil
+		}
+		return packageCommand(st.PackageManager, pkgs)
+	}
+	return InstallCommand(st.PackageManager)
+}
+
+// Installing names what Install installs on a machine with status st, such
+// as x11vnc, for the activity log.
+func (st Status) Installing() string {
+	switch {
+	case st.IsVirtual():
+		return "a virtual desktop (" + strings.Join(st.VirtualPackages(), ", ") + ")"
+	case st.IsWayland():
+		return joinAnd(st.waylandPackages())
+	}
+	return "x11vnc"
 }
 
 // Status asks a machine what it has for a desktop.
@@ -208,12 +237,14 @@ func (m *Manager) Install(ctx context.Context, deviceID string, st Status) (stri
 	if st.IsVirtual() {
 		return m.installVirtual(ctx, deviceID, st)
 	}
-	cmd := InstallCommand(st.PackageManager)
+	cmd := st.installCommand()
 	switch {
-	case st.X11VNC:
+	case st.IsWayland() && len(st.waylandPackages()) == 0, !st.IsWayland() && st.X11VNC:
 		return "", ErrInstalled
+	case cmd == nil && st.IsWayland():
+		return "", &UnavailableError{Reason: ReasonNoWaylandManager + joinAnd(st.waylandPackages()) + " with it, then check again"}
 	case cmd == nil:
-		return "", errors.New(ReasonNoManager)
+		return "", &UnavailableError{Reason: ReasonNoManager}
 	case !st.CanInstall():
 		return "", ErrNoInstaller
 	}
@@ -264,7 +295,14 @@ type Session struct {
 	// display is the virtual desktop's, and started says Open started it.
 	display string
 	started bool
+	// rdp is how the browser signs in to an RDP desktop, which the stream
+	// is the TCP connection to, before TLS.
+	rdp *RDP
 }
+
+// RDP returns how the browser signs in to the session's desktop if it's an
+// RDP one, or nil for VNC.
+func (s *Session) RDP() *RDP { return s.rdp }
 
 // Mac says the desktop is a Mac's Screen Sharing.
 func (s *Session) Mac() bool { return s.mac }
@@ -292,9 +330,19 @@ func (s *Session) Greet(ctx context.Context, client io.ReadWriteCloser) error {
 	})
 }
 
-// Watch returns a watcher of the client's stream after Greet, which calls
-// onInput for each key, pointer and clipboard message.
-func (s *Session) Watch(onInput func()) *InputWatcher {
+// A Watcher reads what the browser sends, and says when it's a person's
+// input. Lost says it stopped watching, at a message it can't read.
+type Watcher interface {
+	io.Writer
+	Lost() bool
+}
+
+// Watch returns a watcher of the client's stream after Greet, or StartRDP,
+// which calls onInput for each key, pointer and clipboard message.
+func (s *Session) Watch(onInput func()) Watcher {
+	if s.rdp != nil {
+		return NewRDPInputWatcher(onInput)
+	}
 	w := NewInputWatcher(onInput)
 	if s.mac {
 		// Greet carried the handshake up to the client's ClientInit.
@@ -358,26 +406,37 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	}()
 	// Reads that can't see ctx end when what they read from closes.
 	var (
-		path, display string
-		mac, started  bool
-		lines         []string
+		path, display, rdpPort, rdpServer string
+		mac, started                      bool
+		rdp                               RDP
+		lines                             []string
 	)
 	err = within(ctx, proc, func() error {
 		// Output that ends before a socket= line is the script stopping,
 		// which Wait says more of below.
 		r := bufio.NewReader(io.LimitReader(proc, 64<<10))
-		for path == "" && !mac {
+		for path == "" && !mac && rdpPort == "" {
 			line, readErr := r.ReadString('\n')
 			line = strings.TrimRight(line, "\r\n")
-			if p, found := strings.CutPrefix(line, "socket="); found {
-				path = p
-			} else if line == "screensharing=1" {
+			key, val, _ := strings.Cut(line, "=")
+			switch {
+			case key == "socket":
+				path = val
+			case line == "screensharing=1":
 				mac = true
-			} else if d, found := strings.CutPrefix(line, "virtual="); found {
-				display = d
-			} else if line == "started=1" {
+			case key == "virtual":
+				display = val
+			case line == "started=1":
 				started = true
-			} else if line != "" {
+			case key == "rdp":
+				rdpPort = val
+			case key == "rdpserver":
+				rdpServer = val
+			case key == "rdpuser":
+				rdp.Username = val
+			case key == "rdppass":
+				rdp.Password = val
+			case line != "":
 				lines = append(lines, line)
 			}
 			if readErr != nil {
@@ -389,9 +448,17 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	if err != nil {
 		return nil, err
 	}
-	if path == "" && !mac {
+	if path == "" && !mac && rdpPort == "" {
 		code, said := proc.Wait()
 		return nil, startError(code, said, lines, proc.Stderr())
+	}
+	if rdpPort != "" {
+		s, err := m.openRDP(ctx, deviceID, proc, rdpServer, rdpPort, rdp)
+		if err != nil {
+			return nil, err
+		}
+		ok = true
+		return s, nil
 	}
 	server := "x11vnc"
 	if display != "" {
@@ -457,9 +524,10 @@ func startError(code int, said bool, lines []string, stderr []byte) error {
 	if !said {
 		return errors.New("the connection to the machine dropped while x11vnc started")
 	}
+	if err := waylandStartError(code, stderr); err != nil {
+		return err
+	}
 	switch code {
-	case exitWayland:
-		return &UnavailableError{Reason: ReasonWayland}
 	case exitNoX11VNC:
 		return ErrNotInstalled
 	case exitNoDesktop:
@@ -471,7 +539,7 @@ func startError(code int, said bool, lines []string, stderr []byte) error {
 				owner = o
 			}
 		}
-		return &UnavailableError{Reason: "The desktop on this machine belongs to " + owner + ", and x11vnc can only open its own user's screen"}
+		return &UnavailableError{Reason: "The desktop on this machine belongs to " + owner + ", and Bield can only open the screen of the user it logs in as"}
 	case exitX11VNC:
 		msg := "x11vnc stopped as it started"
 		if out := trimOutput(string(stderr)); out != "" {

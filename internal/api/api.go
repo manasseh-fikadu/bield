@@ -198,6 +198,8 @@ func (h *handler) routes(rt *router) {
 	rt.write("POST /api/devices/{id}/desktop/stop", h.stopDesktop)
 	rt.write("DELETE /api/devices/{id}/desktop/virtual", h.removeVirtual)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)
+	rt.forAdminsInPerson("POST /api/devices/{id}/desktop/rdp", h.openRDP)
+	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/rdp", h.connectRDP)
 
 	rt.read("GET /api/devices/{id}/files/list", admins, h.listFiles)
 	rt.read("GET /api/devices/{id}/files/stat", admins, h.statFile)

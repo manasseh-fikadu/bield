@@ -2845,11 +2845,13 @@ type EditorOpen struct {
 
 // DeviceDesktop is a device's desktop in the browser, for admins: the
 // response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
-// SSH for each session, on the desktop someone is logged in to, or with no
-// one logged in, it runs a virtual desktop, and on a Mac it connects to
-// Screen Sharing over SSH. The browser speaks VNC to it
-// through GET /api/devices/{id}/desktop/connect, and signs in to a Mac with
-// an account's name and password.
+// SSH for each session, on the desktop someone is logged in to, or wayvnc on
+// a wlroots Wayland desktop, or with no one logged in, it runs a virtual
+// desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
+// speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+// signs in to a Mac with an account's name and password. GNOME and KDE on
+// Wayland have their own RDP servers, which the browser speaks RDP to
+// through POST and then GET /api/devices/{id}/desktop/rdp.
 type DeviceDesktop struct {
 	State DesktopState `json:"state"`
 	// Reason says why the desktop can't open, while the State is
@@ -2866,8 +2868,16 @@ type DeviceDesktop struct {
 	Session string `json:"session,omitempty"`
 	Display string `json:"display,omitempty"`
 	Owner   string `json:"owner,omitempty"`
-	// Install is the command that installs x11vnc, or the virtual desktop's
-	// packages, while the State is DesktopStateNotInstalled, and CanInstall
+	// Desktop is a Wayland desktop's own name for itself, such as GNOME,
+	// KDE or sway.
+	Desktop string `json:"desktop,omitempty"`
+	// Protocol is how the browser speaks to the desktop, and Server what
+	// serves it, such as x11vnc, wayvnc, GNOME Remote Desktop or KRdp.
+	Protocol DesktopProtocol `json:"protocol"`
+	Server   string          `json:"server,omitempty"`
+	// Install is the command that installs x11vnc, what a Wayland desktop
+	// needs or the virtual desktop's packages, while the State is
+	// DesktopStateNotInstalled, and CanInstall
 	// says Bield can run it itself: it logs in as root, or sudo needs no
 	// password.
 	Install    string `json:"install,omitempty"`
@@ -2900,6 +2910,27 @@ type VirtualDesktop struct {
 	// Packages are the packages Bield installed for it, which removing it
 	// uninstalls.
 	Packages []string `json:"packages"`
+}
+
+// DesktopProtocol is how the browser speaks to a device's desktop.
+type DesktopProtocol string
+
+// The protocols of a DeviceDesktop.
+const (
+	DesktopProtocolVNC DesktopProtocol = "vnc"
+	DesktopProtocolRDP DesktopProtocol = "rdp"
+)
+
+// DesktopRDP is the response to POST /api/devices/{id}/desktop/rdp, which
+// opens an RDP desktop: GNOME's Desktop Sharing, or KRdp, which Bield
+// starts on the device with a one-time password. The browser signs in with
+// Username and Password, which Bield doesn't keep, through the WebSocket at
+// GET /api/devices/{id}/desktop/rdp, passing Token as RDCleanPath's
+// proxy_auth, within a minute.
+type DesktopRDP struct {
+	Token    string `json:"token"`
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 // DesktopState says whether a device's desktop can open.

@@ -40,8 +40,9 @@ type fakeDesktop struct {
 	// startArgs are the last one's arguments, quoted.
 	starts, running int
 	startArgs       string
-	// mac makes the start script answer as a Mac's does.
-	mac bool
+	// mac makes the start script answer as a Mac's does, and rdp as
+	// GNOME's Desktop Sharing does.
+	mac, rdp bool
 	// virtual makes it answer as a virtual desktop's does: the first start
 	// starts it, and the scripts that stop and remove it answer. vstarted
 	// says it runs, and stops and purges count those scripts.
@@ -75,7 +76,7 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 		f.mu.Lock()
 		f.starts++
 		_, f.startArgs, _ = strings.CutLast(cmd, "' sh ")
-		code, mac, virtual := f.startCode, f.mac, f.virtual
+		code, mac, rdp, virtual := f.startCode, f.mac, f.rdp, f.virtual
 		f.mu.Unlock()
 		if code != 0 {
 			return code
@@ -103,7 +104,11 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 			f.running--
 			f.mu.Unlock()
 		}()
-		_, _ = io.WriteString(x.Stdout, "socket="+desktopSocket+"\n")
+		if rdp {
+			_, _ = io.WriteString(x.Stdout, "rdpserver=gnome\nrdpuser=alice\nrdppass=a password\nrdp=3389\n")
+		} else {
+			_, _ = io.WriteString(x.Stdout, "socket="+desktopSocket+"\n")
+		}
 		// It runs until the hub closes the session.
 		_, _ = io.Copy(io.Discard, x.Stdin)
 	case strings.Contains(cmd, `echo "stopped=1"`):
@@ -382,9 +387,30 @@ func TestDesktop_status(t *testing.T) {
 			api.DeviceDesktop{State: api.DesktopStateNotInstalled, Session: "x11", Display: ":0", Owner: "alice", Install: "sudo dnf install -y x11vnc"},
 		},
 		{
-			"Wayland",
+			"Wayland with no session found",
 			strings.Replace(readyStatus, "type=x11\ndisplay=:0", "type=wayland\ndisplay=", 1),
-			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonWayland, Session: "wayland", Owner: "alice"},
+			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonNoWaylandSession, Session: "wayland", Owner: "alice", Server: "wayvnc"},
+		},
+		{
+			"sway",
+			strings.Replace(readyStatus, "type=x11\ndisplay=:0", "type=wayland\ndisplay=\nkind=wlroots\ndesktop=sway\nwayland=1\nhas=wayvnc", 1),
+			api.DeviceDesktop{State: api.DesktopStateReady, Session: "wayland", Desktop: "sway", Owner: "alice", Server: "wayvnc"},
+		},
+		{
+			"GNOME with Desktop Sharing on",
+			strings.Replace(readyStatus, "type=x11\ndisplay=:0", "type=wayland\ndisplay=\nkind=gnome\ndesktop=GNOME\nwayland=1\nhas=grdctl\ngrd=enabled\ngrdport=3389\ngrdcreds=1", 1),
+			api.DeviceDesktop{
+				State: api.DesktopStateReady, Session: "wayland", Desktop: "GNOME", Owner: "alice",
+				Protocol: api.DesktopProtocolRDP, Server: "GNOME Remote Desktop",
+			},
+		},
+		{
+			"KDE without KRdp",
+			strings.Replace(readyStatus, "type=x11\ndisplay=:0", "type=wayland\ndisplay=\nkind=kde\ndesktop=KDE\nwayland=1\nhas=openssl", 1),
+			api.DeviceDesktop{
+				State: api.DesktopStateNotInstalled, Session: "wayland", Desktop: "KDE", Owner: "alice", Protocol: api.DesktopProtocolRDP, Server: "KRdp",
+				Install: "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y krdp", CanInstall: true,
+			},
 		},
 		{
 			"a Mac",
@@ -410,12 +436,22 @@ func TestDesktop_status(t *testing.T) {
 			got := e.desktop(t)
 			want := tt.want
 			want.OpenBy, want.MaxPerDevice, want.MaxOpen, want.IdleMinutes = []string{}, 2, 8, 15
+			if want.Protocol == "" {
+				want.Protocol = api.DesktopProtocolVNC
+			}
+			if want.Server == "" {
+				want.Server = "x11vnc"
+				if want.Session == "macos" {
+					want.Server = "Screen Sharing"
+				}
+			}
 			if !slices.Equal(got.OpenBy, want.OpenBy) {
 				t.Errorf("OpenBy = %q", got.OpenBy)
 			}
 			got.OpenBy = want.OpenBy
 			if got.State != want.State || got.Reason != want.Reason || got.Session != want.Session || got.Display != want.Display ||
-				got.Owner != want.Owner || got.Install != want.Install || got.CanInstall != want.CanInstall {
+				got.Owner != want.Owner || got.Install != want.Install || got.CanInstall != want.CanInstall ||
+				got.Desktop != want.Desktop || got.Protocol != want.Protocol || got.Server != want.Server {
 				t.Errorf("desktop = %+v, want %+v", got, want)
 			}
 		})
@@ -552,7 +588,7 @@ func TestDesktop_connectRefused(t *testing.T) {
 		e.turn(t, true)
 		e.laptop.startCode = 3
 		nc, _ := dialDesktop(t, e)
-		if got := refusal(t, nc); got != "Bield couldn't open the desktop: "+desktop.ReasonWayland {
+		if got := refusal(t, nc); got != "Bield couldn't open the desktop: "+desktop.ReasonNoWaylandSession {
 			t.Errorf("reason = %q", got)
 		}
 		if got := e.messages(t); len(got) != 1 {

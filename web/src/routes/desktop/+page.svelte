@@ -10,8 +10,10 @@
 	import { page } from '$app/state';
 	import AdminOnly from '#lib/AdminOnly.svelte';
 	import { getDesktop } from '#lib/api/client.js';
+	import type { DesktopProtocol } from '#lib/api/types.js';
 	import { extraKeys, type DesktopQuality, type DesktopStatus } from '#lib/desktop.js';
 	import DesktopView from '#lib/desktop/DesktopView.svelte';
+	import RdpView from '#lib/desktop/RdpView.svelte';
 	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import { live } from '#lib/live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -32,7 +34,7 @@
 		deviceId ? `${resolve('/devices/[id]', { id: deviceId })}#desktop` : resolve('/devices')
 	);
 
-	let view = $state<DesktopView>();
+	let view = $state<DesktopView | RdpView>();
 	let status = $state<DesktopStatus>({ state: 'connecting' });
 	/** A Mac signs in to Screen Sharing with one of its accounts. */
 	const mac = $derived(device?.os === 'macOS');
@@ -54,14 +56,20 @@
 
 	/** A virtual desktop takes the size of the view, and keeps it as the view changes. */
 	let virtual = $state(false);
+	/** How the browser speaks to the desktop, which the view waits for. */
+	let protocol = $state<DesktopProtocol>();
+	/** What serves the desktop on the device, such as wayvnc. */
+	let server = $state('');
 
-	// The Mac says who is logged in at its screen, the account to sign in as
-	// most of the time, unless the admin typed another already. A Linux
-	// machine says whether its desktop is a virtual one. The view connects
-	// meanwhile.
+	// The device says how its desktop speaks, and what serves it. The Mac
+	// says who is logged in at its screen, the account to sign in as most of
+	// the time, unless the admin typed another already. If Bield can't tell,
+	// the VNC view says why it can't open.
 	$effect(() => {
 		const id = deviceId;
 		virtual = false;
+		protocol = undefined;
+		server = '';
 		if (!id) {
 			return;
 		}
@@ -72,11 +80,17 @@
 					return;
 				}
 				virtual = d.session === 'virtual';
+				server = d.server ?? '';
+				protocol = d.protocol;
 				if (mac && !username && d.owner) {
 					username = d.owner;
 				}
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (!stale) {
+					protocol = 'vnc';
+				}
+			});
 		return () => {
 			stale = true;
 		};
@@ -88,7 +102,7 @@
 		if (!username || !password) {
 			return;
 		}
-		view?.reconnect({ username, password });
+		(view as DesktopView | undefined)?.reconnect({ username, password });
 		password = '';
 	}
 
@@ -140,12 +154,20 @@
 		}
 		pasteOpen = false;
 		pasteText = '';
+		// Closing the dialog gives the keyboard back to the Paste button, so
+		// the desktop takes it back after that, for Ctrl+V.
+		setTimeout(() => view?.focus());
 	}
 
 	const dot = $derived(
 		status.state === 'open' ? 'online' : status.state === 'connecting' ? 'unknown' : 'offline'
 	);
 	const open = $derived(status.state === 'open');
+	const rdp = $derived(protocol === 'rdp');
+
+	function sendKey(k: { keysym: number; scancode: number }) {
+		view?.key(rdp ? k.scancode : k.keysym);
+	}
 </script>
 
 {#snippet refreshIcon()}<RefreshCw class="size-3.5" />{/snippet}
@@ -157,7 +179,7 @@
 			? "The Mac's screen, through Screen Sharing over SSH."
 			: virtual
 				? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
-				: 'The screen of the desktop someone is logged in to, through x11vnc over SSH.'}
+				: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
 	>
 		{#snippet actions()}
 			<a href={devicePage} class="text-[13px] text-fg-muted underline-offset-4 hover:underline">
@@ -184,7 +206,7 @@
 				<span class="mr-auto flex min-w-0 items-center gap-2 px-1 text-[13px] text-fg-muted">
 					<StatusDot status={dot} />
 					<span class="truncate">{device.name}</span>
-					{#if open && rate !== undefined}
+					{#if open && !rdp && rate !== undefined}
 						<span class="shrink-0 font-mono text-[12px] text-fg-subtle tabular-nums">
 							{rate >= 1_000_000
 								? `${(rate / 1_000_000).toFixed(1)} MB/s`
@@ -192,14 +214,16 @@
 						</span>
 					{/if}
 				</span>
-				<Segmented
-					label="Quality"
-					bind:value={() => quality.value, setQuality}
-					options={[
-						{ value: 'fast', label: 'Fast' },
-						{ value: 'sharp', label: 'Sharp' }
-					]}
-				/>
+				{#if !rdp}
+					<Segmented
+						label="Quality"
+						bind:value={() => quality.value, setQuality}
+						options={[
+							{ value: 'fast', label: 'Fast' },
+							{ value: 'sharp', label: 'Sharp' }
+						]}
+					/>
+				{/if}
 				{#if !virtual}
 					<Segmented
 						label="Size"
@@ -234,16 +258,25 @@
 			</div>
 
 			<div class="relative min-h-0 flex-1 bg-canvas">
-				<DesktopView
-					bind:this={view}
-					deviceId={device.id}
-					scale={virtual || fit === 'fit'}
-					resize={virtual}
-					quality={quality.value}
-					signIn={mac}
-					onstatus={(s) => (status = s)}
-					onrate={(r) => (rate = r)}
-				/>
+				{#if protocol === 'rdp'}
+					<RdpView
+						bind:this={view}
+						deviceId={device.id}
+						scale={fit === 'fit'}
+						onstatus={(s) => (status = s)}
+					/>
+				{:else if protocol}
+					<DesktopView
+						bind:this={view}
+						deviceId={device.id}
+						scale={virtual || fit === 'fit'}
+						resize={virtual}
+						quality={quality.value}
+						signIn={mac}
+						onstatus={(s) => (status = s)}
+						onrate={(r) => (rate = r)}
+					/>
+				{/if}
 				{#if status.state !== 'open'}
 					<div
 						class="absolute inset-0 z-10 flex items-center justify-center bg-canvas/85 p-6"
@@ -260,7 +293,9 @@
 										? `Connecting to Screen Sharing on ${device.name}…`
 										: virtual
 											? `Opening the virtual desktop on ${device.name}…`
-											: `Opening the desktop of ${device.name}…`}
+											: rdp && server
+												? `Opening the desktop of ${device.name} through ${server}…`
+												: `Opening the desktop of ${device.name}…`}
 								</p>
 							{:else if mac}
 								<form class="mx-auto w-full max-w-xs space-y-3 text-left" onsubmit={signIn}>
@@ -340,7 +375,7 @@
 						class="h-8 min-w-10 shrink-0 rounded-md border border-line-strong bg-surface px-2 font-mono text-[12px] text-fg-muted active:bg-hover disabled:opacity-50"
 						disabled={!open}
 						onpointerdown={(e) => e.preventDefault()}
-						onclick={() => view?.key(k.keysym)}
+						onclick={() => sendKey(k)}
 					>
 						{k.label}
 					</button>
