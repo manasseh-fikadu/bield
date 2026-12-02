@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
-import { latestReleases, renderReleases } from './scripts/changelog';
+import { latestReleases, renderIndex, renderReleases } from './scripts/changelog';
 
 /**
  * Puts the mockups into the page, where it says <!-- @mock name -->. They're long and generated
@@ -31,13 +31,10 @@ function mockups(): Plugin {
 /** The repository, which a release's notes are linked from. */
 const repo = 'manasseh-fikadu/bield';
 
-/** How many releases the landing page lists. The rest are in the file and on GitHub. */
-const releasesShown = 3;
-
 /**
- * Puts the latest releases into the page, where it says <!-- @changelog -->. They come from
- * CHANGELOG.md, so a release is written down once. A changelog that can't be read fails the build,
- * and not the page that's already out.
+ * Puts every release into the changelog page, where it says <!-- @changelog all -->, and a list of
+ * them where it says <!-- @changelog-index -->. They come from CHANGELOG.md, so a release is written
+ * down once. A changelog that can't be read fails the build, and not the page that's already out.
  */
 function changelog(): Plugin {
 	const file = resolve(import.meta.dirname, '../CHANGELOG.md');
@@ -45,10 +42,15 @@ function changelog(): Plugin {
 		name: 'bield-changelog',
 		transformIndexHtml: {
 			order: 'pre',
-			handler: (html) =>
-				html.replace('<!-- @changelog -->', () =>
-					renderReleases(latestReleases(readFileSync(file, 'utf8'), releasesShown), repo)
-				)
+			handler: (html) => {
+				if (!html.includes('<!-- @changelog')) {
+					return html;
+				}
+				const releases = latestReleases(readFileSync(file, 'utf8'));
+				return html
+					.replace('<!-- @changelog all -->', () => renderReleases(releases, repo))
+					.replace('<!-- @changelog-index -->', () => renderIndex(releases));
+			}
 		},
 		configureServer(server) {
 			// It's outside the folder that Vite watches.
@@ -104,7 +106,15 @@ function site(): Plugin {
 export default defineConfig({
 	base: './',
 	plugins: [tailwindcss(), mockups(), changelog(), demoPages(), site()],
-	build: { outDir: 'build' },
+	build: {
+		outDir: 'build',
+		rollupOptions: {
+			input: {
+				main: resolve(import.meta.dirname, 'index.html'),
+				changelog: resolve(import.meta.dirname, 'changelog/index.html')
+			}
+		}
+	},
 	server: {
 		host: '127.0.0.1',
 		port: 4701,
