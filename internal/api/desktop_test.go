@@ -40,6 +40,8 @@ type fakeDesktop struct {
 	// startArgs are the last one's arguments, quoted.
 	starts, running int
 	startArgs       string
+	// mac makes the start script answer as a Mac's does.
+	mac bool
 }
 
 const readyStatus = "system=Linux\nuser=alice\ntype=x11\ndisplay=:0\nowner=alice\nx11vnc=1\npm=apt-get\nsudo=1\n"
@@ -55,10 +57,14 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 		f.mu.Lock()
 		f.starts++
 		_, f.startArgs, _ = strings.CutLast(cmd, "' sh ")
-		code := f.startCode
+		code, mac := f.startCode, f.mac
 		f.mu.Unlock()
 		if code != 0 {
 			return code
+		}
+		if mac {
+			_, _ = io.WriteString(x.Stdout, "screensharing=1\n")
+			return 0
 		}
 		f.mu.Lock()
 		f.running++
@@ -101,6 +107,79 @@ func x11vnc(conn net.Conn) {
 	_, _ = io.Copy(conn, conn)
 }
 
+const macStatus = "system=Darwin\nuser=alice\nowner=alice\nscreensharing=1\n"
+
+// screenSharing is a fake Mac's Screen Sharing on port 5900. It offers a
+// plain VNC password and ARD, and for ARD, sends a 16-byte key, and lets in
+// credentials that start with "good". Then it echoes.
+func screenSharing(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "RFB 003.889\n"); err != nil {
+		return
+	}
+	buf := make([]byte, 12)
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		return
+	}
+	if _, err := conn.Write([]byte{2, 2, 30}); err != nil {
+		return
+	}
+	if _, err := io.ReadFull(conn, buf[:1]); err != nil || buf[0] != 30 {
+		return
+	}
+	if _, err := conn.Write(append([]byte{0, 2, 0, 16}, make([]byte, 32)...)); err != nil {
+		return
+	}
+	creds := make([]byte, 128+16)
+	if _, err := io.ReadFull(conn, creds); err != nil {
+		return
+	}
+	if !strings.HasPrefix(string(creds), "good") {
+		reason := "Authentication failed"
+		msg := binary.BigEndian.AppendUint32([]byte{0, 0, 0, 1}, uint32(len(reason))) //nolint:gosec // G115: a short string.
+		_, _ = conn.Write(append(msg, reason...))
+		return
+	}
+	if _, err := conn.Write([]byte{0, 0, 0, 0}); err != nil {
+		return
+	}
+	_, _ = io.Copy(conn, conn)
+}
+
+// signInMac plays noVNC signing in to a Mac through Bield with creds, and
+// returns the Mac's result: 0 for in.
+func signInMac(t *testing.T, nc net.Conn, creds string) uint32 {
+	t.Helper()
+	version := make([]byte, 12)
+	if _, err := io.ReadFull(nc, version); err != nil || string(version) != "RFB 003.889\n" {
+		t.Fatalf("the Mac said %q, %v", version, err)
+	}
+	if _, err := io.WriteString(nc, "RFB 003.008\n"); err != nil {
+		t.Fatal(err)
+	}
+	types := make([]byte, 2)
+	if _, err := io.ReadFull(nc, types); err != nil || types[0] != 1 || types[1] != 30 {
+		t.Fatalf("Bield offered %v, %v; want only ARD", types, err)
+	}
+	if _, err := nc.Write([]byte{30}); err != nil {
+		t.Fatal(err)
+	}
+	params := make([]byte, 4+32)
+	if _, err := io.ReadFull(nc, params); err != nil {
+		t.Fatal(err)
+	}
+	msg := make([]byte, 128+16)
+	copy(msg, creds)
+	if _, err := nc.Write(msg); err != nil {
+		t.Fatal(err)
+	}
+	result := make([]byte, 4)
+	if _, err := io.ReadFull(nc, result); err != nil {
+		t.Fatal(err)
+	}
+	return binary.BigEndian.Uint32(result)
+}
+
 type desktopEnv struct {
 	*sshEnv
 	laptop *fakeDesktop
@@ -111,6 +190,7 @@ func newDesktopEnv(t *testing.T) *desktopEnv {
 	e := &desktopEnv{sshEnv: newSSHEnv(t, testStore(t), nil), laptop: &fakeDesktop{status: readyStatus}}
 	e.sshd.Handle(e.laptop.handle)
 	e.sshd.HandleSocket(desktopSocket, x11vnc)
+	e.sshd.HandlePort(desktop.ScreenSharingAddr, screenSharing)
 	e.opts.Desktops = desktop.NewManager(desktop.SSH(e.opts.SSH), nil)
 	e.h = api.New(e.opts)
 	return e
@@ -254,8 +334,18 @@ func TestDesktop_status(t *testing.T) {
 		},
 		{
 			"a Mac",
-			"system=Darwin\nuser=alice\n",
-			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonMac},
+			macStatus,
+			api.DeviceDesktop{State: api.DesktopStateReady, Session: "macos", Owner: "alice"},
+		},
+		{
+			"a Mac without Screen Sharing",
+			"system=Darwin\nuser=alice\nowner=alice\n",
+			api.DeviceDesktop{State: api.DesktopStateUnavailable, Reason: desktop.ReasonScreenSharing, Session: "macos", Owner: "alice"},
+		},
+		{
+			"a Mac at its login window",
+			"system=Darwin\nuser=alice\nowner=root\nscreensharing=1\n",
+			api.DeviceDesktop{State: api.DesktopStateReady, Session: "macos"},
 		},
 	}
 	for _, tt := range tests {
@@ -452,6 +542,55 @@ func TestDesktop_connect(t *testing.T) {
 	}
 	if got := e.desktop(t).OpenBy; len(got) != 0 {
 		t.Errorf("OpenBy = %q after they closed", got)
+	}
+}
+
+func TestDesktop_connectMac(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	e.laptop.status, e.laptop.mac = macStatus, true
+	e.setUp(t)
+	e.turn(t, true)
+	if got := e.desktop(t); got.State != api.DesktopStateReady || got.Session != "macos" || got.Owner != "alice" {
+		t.Errorf("a Mac with Screen Sharing on: %+v", got)
+	}
+
+	nc, conn := dialDesktop(t, e)
+	if result := signInMac(t, nc, "good"); result != 0 {
+		t.Fatalf("the Mac answered %d", result)
+	}
+	hello := []byte{1, 4, 1, 0, 0, 0, 0, 0xff, 0x0d}
+	if _, err := nc.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	echo := make([]byte, len(hello))
+	if _, err := io.ReadFull(nc, echo); err != nil || string(echo) != string(hello) {
+		t.Fatalf("the stream echoed %v, %v", echo, err)
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+
+	wrong, _ := dialDesktop(t, e)
+	if result := signInMac(t, wrong, "bad"); result != 1 {
+		t.Fatalf("the Mac answered %d to a wrong password", result)
+	}
+	reason := make([]byte, 4+len("Authentication failed"))
+	if _, err := io.ReadFull(wrong, reason); err != nil || string(reason[4:]) != "Authentication failed" {
+		t.Errorf("the browser got %q, %v", reason, err)
+	}
+
+	waitFor(t, "the activity log", func() bool { return len(e.messages(t)) == 4 })
+	got := e.messages(t)
+	for i, want := range []string{
+		"Turned on the desktop of laptop", "Opened the desktop of laptop",
+		"Closed the desktop of laptop after 0 seconds: the browser closed it",
+		"Couldn't sign in to the desktop of laptop: the Mac turned down the name and password",
+	} {
+		if got[i] != alice+": "+want {
+			t.Errorf("activity[%d] = %q, want %q", i, got[i], want)
+		}
+	}
+	if lvl := e.events(t, api.EventKindDesktop)[0].Level; lvl != string(api.EventLevelWarning) {
+		t.Errorf("the failed sign-in's level = %q, want a warning", lvl)
 	}
 }
 

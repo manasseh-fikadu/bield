@@ -271,6 +271,37 @@ func TestManager_DialUnixNoSocket(t *testing.T) {
 	})
 }
 
+func TestManager_DialTCP(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		ok(e.laptop)
+		e.laptop.HandlePort("127.0.0.1:5900", func(c net.Conn) { _, _ = io.WriteString(c, "hello") })
+		e.setUp(t, "laptop", "alice")
+		synctest.Wait()
+
+		conn, err := e.m.DialTCP(t.Context(), "laptop", "127.0.0.1:5900")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(conn)
+		_ = conn.Close()
+		if err != nil || string(got) != "hello" {
+			t.Errorf("read %q, %v from the port, want hello", got, err)
+		}
+
+		_, err = e.m.DialTCP(t.Context(), "laptop", "127.0.0.1:5901")
+		var se *ssh.SocketError
+		if !errors.As(err, &se) || se.Path != "127.0.0.1:5901" {
+			t.Fatalf("DialTCP() to a closed port error = %v, want a SocketError for the address", err)
+		}
+		time.Sleep(2 * ssh.IdleTimeout)
+		synctest.Wait()
+		if n := e.laptop.Conns(); n != 0 {
+			t.Errorf("%d connections open after the dials and %v idle, want 0", n, 2*ssh.IdleTimeout)
+		}
+	})
+}
+
 func TestManager_reconnectsAfterDrop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newEnv(t, envOptions{})

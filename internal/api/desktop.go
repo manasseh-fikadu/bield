@@ -29,7 +29,8 @@ const (
 	// paste from the browser.
 	desktopIdle = 15 * time.Minute
 	// desktopStatusTimeout is how long Bield waits for a device to say what
-	// it has for a desktop, and desktopOpenTimeout for x11vnc to start.
+	// it has for a desktop, and desktopOpenTimeout for x11vnc to start, and
+	// then for the browser to sign in to a Mac.
 	desktopStatusTimeout = 20 * time.Second
 	desktopOpenTimeout   = 45 * time.Second
 	// desktopInstallTimeout is how long installing x11vnc can take, which
@@ -110,6 +111,13 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 	state, reason := st.State()
 	out.State, out.Reason = DesktopState(state), reason
 	out.Session, out.Display, out.Owner = st.Type, st.Display, st.Owner
+	if st.System == "Darwin" {
+		out.Session = "macos"
+		if st.Owner == "root" {
+			// No one is logged in: the Mac shows its login window.
+			out.Owner = ""
+		}
+	}
 	if state == desktop.StateNotInstalled {
 		out.Install, out.CanInstall = st.Command(), st.CanInstall()
 	}
@@ -268,7 +276,8 @@ func desktopMessage(err error) string {
 }
 
 // connectDesktop answers GET /api/devices/{id}/desktop/connect, a WebSocket
-// that carries VNC between noVNC in the browser and x11vnc on the device.
+// that carries VNC between noVNC in the browser and x11vnc or Screen Sharing
+// on the device.
 // guard has checked that it comes from one of Bield's own pages. Once the
 // WebSocket is open, why the desktop can't open is said in VNC itself, which
 // noVNC shows, rather than in an HTTP status, which it can't read.
@@ -338,10 +347,28 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = ds.Close() }()
-	if _, err := nc.Write(ds.Banner[:]); err != nil {
+	name := h.deviceName(r, d.ID)
+	greetCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
+	err = ds.Greet(greetCtx, nc)
+	cancel()
+	if err != nil {
+		var (
+			denied      *desktop.SignInError
+			unavailable *desktop.UnavailableError
+		)
+		switch {
+		case errors.As(err, &denied):
+			h.addEvent(ctx, store.Event{
+				Kind: string(EventKindDesktop), DeviceID: d.ID, Actor: c.login(), Level: string(EventLevelWarning),
+				Message: "Couldn't sign in to the desktop of " + name + ": the Mac turned down the name and password",
+			})
+		case errors.As(err, &unavailable):
+			h.log.Info("couldn't open a desktop", "device", d.ID, "error", err)
+		case ctx.Err() == nil:
+			h.log.Info("a desktop's handshake failed", "device", d.ID, "error", err)
+		}
 		return
 	}
-	name := h.deviceName(r, d.ID)
 	h.logAction(r, EventKindDesktop, d.ID, "Opened the desktop of "+name)
 	started := time.Now()
 	why := h.bridgeDesktop(ctx, conn, nc, ds, sess, c)
@@ -367,11 +394,11 @@ func desktopFit(q url.Values) desktop.Size {
 // one of them closes, no one has used the desktop for desktopIdle, the
 // caller's role changes, an admin turns the desktop off, or Bield stops. It
 // returns why it ended.
-func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc net.Conn, ds net.Conn, sess *desktopSession, c caller) string {
+func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc net.Conn, ds *desktop.Session, sess *desktopSession, c caller) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := make(chan struct{}, 1)
-	watcher := desktop.NewInputWatcher(func() {
+	watcher := ds.Watch(func() {
 		select {
 		case input <- struct{}{}:
 		default:

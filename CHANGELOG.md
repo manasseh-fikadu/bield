@@ -6,7 +6,8 @@ What changed in each release of Bield, newest first. The [landing page](https://
 
 ### Added
 
-- Open a Linux machine's desktop in the browser, from its page: Bield starts x11vnc over SSH on the X11 desktop someone is logged in to, and shows it with noVNC, with scaling, paste, Ctrl+Alt+Del, full screen and a keyboard for phones. On a slow network, the machine scales its screen down to the view and the JPEG quality follows the link's speed. An admin turns it on for each machine first, at most two are open on a machine at once, and one closes after 15 minutes without a key or mouse. Nothing new listens on the machine's network. Wayland sessions and Macs aren't supported yet. See [Desktops in the browser](docs/desktop.md) ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
+- Open a Linux machine's desktop in the browser, from its page: Bield starts x11vnc over SSH on the X11 desktop someone is logged in to, and shows it with noVNC, with scaling, paste, Ctrl+Alt+Del, full screen and a keyboard for phones. On a slow network, the machine scales its screen down to the view and the JPEG quality follows the link's speed. An admin turns it on for each machine first, at most two are open on a machine at once, and one closes after 15 minutes without a key or mouse. Nothing new listens on the machine's network. Wayland sessions aren't supported yet. See [Desktops in the browser](docs/desktop.md) ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
+- Open a Mac's desktop in the browser too, through Screen Sharing over SSH. You sign in with an account on the Mac, whose password the browser encrypts for the Mac, so Bield never sees or keeps it ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
 
 ## 0.7.2 - 2026-11-16
 

@@ -1,10 +1,17 @@
-// Package desktop opens a Linux machine's screen in the browser: the X11
-// desktop someone is logged in to, through x11vnc, which Bield starts over
-// SSH for each session and stops when it ends. x11vnc listens only on a Unix
-// socket in a folder that only the user Bield logs in as can open, and the
-// hub reaches it by forwarding the socket over SSH, so nothing listens on the
-// machine's network. The browser speaks RFB, the VNC protocol, to it, with
-// noVNC.
+// Package desktop opens a machine's screen in the browser.
+//
+// On Linux, it's the X11 desktop someone is logged in to, through x11vnc,
+// which Bield starts over SSH for each session and stops when it ends.
+// x11vnc listens only on a Unix socket in a folder that only the user Bield
+// logs in as can open, and the hub reaches it by forwarding the socket over
+// SSH, so nothing listens on the machine's network.
+//
+// On a Mac, it's Screen Sharing, which the Mac's own admin turns on and
+// which listens on port 5900. The hub reaches it by forwarding the port over
+// SSH from the Mac itself, and it signs in with a Mac account's name and
+// password, which the browser sends encrypted for the Mac (see Session.Greet).
+//
+// The browser speaks RFB, the VNC protocol, with noVNC.
 package desktop
 
 import (
@@ -31,13 +38,18 @@ type Process interface {
 	Close() error
 }
 
-// Remote runs scripts on machines and opens their Unix sockets, over SSH.
-// SSH makes one of an *ssh.Manager.
+// Remote runs scripts on machines and opens their Unix sockets and ports,
+// over SSH. SSH makes one of an *ssh.Manager.
 type Remote interface {
 	Exec(ctx context.Context, deviceID, script string, args ...string) (ssh.Result, error)
 	Start(ctx context.Context, deviceID, script string, args ...string) (Process, error)
 	DialUnix(ctx context.Context, deviceID, path string) (net.Conn, error)
+	DialTCP(ctx context.Context, deviceID, addr string) (net.Conn, error)
 }
+
+// ScreenSharingAddr is where a Mac's Screen Sharing listens, as the Mac
+// itself reaches it.
+const ScreenSharingAddr = "127.0.0.1:5900"
 
 // SSH returns the Remote that m is.
 func SSH(m *ssh.Manager) Remote { return sshRemote{m} }
@@ -82,8 +94,11 @@ const (
 
 // Reasons a machine's desktop can't open, which an admin reads.
 const (
-	ReasonMac       = "Bield can't open a Mac's screen yet: Macs come next, through Screen Sharing"
-	ReasonNotLinux  = "Bield opens the desktops of Linux machines only, for now"
+	ReasonScreenSharing = "Screen Sharing is off on this Mac. Turn it on in System Settings, under General, then Sharing, and check again"
+	ReasonNoARD         = "This Mac's Screen Sharing doesn't offer to sign in with a Mac account's name and password, which is how Bield signs in to it"
+	ReasonNoForward     = "Bield couldn't reach Screen Sharing on this Mac: its SSH server didn't forward port 5900. " +
+		"Check that Screen Sharing is on, and that sshd_config doesn't turn off AllowTcpForwarding"
+	ReasonNotLinux  = "Bield opens the desktops of Linux machines and Macs only, for now"
 	ReasonWayland   = "This desktop runs on Wayland, and classic VNC servers can't capture a Wayland screen. Log in to an X11 (Xorg) session on the machine to open it from Bield"
 	ReasonNoDesktop = "No one is logged in to a desktop on this machine. Bield opens the screen of a desktop someone is logged in to, and doesn't make one for a server yet"
 	ReasonNoManager = "x11vnc isn't installed on this machine, and Bield doesn't know its package manager. Install x11vnc with it, then check again"
@@ -100,8 +115,10 @@ func otherUser(owner, user string) string {
 // if it can't, why.
 func (st Status) State() (State, string) {
 	switch {
+	case st.System == "Darwin" && !st.ScreenSharing:
+		return StateUnavailable, ReasonScreenSharing
 	case st.System == "Darwin":
-		return StateUnavailable, ReasonMac
+		return StateReady, ""
 	case st.System != "Linux":
 		return StateUnavailable, ReasonNotLinux
 	case st.Type == "wayland" || st.Type == "mir":
@@ -220,15 +237,61 @@ func scriptError(code int, stdout, stderr []byte) error {
 	return &ScriptError{Code: code, Output: trimOutput(string(stdout) + string(stderr))}
 }
 
-// Session is a desktop open on a machine: the RFB stream from x11vnc, after
-// the version it said first, which is Banner.
+// Session is a desktop open on a machine: the RFB stream from x11vnc or
+// Screen Sharing, after the version it said first, which is Banner. Greet
+// starts a client on it.
 type Session struct {
 	net.Conn
 	Banner [12]byte
 	proc   Process
+	mac    bool
 }
 
-// Close closes the stream and stops x11vnc.
+// Mac says the desktop is a Mac's Screen Sharing.
+func (s *Session) Mac() bool { return s.mac }
+
+// Greet starts the RFB handshake between a client, from its first byte,
+// and the desktop: it says Banner to the client. On a Mac it then carries
+// the sign-in between them, and offers the client only Apple's own security
+// type, which signs in with a Mac account's name and password. The client
+// sends those encrypted with a key it agrees with the Mac, so the hub never
+// sees them. Greet returns once the Mac has said whether it let the client
+// in, with a *SignInError if it didn't, which the client was told. A Mac
+// that doesn't offer that type is an *UnavailableError, and Greet tells the
+// client why. ctx bounds it all, and closes both streams if it ends first.
+func (s *Session) Greet(ctx context.Context, client io.ReadWriteCloser) error {
+	if !s.mac {
+		_, err := client.Write(s.Banner[:])
+		return err
+	}
+	return within(ctx, closers{client, s.Conn}, func() error {
+		return relaySignIn(client, s.Conn, s.Banner)
+	})
+}
+
+// Watch returns a watcher of the client's stream after Greet, which calls
+// onInput for each key, pointer and clipboard message.
+func (s *Session) Watch(onInput func()) *InputWatcher {
+	w := NewInputWatcher(onInput)
+	if s.mac {
+		// Greet carried the handshake up to the client's ClientInit.
+		w.handshake = 1
+	}
+	return w
+}
+
+// closers closes each of its Closers.
+type closers []io.Closer
+
+func (cs closers) Close() error {
+	var errs []error
+	for _, c := range cs {
+		errs = append(errs, c.Close())
+	}
+	return errors.Join(errs...)
+}
+
+// Close closes the stream, and stops x11vnc on Linux.
 func (s *Session) Close() error {
 	return errors.Join(s.Conn.Close(), s.proc.Close())
 }
@@ -241,15 +304,16 @@ type Size struct {
 // MaxSide is the largest width or height Open takes as a Size.
 const MaxSide = 16384
 
-// Open starts x11vnc on a machine's desktop, connects to it, and reads the
-// version it says first. ctx bounds all of that; once Open returns, the
-// session lasts until it's closed. Why the desktop can't open is an
-// *UnavailableError, or a *ScriptError if x11vnc failed.
+// Open starts x11vnc on a machine's desktop, or finds a Mac's Screen
+// Sharing on, connects to it, and reads the version it says first. ctx
+// bounds all of that; once Open returns, the session lasts until it's
+// closed. Why the desktop can't open is an *UnavailableError, or a
+// *ScriptError if x11vnc failed.
 //
 // If fit has a width and a height, x11vnc scales the screen down to fit in
 // them, keeping its shape, so a slow link carries fewer pixels. With a zero
 // Size, or if the machine can't say how big its screen is, it sends the
-// screen at its own size.
+// screen at its own size. A Mac sends it at its own size.
 func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session, error) {
 	var args []string
 	if fit.Width > 0 && fit.Height > 0 && fit.Width <= MaxSide && fit.Height <= MaxSide {
@@ -268,17 +332,20 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	// Reads that can't see ctx end when what they read from closes.
 	var (
 		path  string
+		mac   bool
 		lines []string
 	)
 	err = within(ctx, proc, func() error {
 		// Output that ends before a socket= line is the script stopping,
 		// which Wait says more of below.
 		r := bufio.NewReader(io.LimitReader(proc, 64<<10))
-		for path == "" {
+		for path == "" && !mac {
 			line, readErr := r.ReadString('\n')
 			line = strings.TrimRight(line, "\r\n")
 			if p, found := strings.CutPrefix(line, "socket="); found {
 				path = p
+			} else if line == "screensharing=1" {
+				mac = true
 			} else if line != "" {
 				lines = append(lines, line)
 			}
@@ -291,33 +358,45 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	if err != nil {
 		return nil, err
 	}
-	if path == "" {
+	if path == "" && !mac {
 		code, said := proc.Wait()
 		return nil, startError(code, said, lines, proc.Stderr())
 	}
-	conn, err := m.remote.DialUnix(ctx, deviceID, path)
+	server := "x11vnc"
+	var conn net.Conn
+	if mac {
+		server = "Screen Sharing"
+		conn, err = m.remote.DialTCP(ctx, deviceID, ScreenSharingAddr)
+		if _, refused := errors.AsType[*ssh.SocketError](err); refused {
+			err = &UnavailableError{Reason: ReasonNoForward}
+		}
+	} else {
+		conn, err = m.remote.DialUnix(ctx, deviceID, path)
+	}
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{Conn: conn, proc: proc}
+	s := &Session{Conn: conn, proc: proc, mac: mac}
 	err = within(ctx, conn, func() error {
 		if _, err := io.ReadFull(conn, s.Banner[:]); err != nil {
-			return errors.New("x11vnc closed the connection before it said hello")
+			return errors.New(server + " closed the connection before it said hello")
 		}
 		return nil
 	})
 	if err == nil && !isBanner(s.Banner[:]) {
-		err = errors.New("x11vnc didn't answer as a VNC server does")
+		err = errors.New(server + " didn't answer as a VNC server does")
 	}
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
-	// The script removes the socket once it reads this, so no one else can
-	// connect to x11vnc.
-	if _, err := io.WriteString(proc, "connected\n"); err != nil {
-		_ = conn.Close()
-		return nil, err
+	if !mac {
+		// The script removes the socket once it reads this, so no one else
+		// can connect to x11vnc.
+		if _, err := io.WriteString(proc, "connected\n"); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
 	}
 	ok = true
 	return s, nil
@@ -367,6 +446,8 @@ func startError(code int, said bool, lines []string, stderr []byte) error {
 		return &ScriptError{Code: code, Output: msg}
 	case exitTimeout:
 		return &ScriptError{Code: code, Output: "x11vnc didn't start in 30 seconds"}
+	case exitScreenSharing:
+		return &UnavailableError{Reason: ReasonScreenSharing}
 	}
 	return scriptError(code, []byte(strings.Join(lines, "\n")), stderr)
 }

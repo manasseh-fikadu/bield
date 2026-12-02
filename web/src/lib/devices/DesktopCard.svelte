@@ -1,6 +1,6 @@
 <!--
 	A device's desktop in the browser: whether admins may open it, whether it
-	can open, what installs x11vnc, and who has it open. The desktop opens on
+	can open, what installs x11vnc on Linux, and who has it open. The desktop opens on
 	a page of its own. Only admins see it.
 -->
 <script lang="ts">
@@ -150,9 +150,13 @@
 				{#if desktop.session}
 					<DataRow label="Session">
 						<span class="whitespace-normal">
-							{desktop.session === 'x11' ? 'X11' : desktop.session}{desktop.display
-								? ` on ${desktop.display}`
-								: ''}{desktop.owner ? `, ${desktop.owner}'s` : ''}
+							{desktop.session === 'x11'
+								? 'X11'
+								: desktop.session === 'macos'
+									? 'macOS Screen Sharing'
+									: desktop.session}{desktop.display ? ` on ${desktop.display}` : ''}{desktop.owner
+								? `, ${desktop.owner}'s`
+								: ''}
 						</span>
 					</DataRow>
 				{/if}
@@ -196,6 +200,12 @@
 					</a>
 				{:else}
 					<p class="text-fg-subtle">Ready. Allow it above to open it.</p>
+				{/if}
+				{#if desktop.session === 'macos' && desktop.state === 'ready'}
+					<p class="text-[12px] text-fg-subtle">
+						Opening it asks for the name and password of an account on the Mac, which the Mac
+						checks. Bield doesn't keep them.
+					</p>
 				{/if}
 				<p class="text-[12px] text-fg-subtle">
 					Whoever opens it sees everything on the screen, and each open and close is in Activity. At

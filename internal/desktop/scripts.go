@@ -6,7 +6,9 @@ import (
 	"strings"
 )
 
-// prelude starts every script. find_desktop sets stype, sdisplay and sowner
+// prelude starts every script. On a Mac, screen_sharing says whether
+// Screen Sharing listens on port 5900, which launchd does for it while it's
+// on, without connecting to it. find_desktop sets stype, sdisplay and sowner
 // to the graphical session's type (x11 or wayland), its X display and the
 // login of its user. It asks logind for a local session of a user, the
 // active one first and then the SSH user's own, and with no logind, or none
@@ -15,6 +17,9 @@ import (
 // "=".
 const prelude = `me=$(id -un)
 uid=$(id -u)
+screen_sharing() {
+	netstat -an -p tcp 2>/dev/null | awk '$4 ~ /[.]5900$/ && $6 == "LISTEN" { found = 1 } END { exit !found }'
+}
 find_desktop() {
 	stype='' sdisplay='' sowner='' best=-1
 	if command -v loginctl >/dev/null 2>&1; then
@@ -58,6 +63,11 @@ EOF
 // (see parseStatus).
 const statusScript = prelude + `echo "system=$(uname -s)"
 echo "user=$me"
+if [ "$(uname -s)" = Darwin ]; then
+	echo "owner=$(stat -f %Su /dev/console 2>/dev/null)"
+	if screen_sharing; then echo "screensharing=1"; fi
+	exit 0
+fi
 find_desktop
 echo "type=$stype"
 echo "display=$sdisplay"
@@ -84,9 +94,14 @@ const (
 	exitOtherUser = 6
 	exitX11VNC    = 7
 	exitTimeout   = 8
+	// exitScreenSharing is a Mac with Screen Sharing off.
+	exitScreenSharing = 9
 )
 
-// startScript runs x11vnc on the desktop's display, listening only on a Unix
+// startScript, on a Mac, answers screensharing=1 if Screen Sharing is on,
+// and exits, since the hub connects to it on port 5900 itself.
+//
+// On Linux, it runs x11vnc on the desktop's display, listening only on a Unix
 // socket in a folder of its own that only the SSH user can open, and answers
 // socket=path once it listens. Its input stays open while the hub uses the
 // desktop: the hub sends a line once it's connected, and the script removes
@@ -110,7 +125,12 @@ const (
 // zoomed in, and without one of those tools it sends the screen as it is.
 //
 //nolint:dupword // sh ends nested ifs with fi and fi.
-const startScript = prelude + `find_desktop
+const startScript = prelude + `if [ "$(uname -s)" = Darwin ]; then
+	screen_sharing || exit 9
+	echo "screensharing=1"
+	exit 0
+fi
+find_desktop
 case $stype in
 wayland | mir) exit 3 ;;
 '') exit 5 ;;
@@ -205,7 +225,8 @@ type Status struct {
 	User string
 	// Type is the graphical session's type, x11 or wayland, or "" if no one
 	// is logged in to a desktop. Display is its X display, such as :0, and
-	// Owner its user's login.
+	// Owner its user's login. On a Mac, Type and Display are "", and Owner
+	// is who is logged in at the screen, or root at the login window.
 	Type, Display, Owner string
 	// X11VNC says x11vnc is installed.
 	X11VNC bool
@@ -214,6 +235,8 @@ type Status struct {
 	PackageManager string
 	// Root says Bield logs in as root, and Sudo that sudo -n works for it.
 	Root, Sudo bool
+	// ScreenSharing says a Mac's Screen Sharing is on.
+	ScreenSharing bool
 }
 
 // parseStatus reads statusScript's output.
@@ -244,6 +267,8 @@ func parseStatus(out []byte) Status {
 			st.Root = val == "1"
 		case "sudo":
 			st.Sudo = val == "1"
+		case "screensharing":
+			st.ScreenSharing = val == "1"
 		}
 	}
 	return st

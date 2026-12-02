@@ -9,6 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AdminOnly from '#lib/AdminOnly.svelte';
+	import { getDesktop } from '#lib/api/client.js';
 	import { extraKeys, type DesktopQuality, type DesktopStatus } from '#lib/desktop.js';
 	import DesktopView from '#lib/desktop/DesktopView.svelte';
 	import { Persisted } from '#lib/files/persisted.svelte.js';
@@ -17,6 +18,8 @@
 	import Card from '#lib/ui/Card.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Field from '#lib/ui/Field.svelte';
+	import Input from '#lib/ui/Input.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
@@ -31,6 +34,8 @@
 
 	let view = $state<DesktopView>();
 	let status = $state<DesktopStatus>({ state: 'connecting' });
+	/** A Mac signs in to Screen Sharing with one of its accounts. */
+	const mac = $derived(device?.os === 'macOS');
 	let fit = $state<'fit' | 'actual'>('fit');
 	const quality = new Persisted<DesktopQuality>('bield.desktop.quality', 'fast');
 	/** How fast updates come in, in bytes a second, once the view knows. */
@@ -42,6 +47,39 @@
 			rate = undefined;
 			view?.reconnect();
 		}
+	}
+
+	let username = $state('');
+	let password = $state('');
+
+	// The Mac says who is logged in at its screen, the account to sign in as
+	// most of the time, unless the admin typed another already.
+	$effect(() => {
+		const id = deviceId;
+		if (!id || !mac) {
+			return;
+		}
+		let stale = false;
+		getDesktop(id)
+			.then((d) => {
+				if (!stale && !username && d.owner) {
+					username = d.owner;
+				}
+			})
+			.catch(() => {});
+		return () => {
+			stale = true;
+		};
+	});
+
+	/** Signs in to the Mac. Bield keeps neither the name nor the password, so reconnecting asks again. */
+	function signIn(e: SubmitEvent) {
+		e.preventDefault();
+		if (!username || !password) {
+			return;
+		}
+		view?.reconnect({ username, password });
+		password = '';
 	}
 
 	let pasteOpen = $state(false);
@@ -105,7 +143,9 @@
 <AdminOnly>
 	<PageHeader
 		title={device ? `Desktop of ${device.name}` : 'Desktop'}
-		description="The screen of the desktop someone is logged in to, through x11vnc over SSH."
+		description={mac
+			? "The Mac's screen, through Screen Sharing over SSH."
+			: 'The screen of the desktop someone is logged in to, through x11vnc over SSH.'}
 	>
 		{#snippet actions()}
 			<a href={devicePage} class="text-[13px] text-fg-muted underline-offset-4 hover:underline">
@@ -160,9 +200,11 @@
 					<ClipboardPaste class="size-3.5" />
 					<span class="max-sm:sr-only">Paste</span>
 				</Button>
-				<Button size="sm" variant="ghost" disabled={!open} onclick={() => view?.ctrlAltDel()}>
-					Ctrl+Alt+Del
-				</Button>
+				{#if !mac}
+					<Button size="sm" variant="ghost" disabled={!open} onclick={() => view?.ctrlAltDel()}>
+						Ctrl+Alt+Del
+					</Button>
+				{/if}
 				<Button size="sm" variant="ghost" disabled={!open} onclick={() => view?.showKeyboard()}>
 					<Keyboard class="size-3.5" />
 					<span class="max-sm:sr-only">Keyboard</span>
@@ -183,6 +225,7 @@
 					deviceId={device.id}
 					scale={fit === 'fit'}
 					quality={quality.value}
+					signIn={mac}
 					onstatus={(s) => (status = s)}
 					onrate={(r) => (rate = r)}
 				/>
@@ -198,8 +241,55 @@
 										class="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
 										aria-hidden="true"
 									></span>
-									Starting x11vnc on {device.name}…
+									{mac
+										? `Connecting to Screen Sharing on ${device.name}…`
+										: `Starting x11vnc on ${device.name}…`}
 								</p>
+							{:else if mac}
+								<form class="mx-auto w-full max-w-xs space-y-3 text-left" onsubmit={signIn}>
+									{#if status.message}
+										<p
+											class={[
+												'text-[13px]',
+												status.state === 'failed' ? 'text-red-fg' : 'text-fg-muted'
+											]}
+										>
+											{status.message}
+										</p>
+									{/if}
+									<p class="text-[13px] text-fg-muted">
+										Sign in with an account on {device.name}. The Mac checks the password, and Bield
+										doesn't keep it.
+									</p>
+									<Field label="Name">
+										<Input
+											bind:value={username}
+											autocomplete="off"
+											autocapitalize="off"
+											spellcheck="false"
+											required
+										/>
+									</Field>
+									<Field label="Password">
+										<Input type="password" bind:value={password} autocomplete="off" required />
+									</Field>
+									<div class="flex items-center gap-2">
+										<Button
+											type="submit"
+											size="sm"
+											variant="primary"
+											disabled={!username || !password}
+										>
+											Sign in
+										</Button>
+										<a
+											href={devicePage}
+											class="inline-flex items-center px-2 text-[13px] text-fg-muted hover:text-fg"
+										>
+											Device page
+										</a>
+									</div>
+								</form>
 							{:else}
 								<p
 									class={[

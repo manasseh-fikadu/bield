@@ -9,8 +9,9 @@ import (
 )
 
 func desktopCommands() []*Command {
-	const how = "Bield runs x11vnc over SSH on the X11 desktop someone is logged in to, for each admin who opens it in a browser, " +
-		"and an admin turns it on for each device first."
+	const how = "On Linux, Bield runs x11vnc over SSH on the X11 desktop someone is logged in to, for each admin who opens it in a browser. " +
+		"On a Mac, it connects to Screen Sharing over SSH, and the browser signs in with an account on the Mac. " +
+		"An admin turns it on for each device first."
 	return []*Command{
 		{
 			Name: "desktop", Args: "<device>", Min: 1, Max: 1, Admin: true, ReadOnly: true, Run: runDesktop,
@@ -74,6 +75,9 @@ func runDesktop(c *Call) error {
 		}
 		if ds.Session != "" {
 			session := ds.Session
+			if session == "macos" {
+				session = "macOS Screen Sharing"
+			}
 			if ds.Display != "" {
 				session += " on " + ds.Display
 			}

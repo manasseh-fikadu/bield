@@ -1,7 +1,9 @@
 package desktop_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -30,7 +32,8 @@ func TestStatus_State(t *testing.T) {
 		reason string
 	}{
 		{"ready", ready, desktop.StateReady, ""},
-		{"a Mac", with(func(s *desktop.Status) { s.System = "Darwin" }), desktop.StateUnavailable, desktop.ReasonMac},
+		{"a Mac", desktop.Status{System: "Darwin", User: "alice", Owner: "alice", ScreenSharing: true}, desktop.StateReady, ""},
+		{"a Mac without Screen Sharing", desktop.Status{System: "Darwin", User: "alice", Owner: "alice"}, desktop.StateUnavailable, desktop.ReasonScreenSharing},
 		{"FreeBSD", with(func(s *desktop.Status) { s.System = "FreeBSD" }), desktop.StateUnavailable, desktop.ReasonNotLinux},
 		{"Wayland", with(func(s *desktop.Status) { s.Type = "wayland" }), desktop.StateUnavailable, desktop.ReasonWayland},
 		{"no one logged in", with(func(s *desktop.Status) { s.Type, s.Owner = "", "" }), desktop.StateUnavailable, desktop.ReasonNoDesktop},
@@ -116,9 +119,10 @@ type fakeRemote struct {
 	scripts []string
 	// args are the last Start's arguments.
 	args []string
-	// dial answers DialUnix.
-	dial func(path string) (net.Conn, error)
-	exec func(script string, args []string) ssh.Result
+	// dial answers DialUnix, and dialTCP DialTCP.
+	dial    func(path string) (net.Conn, error)
+	dialTCP func(addr string) (net.Conn, error)
+	exec    func(script string, args []string) ssh.Result
 }
 
 func (r *fakeRemote) Exec(_ context.Context, _, script string, args ...string) (ssh.Result, error) {
@@ -134,6 +138,10 @@ func (r *fakeRemote) Start(_ context.Context, _, script string, args ...string) 
 
 func (r *fakeRemote) DialUnix(_ context.Context, _, path string) (net.Conn, error) {
 	return r.dial(path)
+}
+
+func (r *fakeRemote) DialTCP(_ context.Context, _, addr string) (net.Conn, error) {
+	return r.dialTCP(addr)
 }
 
 // vncServer returns a connection to a server that says banner, then echoes.
@@ -191,6 +199,47 @@ func TestOpen(t *testing.T) {
 		}
 	})
 
+	t.Run("connects to a Mac's Screen Sharing", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		var dialed string
+		r := &fakeRemote{proc: proc, dialTCP: func(addr string) (net.Conn, error) {
+			dialed = addr
+			return vncServer("RFB 003.889\n"), nil
+		}}
+		go func() {
+			_, _ = io.WriteString(proc.say, "screensharing=1\n")
+			_ = proc.say.Close()
+		}()
+		s, err := desktop.NewManager(r, nil).Open(t.Context(), "mac", desktop.Size{Width: 1280, Height: 800})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.Close() }()
+		if dialed != desktop.ScreenSharingAddr || !s.Mac() || string(s.Banner[:]) != "RFB 003.889\n" {
+			t.Errorf("dialed %q and read %q, Mac %v", dialed, s.Banner, s.Mac())
+		}
+		select {
+		case got := <-proc.input:
+			t.Errorf("the hub told the Mac's script %q", got)
+		default:
+		}
+	})
+
+	t.Run("a Mac's sshd that doesn't forward the port", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		r := &fakeRemote{proc: proc, dialTCP: func(addr string) (net.Conn, error) {
+			return nil, &ssh.SocketError{Path: addr, Err: errors.New("administratively prohibited")}
+		}}
+		go func() { _, _ = io.WriteString(proc.say, "screensharing=1\n") }()
+		_, err := desktop.NewManager(r, nil).Open(t.Context(), "mac", desktop.Size{})
+		if u, ok := errors.AsType[*desktop.UnavailableError](err); !ok || u.Reason != desktop.ReasonNoForward {
+			t.Fatalf("Open = %v, want ReasonNoForward", err)
+		}
+		<-proc.closed
+	})
+
 	tests := []struct {
 		name   string
 		say    string
@@ -206,6 +255,7 @@ func TestOpen(t *testing.T) {
 		{name: "another user's", say: "owner=bob\n", code: 6, want: "belongs to bob", unavailable: true},
 		{name: "x11vnc failed", code: 7, stderr: "XOpenDisplay(\":0\") failed.\n", want: `x11vnc stopped as it started: XOpenDisplay(":0") failed.`},
 		{name: "x11vnc was slow", code: 8, want: "didn't start in 30 seconds"},
+		{name: "Screen Sharing is off", code: 9, want: desktop.ReasonScreenSharing, unavailable: true},
 		{name: "something else", say: "mktemp: can't make it\n", code: 1, want: "mktemp: can't make it"},
 	}
 	for _, tt := range tests {
@@ -295,4 +345,187 @@ func TestManager_Install(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fakeMac plays a Mac's Screen Sharing on conn: it offers types, and if the
+// client picks ARD, sends its Diffie-Hellman values with a 16-byte key, reads
+// the credentials, and answers with result, and reason if it's not 0. Then
+// it echoes. It returns what the client sent for the credentials.
+func fakeMac(conn net.Conn, types []byte, result uint32, reason string) <-chan []byte {
+	got := make(chan []byte, 1)
+	go func() {
+		defer func() { _ = conn.Close() }()
+		defer close(got)
+		if _, err := io.WriteString(conn, "RFB 003.889\n"); err != nil {
+			return
+		}
+		version := make([]byte, 12)
+		if _, err := io.ReadFull(conn, version); err != nil {
+			return
+		}
+		if _, err := conn.Write(append([]byte{byte(len(types))}, types...)); err != nil { //nolint:gosec // G115: a few test types.
+			return
+		}
+		pick := make([]byte, 1)
+		if _, err := io.ReadFull(conn, pick); err != nil || pick[0] != 30 {
+			return
+		}
+		params := append([]byte{0, 2, 0, 16}, bytes.Repeat([]byte{0xab}, 32)...)
+		if _, err := conn.Write(params); err != nil {
+			return
+		}
+		creds := make([]byte, 128+16)
+		if _, err := io.ReadFull(conn, creds); err != nil {
+			return
+		}
+		got <- creds
+		msg := binary.BigEndian.AppendUint32(nil, result)
+		if result != 0 {
+			msg = binary.BigEndian.AppendUint32(msg, uint32(len(reason))) //nolint:gosec // G115: a short test string.
+			msg = append(msg, reason...)
+		}
+		if _, err := conn.Write(msg); err != nil || result != 0 {
+			return
+		}
+		_, _ = io.Copy(conn, conn)
+	}()
+	return got
+}
+
+// openMac opens a desktop on a Mac that fakeMac plays.
+func openMac(t *testing.T, types []byte, result uint32, reason string) (*desktop.Session, <-chan []byte) {
+	t.Helper()
+	proc := newFakeProcess()
+	mac, hub := net.Pipe()
+	creds := fakeMac(mac, types, result, reason)
+	r := &fakeRemote{proc: proc, dialTCP: func(string) (net.Conn, error) { return hub, nil }}
+	go func() { _, _ = io.WriteString(proc.say, "screensharing=1\n") }()
+	s, err := desktop.NewManager(r, nil).Open(t.Context(), "mac", desktop.Size{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, creds
+}
+
+// signIn plays noVNC signing in to a Mac on conn with creds, up to the
+// security types the hub offers, and returns them.
+func signIn(t *testing.T, conn net.Conn, creds []byte) []byte {
+	t.Helper()
+	banner := make([]byte, 12)
+	if _, err := io.ReadFull(conn, banner); err != nil || string(banner) != "RFB 003.889\n" {
+		t.Fatalf("the hub said %q, %v", banner, err)
+	}
+	if _, err := io.WriteString(conn, "RFB 003.008\n"); err != nil {
+		t.Fatal(err)
+	}
+	n := make([]byte, 1)
+	if _, err := io.ReadFull(conn, n); err != nil {
+		t.Fatal(err)
+	}
+	if n[0] == 0 {
+		return nil
+	}
+	types := make([]byte, n[0])
+	if _, err := io.ReadFull(conn, types); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte{30}); err != nil {
+		t.Fatal(err)
+	}
+	params := make([]byte, 4+32)
+	if _, err := io.ReadFull(conn, params); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(creds); err != nil {
+		t.Fatal(err)
+	}
+	return types
+}
+
+func TestSession_GreetMac(t *testing.T) {
+	t.Parallel()
+	creds := bytes.Repeat([]byte{7}, 128+16)
+
+	t.Run("signs in with ARD and offers nothing else", func(t *testing.T) {
+		t.Parallel()
+		s, sent := openMac(t, []byte{2, 30, 33, 36}, 0, "")
+		browser, hub := net.Pipe()
+		defer func() { _ = browser.Close() }()
+		greeted := make(chan error, 1)
+		go func() { greeted <- s.Greet(t.Context(), hub) }()
+		types := signIn(t, browser, creds)
+		if !bytes.Equal(types, []byte{30}) {
+			t.Errorf("the hub offered %v, want only ARD", types)
+		}
+		if got := <-sent; !bytes.Equal(got, creds) {
+			t.Errorf("the Mac got %x, want what the browser sent", got)
+		}
+		result := make([]byte, 4)
+		if _, err := io.ReadFull(browser, result); err != nil || binary.BigEndian.Uint32(result) != 0 {
+			t.Fatalf("the browser got result %v, %v", result, err)
+		}
+		if err := <-greeted; err != nil {
+			t.Fatalf("Greet = %v", err)
+		}
+		// The watcher starts at the ClientInit.
+		inputs := 0
+		w := s.Watch(func() { inputs++ })
+		_, _ = w.Write([]byte{1})
+		_, _ = w.Write(key)
+		_, _ = w.Write(pointer)
+		if inputs != 2 || w.Lost() {
+			t.Errorf("the watcher saw %d inputs, lost %v; want 2", inputs, w.Lost())
+		}
+	})
+
+	t.Run("a wrong password", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openMac(t, []byte{30}, 1, "Authentication failed")
+		browser, hub := net.Pipe()
+		defer func() { _ = browser.Close() }()
+		greeted := make(chan error, 1)
+		go func() { greeted <- s.Greet(t.Context(), hub) }()
+		signIn(t, browser, creds)
+		reply := make([]byte, 4+4+len("Authentication failed"))
+		if _, err := io.ReadFull(browser, reply); err != nil || string(reply[8:]) != "Authentication failed" {
+			t.Errorf("the browser got %q, %v", reply, err)
+		}
+		err := <-greeted
+		if denied, ok := errors.AsType[*desktop.SignInError](err); !ok || denied.Reason != "Authentication failed" {
+			t.Errorf("Greet = %v, want a SignInError with the Mac's reason", err)
+		}
+	})
+
+	t.Run("a Mac without ARD", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openMac(t, []byte{2}, 0, "")
+		browser, hub := net.Pipe()
+		defer func() { _ = browser.Close() }()
+		greeted := make(chan error, 1)
+		go func() { greeted <- s.Greet(t.Context(), hub) }()
+		if types := signIn(t, browser, creds); types != nil {
+			t.Fatalf("the hub offered %v, want none", types)
+		}
+		reason := make([]byte, 4+len(desktop.ReasonNoARD))
+		if _, err := io.ReadFull(browser, reason); err != nil || string(reason[4:]) != desktop.ReasonNoARD {
+			t.Errorf("the browser got %q, %v", reason, err)
+		}
+		if _, ok := errors.AsType[*desktop.UnavailableError](<-greeted); !ok {
+			t.Error("Greet didn't say the Mac can't open")
+		}
+	})
+
+	t.Run("a browser that never answers", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openMac(t, []byte{30}, 0, "")
+		browser, hub := net.Pipe()
+		defer func() { _ = browser.Close() }()
+		go func() { _, _ = io.Copy(io.Discard, browser) }()
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		if err := s.Greet(ctx, hub); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Greet = %v, want the deadline", err)
+		}
+	})
 }

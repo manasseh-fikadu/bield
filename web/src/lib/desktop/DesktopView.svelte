@@ -1,10 +1,11 @@
 <!--
 	A device's desktop: noVNC on a WebSocket to the hub, which carries VNC to
-	x11vnc on the device. Why the hub couldn't open it comes as a VNC security
-	failure, with the reason. noVNC handles the mouse, the keyboard while the
-	screen has focus, and touch: a tap clicks, a long press right-clicks and
-	two fingers scroll. Call reconnect() to open it again, which takes a new
-	quality.
+	x11vnc or a Mac's Screen Sharing on the device. Why the hub couldn't open
+	it comes as a VNC security failure, with the reason. noVNC handles the
+	mouse, the keyboard while the screen has focus, and touch: a tap clicks, a
+	long press right-clicks and two fingers scroll. Call reconnect() to open it
+	again, which takes a new quality. A Mac waits for reconnect() with an
+	account's name and password, which noVNC encrypts for the Mac.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -26,12 +27,14 @@
 		scale: boolean;
 		/** Read when the desktop connects. */
 		quality: DesktopQuality;
+		/** The desktop signs in with a name and password, so it waits for them. */
+		signIn: boolean;
 		onstatus: (status: DesktopStatus) => void;
 		/** How fast updates come in, in bytes a second, once Bield knows. */
 		onrate?: (bytesPerSecond: number) => void;
 	}
 
-	let { deviceId, scale, quality, onstatus, onrate }: Props = $props();
+	let { deviceId, scale, quality, signIn, onstatus, onrate }: Props = $props();
 
 	let host: HTMLDivElement;
 	let keyboard: HTMLTextAreaElement;
@@ -47,11 +50,15 @@
 		}
 	}
 
-	/** Opens a new connection, closing the one there is. */
-	export function reconnect() {
+	/** Opens a new connection, closing the one there is, signing in with credentials if given. */
+	export function reconnect(credentials?: { username: string; password: string }) {
 		const old = rfb;
 		rfb = undefined;
 		end(old);
+		if (signIn && !credentials) {
+			onstatus({ state: 'signin' });
+			return;
+		}
 		onstatus({ state: 'connecting' });
 		const q = quality;
 		const fit = q === 'fast' ? { width: host.clientWidth, height: host.clientHeight } : undefined;
@@ -77,7 +84,7 @@
 			}
 			send(data);
 		};
-		const r = new RFB(host, ws);
+		const r = new RFB(host, ws, credentials ? { credentials } : undefined);
 		r.scaleViewport = scale;
 		r.background = 'var(--color-canvas, #0b0c0d)';
 		r.qualityLevel = qualityLevel(q, null);
@@ -88,6 +95,14 @@
 			if (rfb === r) {
 				onstatus({ state: 'open' });
 				r.focus();
+			}
+		});
+		r.addEventListener('credentialsrequired', () => {
+			// Only a desktop that signs in asks, and it gets them up front.
+			if (rfb === r) {
+				failed = true;
+				onstatus({ state: 'signin' });
+				end(r);
 			}
 		});
 		r.addEventListener('securityfailure', (e) => {

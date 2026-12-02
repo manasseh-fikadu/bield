@@ -2,9 +2,9 @@
 // when a desktop closes, and the keysyms the phone keyboard sends. The view
 // itself is desktop/DesktopView.svelte.
 
-/** Where a desktop's connection is. */
+/** Where a desktop's connection is. A Mac's waits in signin for a name and password. */
 export interface DesktopStatus {
-	state: 'connecting' | 'open' | 'closed' | 'failed';
+	state: 'signin' | 'connecting' | 'open' | 'closed' | 'failed';
 	/** Why it failed or closed. */
 	message?: string;
 }

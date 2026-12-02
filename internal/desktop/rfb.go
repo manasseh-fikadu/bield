@@ -2,7 +2,11 @@ package desktop
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
+	"slices"
+	"strconv"
+	"strings"
 )
 
 // Version is the RFB version Bield says when it answers a browser itself.
@@ -23,9 +27,6 @@ func Refuse(rw io.ReadWriter, reason string) error {
 	if _, err := io.ReadFull(rw, client[:]); err != nil {
 		return err
 	}
-	if len(reason) > maxReason {
-		reason = reason[:maxReason]
-	}
 	var msg []byte
 	if string(client[:]) == "RFB 003.003\n" {
 		// 3.3 has the server pick the type, and 0 means the connection failed.
@@ -33,10 +34,158 @@ func Refuse(rw io.ReadWriter, reason string) error {
 	} else {
 		msg = append(msg, 0)
 	}
-	msg = binary.BigEndian.AppendUint32(msg, uint32(len(reason))) //nolint:gosec // G115: at most maxReason.
-	msg = append(msg, reason...)
-	_, err := rw.Write(msg)
+	_, err := rw.Write(appendReason(msg, reason))
 	return err
+}
+
+// appendReason appends an RFB reason string to msg: its length, then it.
+func appendReason(msg []byte, reason string) []byte {
+	if len(reason) > maxReason {
+		reason = reason[:maxReason]
+	}
+	msg = binary.BigEndian.AppendUint32(msg, uint32(len(reason))) //nolint:gosec // G115: at most maxReason.
+	return append(msg, reason...)
+}
+
+// securityARD is Apple Remote Desktop's security type, which signs in with a
+// Mac account's name and password.
+const securityARD = 30
+
+// The sizes in ARD's handshake: the most bytes Bield takes for its
+// Diffie-Hellman prime, and the credentials the client encrypts.
+const (
+	maxARDKey      = 1024
+	ardCredentials = 128
+)
+
+// A SignInError is a Mac that turned down the name and password the
+// browser sent, with what it said.
+type SignInError struct{ Reason string }
+
+func (e *SignInError) Error() string {
+	if e.Reason == "" {
+		return "the Mac turned down the name and password"
+	}
+	return "the Mac turned down the name and password: " + e.Reason
+}
+
+// relaySignIn carries the RFB handshake from a Mac's Screen Sharing, which
+// said banner, to a client and back, up to the Mac's SecurityResult. It
+// offers the client only ARD, so a Mac with a plain VNC password turned on
+// still signs in with an account. Past the security type it only copies:
+// the Mac's Diffie-Hellman values, the client's encrypted credentials and
+// its public key, and the result.
+func relaySignIn(client, mac io.ReadWriter, banner [12]byte) error {
+	if _, err := client.Write(banner[:]); err != nil {
+		return err
+	}
+	var version [12]byte
+	if _, err := io.ReadFull(client, version[:]); err != nil {
+		return err
+	}
+	if string(version[:]) != Version {
+		return errors.New("the browser answered the Mac with " + strconv.Quote(string(version[:])) + ", not RFB 3.8")
+	}
+	if _, err := mac.Write(version[:]); err != nil {
+		return err
+	}
+	var n [1]byte
+	if _, err := io.ReadFull(mac, n[:]); err != nil {
+		return err
+	}
+	if n[0] == 0 {
+		reason, err := readReason(mac)
+		if err != nil {
+			return err
+		}
+		_, _ = client.Write(appendReason([]byte{0}, reason))
+		return &UnavailableError{Reason: "Screen Sharing on the Mac turned the connection away: " + reason}
+	}
+	types := make([]byte, n[0])
+	if _, err := io.ReadFull(mac, types); err != nil {
+		return err
+	}
+	if !slices.Contains(types, securityARD) {
+		_, _ = client.Write(appendReason([]byte{0}, ReasonNoARD))
+		offers := make([]string, len(types))
+		for i, t := range types {
+			offers[i] = strconv.Itoa(int(t))
+		}
+		return &UnavailableError{Reason: ReasonNoARD + " (it offers types " + strings.Join(offers, ", ") + ")"}
+	}
+	if _, err := client.Write([]byte{1, securityARD}); err != nil {
+		return err
+	}
+	if _, err := io.ReadFull(client, n[:]); err != nil {
+		return err
+	}
+	if n[0] != securityARD {
+		return errors.New("the browser picked security type " + strconv.Itoa(int(n[0])) + ", which Bield didn't offer")
+	}
+	if _, err := mac.Write(n[:]); err != nil {
+		return err
+	}
+	// The generator and the key's length, then the prime and the Mac's
+	// public key, each that long.
+	var hdr [4]byte
+	if _, err := io.ReadFull(mac, hdr[:]); err != nil {
+		return err
+	}
+	keyLen := int(binary.BigEndian.Uint16(hdr[2:]))
+	if keyLen == 0 || keyLen > maxARDKey {
+		return errors.New("the Mac sent a key of " + strconv.Itoa(keyLen) + " bytes")
+	}
+	if err := relay(client, mac, hdr[:], 2*keyLen); err != nil {
+		return err
+	}
+	if err := relay(mac, client, nil, ardCredentials+keyLen); err != nil {
+		return err
+	}
+	var result [4]byte
+	if _, err := io.ReadFull(mac, result[:]); err != nil {
+		return err
+	}
+	if binary.BigEndian.Uint32(result[:]) == 0 {
+		_, err := client.Write(result[:])
+		return err
+	}
+	reason, err := readReason(mac)
+	if err != nil {
+		return err
+	}
+	_, _ = client.Write(appendReason(result[:], reason))
+	return &SignInError{Reason: reason}
+}
+
+// relay writes head and then the next n bytes from src to dst.
+func relay(dst io.Writer, src io.Reader, head []byte, n int) error {
+	buf := make([]byte, len(head)+n)
+	copy(buf, head)
+	if _, err := io.ReadFull(src, buf[len(head):]); err != nil {
+		return err
+	}
+	_, err := dst.Write(buf)
+	return err
+}
+
+// readReason reads an RFB reason string, keeping at most maxReason bytes of
+// it.
+func readReason(r io.Reader) (string, error) {
+	var l [4]byte
+	if _, err := io.ReadFull(r, l[:]); err != nil {
+		return "", err
+	}
+	n := int64(binary.BigEndian.Uint32(l[:]))
+	var b strings.Builder
+	if _, err := io.CopyN(&b, io.LimitReader(r, maxReason), min(n, maxReason)); err != nil {
+		return "", err
+	}
+	if n > maxReason {
+		if _, err := io.CopyN(io.Discard, r, n-maxReason); err != nil {
+			return "", err
+		}
+	}
+	return strings.ToValidUTF8(b.String(), ""), nil
 }
 
 // The client-to-server messages InputWatcher knows, by type.

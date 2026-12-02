@@ -74,6 +74,9 @@ func sandbox(t *testing.T, loginctl, x11vnc bool, extra map[string]string) strin
 		}
 	}
 	for name, body := range extra {
+		// A fake takes the place of the real tool, rather than writing
+		// through its link.
+		_ = os.Remove(filepath.Join(bin, name))
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil { //nolint:gosec // G306: a script to run.
 			t.Fatal(err)
 		}
@@ -432,5 +435,90 @@ func readLine(t *testing.T, r *bufio.Reader) string {
 	case <-time.After(30 * time.Second):
 		t.Fatal("no line in 30 seconds")
 		return ""
+	}
+}
+
+// macTools fake a Mac: uname says Darwin, stat says alice is at the screen,
+// and netstat prints $FAKE/netstat, as macOS's netstat -an -p tcp does.
+func macTools() map[string]string {
+	return map[string]string{
+		"uname":   "#!/bin/sh\necho Darwin\n",
+		"stat":    "#!/bin/sh\n[ \"$1 $2 $3\" = '-f %Su /dev/console' ] && echo alice\n",
+		"netstat": "#!/bin/sh\n[ \"$*\" = '-an -p tcp' ] && cat \"$FAKE/netstat\" 2>/dev/null\n",
+	}
+}
+
+// macNetstat is what netstat says on a Mac with Screen Sharing on.
+const macNetstat = `Active Internet connections (including servers)
+Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)
+tcp4       0      0  100.101.1.2.22         100.72.134.0.51234     ESTABLISHED
+tcp6       0      0  *.5900                 *.*                    LISTEN
+tcp4       0      0  *.5900                 *.*                    LISTEN
+tcp4       0      0  127.0.0.1.15900        *.*                    LISTEN
+`
+
+func TestScripts_mac(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	tests := []struct {
+		name    string
+		netstat string
+		status  Status
+		code    int
+		say     string
+	}{
+		{
+			name:    "Screen Sharing on",
+			netstat: macNetstat,
+			status:  Status{System: "Darwin", Owner: "alice", ScreenSharing: true},
+			say:     "screensharing=1\n",
+		},
+		{
+			name:    "Screen Sharing off",
+			netstat: strings.ReplaceAll(macNetstat, "*.5900 ", "*.5901 "),
+			status:  Status{System: "Darwin", Owner: "alice"},
+			code:    exitScreenSharing,
+		},
+		{
+			name:    "only something else on a port ending in 5900",
+			netstat: "tcp4       0      0  127.0.0.1.15900        *.*                    LISTEN\n",
+			status:  Status{System: "Darwin", Owner: "alice"},
+			code:    exitScreenSharing,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := machine{tools: macTools(), args: []string{"1280", "800"}}
+
+			cmd, fake := m.script(t, t.Context(), statusScript)
+			if err := os.WriteFile(filepath.Join(fake, "netstat"), []byte(tt.netstat), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("the status script failed: %v", err)
+			}
+			got := parseStatus(out)
+			got.User, got.Root, got.Sudo = "", false, false
+			if got != tt.status {
+				t.Errorf("the status script found %+v, want %+v\n%s", got, tt.status, out)
+			}
+
+			cmd, fake = m.script(t, t.Context(), startScript)
+			if err := os.WriteFile(filepath.Join(fake, "netstat"), []byte(tt.netstat), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err = cmd.Output()
+			code := 0
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tt.code || string(out) != tt.say {
+				t.Errorf("the start script said %q and exited %d, want %q and %d", out, code, tt.say, tt.code)
+			}
+		})
 	}
 }

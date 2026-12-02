@@ -4013,9 +4013,11 @@ export interface EditorOpen {
 }
 /**
  * DeviceDesktop is a device's desktop in the browser, for admins: the
- * response to GET /api/devices/{id}/desktop. Bield runs x11vnc over SSH for
- * each session, on the desktop someone is logged in to, and the browser
- * speaks VNC to it through GET /api/devices/{id}/desktop/connect.
+ * response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
+ * SSH for each session, on the desktop someone is logged in to, and on a Mac
+ * it connects to Screen Sharing over SSH. The browser speaks VNC to it
+ * through GET /api/devices/{id}/desktop/connect, and signs in to a Mac with
+ * an account's name and password.
  */
 export interface DeviceDesktop {
   state: DesktopState;
@@ -4032,9 +4034,9 @@ export interface DeviceDesktop {
   enabledBy?: string;
   enabledAt?: string /* RFC 3339 */;
   /**
-   * Session is the desktop's kind, such as x11 or wayland, Display its X
-   * display, such as :0, and Owner the login of who is logged in to it, as
-   * far as the device said.
+   * Session is the desktop's kind, such as x11, wayland or macos, Display
+   * its X display, such as :0, and Owner the login of who is logged in to
+   * it, as far as the device said.
    */
   session?: string;
   display?: string;
