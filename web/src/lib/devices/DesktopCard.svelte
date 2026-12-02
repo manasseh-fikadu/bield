@@ -1,15 +1,22 @@
 <!--
 	A device's desktop in the browser: whether admins may open it, whether it
-	can open, what installs x11vnc on Linux, and who has it open. The desktop opens on
-	a page of its own. Only admins see it.
+	can open, what installs x11vnc on Linux, or a virtual desktop on a machine
+	no one is logged in to, whether that runs, and who has it open. The
+	desktop opens on a page of its own. Only admins see it.
 -->
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import { resolve } from '$app/paths';
-	import { getDesktop, installDesktop, setDesktop } from '#lib/api/client.js';
-	import type { Device, DesktopInstall, DeviceDesktop } from '#lib/api/types.js';
-	import { ago } from '#lib/format.js';
+	import {
+		getDesktop,
+		installDesktop,
+		removeVirtualDesktop,
+		setDesktop,
+		stopDesktop
+	} from '#lib/api/client.js';
+	import type { Device, DesktopInstall, DesktopRemove, DeviceDesktop } from '#lib/api/types.js';
+	import { ago, bytes } from '#lib/format.js';
 	import { buttonClass } from '#lib/ui/button.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
@@ -35,12 +42,16 @@
 
 	let desktop = $state.raw<DeviceDesktop | null>(null);
 	let loadError = $state<string | null>(null);
-	let busy = $state<'toggle' | 'install' | null>(null);
+	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | null>(null);
 	let confirmOff = $state(false);
 	let installOpen = $state(false);
 	let installed = $state.raw<DesktopInstall | null>(null);
+	let stopOpen = $state(false);
+	let removeOpen = $state(false);
+	let removed = $state.raw<DesktopRemove | null>(null);
 
 	const openBy = $derived(desktop?.openBy.join(', ') ?? '');
+	const virtual = $derived(desktop?.session === 'virtual' ? desktop.virtual : undefined);
 
 	/** Counts the requests for an answer, so one that a newer request overtook is dropped. */
 	let seq = 0;
@@ -84,6 +95,37 @@
 		try {
 			await setDesktop(id, on);
 			confirmOff = false;
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function stop() {
+		const id = deviceId;
+		busy = 'stop';
+		try {
+			await stopDesktop(id);
+			stopOpen = false;
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function remove() {
+		const id = deviceId;
+		busy = 'remove';
+		removed = null;
+		try {
+			removed = await removeVirtualDesktop(id);
+			if (removed.ok && !removed.manual) {
+				removeOpen = false;
+			}
 		} catch {
 			// The client showed the error as a toast.
 		} finally {
@@ -154,10 +196,25 @@
 								? 'X11'
 								: desktop.session === 'macos'
 									? 'macOS Screen Sharing'
-									: desktop.session}{desktop.display ? ` on ${desktop.display}` : ''}{desktop.owner
-								? `, ${desktop.owner}'s`
-								: ''}
+									: desktop.session === 'virtual'
+										? 'Virtual desktop'
+										: desktop.session}{desktop.display
+								? ` on ${desktop.display}`
+								: ''}{desktop.owner ? `, ${desktop.owner}'s` : ''}
 						</span>
+					</DataRow>
+				{/if}
+				{#if virtual && desktop.state === 'ready'}
+					<DataRow label="Running">
+						{#if virtual.running}
+							<span class="whitespace-normal">
+								Yes{virtual.since ? `, since ${ago(virtual.since, now)}` : ''}{virtual.memoryBytes
+									? `, using ${bytes(virtual.memoryBytes)}`
+									: ''}
+							</span>
+						{:else}
+							<span class="text-fg-subtle">No: it starts when you open it</span>
+						{/if}
 					</DataRow>
 				{/if}
 				{#if openBy}
@@ -177,6 +234,20 @@
 							>{desktop.reason ?? "This device's desktop can't open."}</span
 						>
 					</p>
+				{:else if desktop.state === 'not-installed' && virtual}
+					<p>
+						No one is logged in to a desktop here. Bield can install a virtual desktop: a screen in
+						memory with a terminal and a browser, which keeps running between visits until you stop
+						it.
+					</p>
+					{#if desktop.install}
+						<Button
+							variant={desktop.enabled ? 'primary' : 'secondary'}
+							onclick={() => ((installed = null), (installOpen = true))}
+						>
+							Install virtual desktop
+						</Button>
+					{/if}
 				{:else if desktop.state === 'not-installed'}
 					<p>
 						The desktop needs x11vnc on the device. Bield starts it over SSH when you open the
@@ -200,6 +271,16 @@
 					</a>
 				{:else}
 					<p class="text-fg-subtle">Ready. Allow it above to open it.</p>
+				{/if}
+				{#if virtual && desktop.state === 'ready'}
+					<div class="flex flex-wrap gap-2">
+						{#if virtual.running}
+							<Button onclick={() => (stopOpen = true)}>Stop</Button>
+						{/if}
+						<Button variant="ghost" onclick={() => ((removed = null), (removeOpen = true))}
+							>Remove</Button
+						>
+					</div>
 				{/if}
 				{#if desktop.session === 'macos' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
@@ -233,7 +314,66 @@
 	</p>
 </Dialog>
 
-<Dialog bind:open={installOpen} title="Install x11vnc on {device.name}?">
+<Dialog
+	bind:open={stopOpen}
+	title="Stop the virtual desktop of {device.name}?"
+	description={openBy ? `It closes for everyone who has it open now: ${openBy}.` : undefined}
+>
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (stopOpen = false)}>Cancel</Button>
+		<Button variant="danger" loading={busy === 'stop'} onclick={stop}>Stop</Button>
+	{/snippet}
+	<p class="text-[13px] text-fg-muted">
+		Every program open on it closes, and what isn't saved is lost. It starts again the next time
+		someone opens the desktop.
+	</p>
+</Dialog>
+
+<Dialog bind:open={removeOpen} title="Remove the virtual desktop of {device.name}?">
+	<div class="space-y-3 text-[13px] text-fg-muted">
+		{#if removed?.manual}
+			<p>
+				Bield removed it, but sudo wants a password on this device, so it can't uninstall the
+				packages. Run this on the device:
+			</p>
+			<CodeLine command={removed.command ?? ''} />
+		{:else}
+			<p>
+				Bield stops it, closing every program on it, and deletes its files, with the browser's
+				profile.
+				{#if virtual?.packages.length}
+					It uninstalls the packages it installed for it: {virtual.packages.join(', ')}.
+				{:else}
+					Bield didn't install its packages, so they stay.
+				{/if}
+			</p>
+			{#if removed && !removed.ok}
+				<p class="text-red-fg" role="alert">Uninstalling the packages failed.</p>
+			{/if}
+		{/if}
+		{#if removed?.output}
+			<pre
+				class="max-h-48 overflow-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-fg-muted">{removed.output}</pre>
+		{/if}
+	</div>
+	{#snippet footer()}
+		{#if removed?.manual}
+			<Button variant="primary" onclick={() => (removeOpen = false)}>Done</Button>
+		{:else}
+			<Button variant="ghost" onclick={() => (removeOpen = false)}>Cancel</Button>
+			<Button variant="danger" loading={busy === 'remove'} onclick={remove}>
+				{removed && !removed.ok ? 'Try again' : 'Remove'}
+			</Button>
+		{/if}
+	{/snippet}
+</Dialog>
+
+<Dialog
+	bind:open={installOpen}
+	title={virtual
+		? `Install a virtual desktop on ${device.name}?`
+		: `Install x11vnc on ${device.name}?`}
+>
 	{#if desktop?.install}
 		<div class="space-y-3 text-[13px] text-fg-muted">
 			{#if desktop.canInstall}
@@ -245,6 +385,13 @@
 				</p>
 			{/if}
 			<CodeLine command={desktop.install} />
+			{#if virtual}
+				<p class="text-[12px] text-fg-subtle">
+					That's TigerVNC's Xvnc, the IceWM window manager, xterm and a browser, about 200 MB to
+					download. The desktop uses about 30 MB of memory with a terminal, and Firefox with a page
+					open adds about 700 MB. Removing it uninstalls what Bield installed.
+				</p>
+			{/if}
 			{#if installed && !installed.ok && !installed.manual}
 				<p class="text-red-fg" role="alert">The install failed.</p>
 			{/if}

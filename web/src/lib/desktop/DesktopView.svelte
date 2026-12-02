@@ -1,6 +1,6 @@
 <!--
 	A device's desktop: noVNC on a WebSocket to the hub, which carries VNC to
-	x11vnc or a Mac's Screen Sharing on the device. Why the hub couldn't open
+	x11vnc, a virtual desktop's Xvnc or a Mac's Screen Sharing on the device. Why the hub couldn't open
 	it comes as a VNC security failure, with the reason. noVNC handles the
 	mouse, the keyboard while the screen has focus, and touch: a tap clicks, a
 	long press right-clicks and two fingers scroll. Call reconnect() to open it
@@ -25,6 +25,8 @@
 		deviceId: string;
 		/** Scale the screen to fit, or show it at its own size, scrolling. */
 		scale: boolean;
+		/** Ask the desktop to take the view's size, which only a virtual one does. */
+		resize?: boolean;
 		/** Read when the desktop connects. */
 		quality: DesktopQuality;
 		/** The desktop signs in with a name and password, so it waits for them. */
@@ -34,7 +36,7 @@
 		onrate?: (bytesPerSecond: number) => void;
 	}
 
-	let { deviceId, scale, quality, signIn, onstatus, onrate }: Props = $props();
+	let { deviceId, scale, resize = false, quality, signIn, onstatus, onrate }: Props = $props();
 
 	let host: HTMLDivElement;
 	let keyboard: HTMLTextAreaElement;
@@ -86,6 +88,7 @@
 		};
 		const r = new RFB(host, ws, credentials ? { credentials } : undefined);
 		r.scaleViewport = scale;
+		r.resizeSession = resize;
 		r.background = 'var(--color-canvas, #0b0c0d)';
 		r.qualityLevel = qualityLevel(q, null);
 		r.compressionLevel = 2;
@@ -192,6 +195,7 @@
 	$effect(() => {
 		if (rfb) {
 			rfb.scaleViewport = scale;
+			rfb.resizeSession = resize;
 		}
 	});
 

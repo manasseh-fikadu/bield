@@ -428,8 +428,21 @@ func (c *Client) SetDesktop(ctx context.Context, device string, on bool) (s api.
 	return s, c.do(ctx, http.MethodPut, desktopPath(device, ""), nil, api.SetDesktop{Enabled: on}, &s)
 }
 
-// InstallDesktop installs x11vnc on a device, or returns the command for an
-// admin to run there if Bield can't.
+// InstallDesktop installs x11vnc on a device, or a virtual desktop if no
+// one is logged in to a desktop there, or returns the command for an admin
+// to run there if Bield can't.
 func (c *Client) InstallDesktop(ctx context.Context, device string) (i api.DesktopInstall, err error) {
 	return i, c.do(ctx, http.MethodPost, desktopPath(device, "/install"), nil, nil, &i)
+}
+
+// StopDesktop stops a device's virtual desktop, with every program open on
+// it.
+func (c *Client) StopDesktop(ctx context.Context, device string) (s api.DesktopStop, err error) {
+	return s, c.do(ctx, http.MethodPost, desktopPath(device, "/stop"), nil, nil, &s)
+}
+
+// RemoveVirtualDesktop stops a device's virtual desktop, uninstalls the
+// packages Bield installed for it, and removes its files.
+func (c *Client) RemoveVirtualDesktop(ctx context.Context, device string) (r api.DesktopRemove, err error) {
+	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/virtual"), nil, nil, &r)
 }

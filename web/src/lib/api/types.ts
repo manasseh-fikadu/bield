@@ -2172,7 +2172,8 @@ export const EventKindNotification = "notification";
 export const EventKindEditor = "editor";
 /**
  * EventKindDesktop is a device's desktop that an admin turned on or off,
- * installed x11vnc for, opened or closed.
+ * installed x11vnc or a virtual desktop for, opened or closed, or a
+ * virtual desktop an admin started, stopped or removed.
  */
 export const EventKindDesktop = "desktop";
 /**
@@ -4014,8 +4015,9 @@ export interface EditorOpen {
 /**
  * DeviceDesktop is a device's desktop in the browser, for admins: the
  * response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
- * SSH for each session, on the desktop someone is logged in to, and on a Mac
- * it connects to Screen Sharing over SSH. The browser speaks VNC to it
+ * SSH for each session, on the desktop someone is logged in to, or with no
+ * one logged in, it runs a virtual desktop, and on a Mac it connects to
+ * Screen Sharing over SSH. The browser speaks VNC to it
  * through GET /api/devices/{id}/desktop/connect, and signs in to a Mac with
  * an account's name and password.
  */
@@ -4034,20 +4036,25 @@ export interface DeviceDesktop {
   enabledBy?: string;
   enabledAt?: string /* RFC 3339 */;
   /**
-   * Session is the desktop's kind, such as x11, wayland or macos, Display
-   * its X display, such as :0, and Owner the login of who is logged in to
-   * it, as far as the device said.
+   * Session is the desktop's kind, such as x11, wayland, macos or virtual,
+   * Display its X display, such as :0, and Owner the login of who is
+   * logged in to it, as far as the device said.
    */
   session?: string;
   display?: string;
   owner?: string;
   /**
-   * Install is the command that installs x11vnc, while the State is
-   * DesktopStateNotInstalled, and CanInstall says Bield can run it itself:
-   * it logs in as root, or sudo needs no password.
+   * Install is the command that installs x11vnc, or the virtual desktop's
+   * packages, while the State is DesktopStateNotInstalled, and CanInstall
+   * says Bield can run it itself: it logs in as root, or sudo needs no
+   * password.
    */
   install?: string;
   canInstall: boolean;
+  /**
+   * Virtual is the virtual desktop, while the Session is virtual.
+   */
+  virtual?: VirtualDesktop;
   /**
    * OpenBy are the logins of the admins who have it open now.
    */
@@ -4060,6 +4067,31 @@ export interface DeviceDesktop {
   maxPerDevice: number /* int */;
   maxOpen: number /* int */;
   idleMinutes: number /* int */;
+}
+/**
+ * VirtualDesktop is the virtual desktop of a Linux device no one is logged
+ * in to a desktop on, such as a server: a screen in memory with a terminal
+ * and a browser, which Bield installs and starts over SSH, and which goes on
+ * running between visits until an admin stops it.
+ */
+export interface VirtualDesktop {
+  /**
+   * Running says it runs, on Display, since Since, and its programs use
+   * MemoryBytes, the sum of their proportional set sizes.
+   */
+  running: boolean;
+  display?: string;
+  since?: string /* RFC 3339 */;
+  memoryBytes?: number /* int64 */;
+  /**
+   * Browser is the browser its taskbar starts, or "" without one.
+   */
+  browser?: string;
+  /**
+   * Packages are the packages Bield installed for it, which removing it
+   * uninstalls.
+   */
+  packages: string[];
 }
 /**
  * DesktopState says whether a device's desktop can open.
@@ -4088,7 +4120,7 @@ export interface SetDesktop {
 }
 /**
  * DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
- * which installs x11vnc on the device. A package manager that fails is still
+ * which installs x11vnc, or the virtual desktop's packages, on the device. A package manager that fails is still
  * a 200, with OK false.
  */
 export interface DesktopInstall {
@@ -4098,6 +4130,41 @@ export interface DesktopInstall {
    * when Manual says Bield can't: sudo wants a password there.
    */
   command: string;
+  manual: boolean;
+  /**
+   * Output is the end of what the package manager printed.
+   */
+  output?: string;
+}
+/**
+ * DesktopStop is the response to POST /api/devices/{id}/desktop/stop,
+ * which stops the device's virtual desktop and every program open on it.
+ */
+export interface DesktopStop {
+  /**
+   * Stopped says it ran.
+   */
+  stopped: boolean;
+}
+/**
+ * DesktopRemove is the response to POST /api/devices/{id}/desktop/remove,
+ * which stops the device's virtual desktop, uninstalls the packages Bield
+ * installed for it, and removes its files, with the browser's profile. A
+ * package manager that fails is still a 200, with OK false.
+ */
+export interface DesktopRemove {
+  ok: boolean;
+  /**
+   * Stopped says it ran.
+   */
+  stopped: boolean;
+  /**
+   * Packages are the packages Bield installed for it, and Command what
+   * uninstalls them, which Bield ran, or which an admin has to run on the
+   * device, when Manual says Bield can't: sudo wants a password there.
+   */
+  packages: string[];
+  command?: string;
   manual: boolean;
   /**
    * Output is the end of what the package manager printed.

@@ -42,7 +42,25 @@ type fakeDesktop struct {
 	startArgs       string
 	// mac makes the start script answer as a Mac's does.
 	mac bool
+	// virtual makes it answer as a virtual desktop's does: the first start
+	// starts it, and the scripts that stop and remove it answer. vstarted
+	// says it runs, and stops and purges count those scripts.
+	virtual          bool
+	vstarted         bool
+	stops, purges    int
+	virtualInstalled string
 }
+
+// virtualStatus is a server with no desktop and nothing installed for a
+// virtual one.
+const virtualStatus = "system=Linux\nuser=alice\ntype=\ndisplay=\nowner=\nos=debian\npm=apt-get\nsudo=1\n"
+
+// virtualHas is what the status script says once the virtual desktop is
+// installed, and virtualRunning while it runs.
+const (
+	virtualHas     = "has=Xvnc\nhas=xauth\nhas=icewm\nhas=xterm\nbrowser=firefox-esr\n"
+	virtualRunning = "virtual=:10\nsince=1796230000\nmemory=30720\n"
+)
 
 const readyStatus = "system=Linux\nuser=alice\ntype=x11\ndisplay=:0\nowner=alice\nx11vnc=1\npm=apt-get\nsudo=1\n"
 
@@ -57,10 +75,21 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 		f.mu.Lock()
 		f.starts++
 		_, f.startArgs, _ = strings.CutLast(cmd, "' sh ")
-		code, mac := f.startCode, f.mac
+		code, mac, virtual := f.startCode, f.mac, f.virtual
 		f.mu.Unlock()
 		if code != 0 {
 			return code
+		}
+		if virtual {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if !f.vstarted {
+				f.vstarted = true
+				f.status += virtualRunning
+				_, _ = io.WriteString(x.Stdout, "started=1\n")
+			}
+			_, _ = io.WriteString(x.Stdout, "virtual=:10\nsocket="+desktopSocket+"\n")
+			return 0
 		}
 		if mac {
 			_, _ = io.WriteString(x.Stdout, "screensharing=1\n")
@@ -77,6 +106,31 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 		_, _ = io.WriteString(x.Stdout, "socket="+desktopSocket+"\n")
 		// It runs until the hub closes the session.
 		_, _ = io.Copy(io.Discard, x.Stdin)
+	case strings.Contains(cmd, `echo "stopped=1"`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.stops++
+		if f.vstarted {
+			f.vstarted = false
+			f.status = strings.Replace(f.status, virtualRunning, "", 1)
+			_, _ = io.WriteString(x.Stdout, "stopped=1\n")
+		}
+		if f.virtualInstalled != "" {
+			_, _ = io.WriteString(x.Stdout, "packages="+f.virtualInstalled+"\n")
+		}
+	case strings.Contains(cmd, `rm -rf "$HOME/.local/state/bield-desktop"`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.purges++
+		f.virtualInstalled = ""
+	case strings.Contains(cmd, `sudo -n "$@" || exit`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.installs++
+		f.installArgs = cmd[strings.Index(cmd, "' sh ")+5:]
+		f.virtualInstalled = "tigervnc-standalone-server xauth icewm xterm firefox-esr fonts-dejavu-core"
+		f.status += virtualHas + "packages=" + f.virtualInstalled + "\n"
+		_, _ = io.WriteString(x.Stdout, "Setting up icewm (3.7.4-1) ...\n")
 	case strings.Contains(cmd, `exec sudo -n "$@"`):
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -697,5 +751,94 @@ func waitFor(t *testing.T, what string, done func() bool) {
 			t.Fatalf("waited 10 seconds for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A server's virtual desktop: installed, started by the first open, kept
+// running after the browser goes, stopped, and removed with the packages
+// Bield installed.
+func TestDesktop_virtual(t *testing.T) {
+	t.Parallel()
+	e := newDesktopEnv(t)
+	e.laptop.status, e.laptop.virtual = virtualStatus, true
+	e.setUp(t)
+	const pkgs = "tigervnc-standalone-server xauth icewm xterm firefox-esr fonts-dejavu-core"
+
+	got := e.desktop(t)
+	if got.State != api.DesktopStateNotInstalled || got.Session != "virtual" || got.Virtual == nil || got.Virtual.Running ||
+		got.Install != "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "+pkgs || !got.CanInstall {
+		t.Fatalf("before it's installed, %+v", got)
+	}
+
+	var installed api.DesktopInstall
+	rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/desktop/install", laptopIP, "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &installed); err != nil || !installed.OK {
+		t.Fatalf("install = %d %s", rec.Code, rec.Body)
+	}
+	if want := "'6' 'env' 'DEBIAN_FRONTEND=noninteractive' 'apt-get' 'install' '-y' '--no-install-recommends' "; !strings.HasPrefix(e.laptop.installArgs, want) {
+		t.Errorf("the device ran %s", e.laptop.installArgs)
+	}
+	got = e.desktop(t)
+	if got.State != api.DesktopStateReady || got.Virtual.Running || got.Virtual.Browser != "firefox-esr" || strings.Join(got.Virtual.Packages, " ") != pkgs {
+		t.Errorf("once it's installed, %+v %+v", got, got.Virtual)
+	}
+
+	e.turn(t, true)
+	nc, conn := dialDesktop(t, e, "width=1024&height=700")
+	handshake(t, nc)
+	got = e.desktop(t)
+	if v := got.Virtual; !v.Running || v.Display != ":10" || v.MemoryBytes != 30<<20 || v.Since == nil || got.Display != ":10" || got.Owner != "alice" {
+		t.Errorf("while it runs, %+v %+v", got, got.Virtual)
+	}
+	// Another visit finds it running.
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, "the first close", func() bool { return len(e.messages(t)) == 5 })
+	nc, conn = dialDesktop(t, e)
+	handshake(t, nc)
+
+	var stopped api.DesktopStop
+	rec = send(t, e.h, http.MethodPost, "/api/devices/laptop/desktop/stop", laptopIP, "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &stopped); err != nil || !stopped.Stopped {
+		t.Fatalf("stop = %d %s", rec.Code, rec.Body)
+	}
+	if _, _, err := conn.Read(t.Context()); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Errorf("the browser's WebSocket ended with %v", err)
+	}
+	if e.desktop(t).Virtual.Running {
+		t.Error("it still runs")
+	}
+
+	var removed api.DesktopRemove
+	rec = send(t, e.h, http.MethodDelete, "/api/devices/laptop/desktop/virtual", laptopIP, "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &removed); err != nil || !removed.OK || removed.Manual || removed.Stopped {
+		t.Fatalf("remove = %d %s", rec.Code, rec.Body)
+	}
+	if want := "sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y --autoremove " + pkgs; removed.Command != want || strings.Join(removed.Packages, " ") != pkgs {
+		t.Errorf("remove = %+v, want it to run %q", removed, want)
+	}
+	if want := "'env' 'DEBIAN_FRONTEND=noninteractive' 'apt-get' 'purge' '-y' '--autoremove' "; !strings.HasPrefix(e.laptop.installArgs, want) || e.laptop.purges != 1 {
+		t.Errorf("the device ran %s, and purged %d times", e.laptop.installArgs, e.laptop.purges)
+	}
+
+	waitFor(t, "the activity log", func() bool { return len(e.messages(t)) == 9 })
+	list := strings.ReplaceAll(pkgs, " ", ", ")
+	// Stopping it and the browser's close are logged at about the same
+	// time, in either order.
+	activity := e.messages(t)
+	slices.Sort(activity[6:8])
+	for i, want := range []string{
+		"Installed a virtual desktop (" + list + ") on laptop for its desktop",
+		"Turned on the desktop of laptop",
+		"Started a virtual desktop on laptop, on display :10",
+		"Opened the virtual desktop of laptop",
+		"Closed the desktop of laptop after 0 seconds: the browser closed it",
+		"Opened the virtual desktop of laptop",
+		"Closed the desktop of laptop after 0 seconds: an admin stopped the virtual desktop",
+		"Stopped the virtual desktop of laptop, and closed 1 open desktop",
+		"Removed the virtual desktop of laptop, and uninstalled " + list,
+	} {
+		if activity[i] != alice+": "+want {
+			t.Errorf("activity[%d] = %q, want %q", i, activity[i], want)
+		}
 	}
 }

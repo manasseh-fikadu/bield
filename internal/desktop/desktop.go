@@ -6,6 +6,9 @@
 // logs in as can open, and the hub reaches it by forwarding the socket over
 // SSH, so nothing listens on the machine's network.
 //
+// On a Linux machine no one is logged in to a desktop on, such as a server,
+// it's a virtual desktop that Bield installs and starts (see Virtual).
+//
 // On a Mac, it's Screen Sharing, which the Mac's own admin turns on and
 // which listens on port 5900. The hub reaches it by forwarding the port over
 // SSH from the Mac itself, and it signs in with a Mac account's name and
@@ -100,8 +103,12 @@ const (
 		"Check that Screen Sharing is on, and that sshd_config doesn't turn off AllowTcpForwarding"
 	ReasonNotLinux  = "Bield opens the desktops of Linux machines and Macs only, for now"
 	ReasonWayland   = "This desktop runs on Wayland, and classic VNC servers can't capture a Wayland screen. Log in to an X11 (Xorg) session on the machine to open it from Bield"
-	ReasonNoDesktop = "No one is logged in to a desktop on this machine. Bield opens the screen of a desktop someone is logged in to, and doesn't make one for a server yet"
+	ReasonNoDesktop = "No one is logged in to a desktop on this machine"
 	ReasonNoManager = "x11vnc isn't installed on this machine, and Bield doesn't know its package manager. Install x11vnc with it, then check again"
+	// ReasonNoVirtualManager is a machine with no desktop, whose package
+	// manager Bield doesn't know, so it can't install a virtual desktop.
+	ReasonNoVirtualManager = "No one is logged in to a desktop on this machine, and Bield doesn't know its package manager to install a virtual desktop. " +
+		"Install TigerVNC's Xvnc, xauth, IceWM and xterm with it, then check again"
 )
 
 // otherUser says why Bield can't open a desktop that owner is logged in to,
@@ -123,8 +130,12 @@ func (st Status) State() (State, string) {
 		return StateUnavailable, ReasonNotLinux
 	case st.Type == "wayland" || st.Type == "mir":
 		return StateUnavailable, ReasonWayland
+	case st.Type == "" && (st.Virtual.Running() || st.Virtual.Installed()):
+		return StateReady, ""
+	case st.Type == "" && st.VirtualPackages() == nil:
+		return StateUnavailable, ReasonNoVirtualManager
 	case st.Type == "":
-		return StateUnavailable, ReasonNoDesktop
+		return StateNotInstalled, ""
 	case st.Owner != st.User && !st.Root:
 		return StateUnavailable, otherUser(st.Owner, st.User)
 	case st.X11VNC:
@@ -157,17 +168,18 @@ func InstallCommand(pm string) []string {
 	return nil
 }
 
-// Command returns the install command of st's package manager as an admin
-// would type it, with sudo unless Bield logs in as root, or "".
+// Command returns the command that installs what the desktop of a machine
+// with status st needs, x11vnc or the virtual desktop's packages, as an
+// admin would type it, with sudo unless Bield logs in as root, or "".
 func (st Status) Command() string {
 	cmd := InstallCommand(st.PackageManager)
+	if st.IsVirtual() {
+		cmd = virtualInstallCommand(st.PackageManager, st.VirtualPackages())
+	}
 	if cmd == nil {
 		return ""
 	}
-	if !st.Root {
-		cmd = append([]string{"sudo"}, cmd...)
-	}
-	return strings.Join(cmd, " ")
+	return asTyped(cmd, st.Root)
 }
 
 // Status asks a machine what it has for a desktop.
@@ -184,14 +196,18 @@ func (m *Manager) Status(ctx context.Context, deviceID string) (Status, error) {
 
 // Errors from Install.
 var (
-	ErrInstalled   = errors.New("x11vnc is installed on this machine already")
-	ErrNoInstaller = errors.New("can't install x11vnc on this machine: Bield needs sudo without a password there, or to log in as root")
+	ErrInstalled   = errors.New("what the desktop needs is installed on this machine already")
+	ErrNoInstaller = errors.New("can't install packages on this machine: Bield needs sudo without a password there, or to log in as root")
 )
 
-// Install installs x11vnc on a machine with status st, with sudo -n unless
-// Bield logs in as root, and returns what the package manager said. A
-// package manager that fails is a *ScriptError, with its output.
+// Install installs what the desktop of a machine with status st needs,
+// x11vnc or the virtual desktop's packages, with sudo -n unless Bield logs
+// in as root, and returns what the package manager said. A package manager
+// that fails is a *ScriptError, with its output.
 func (m *Manager) Install(ctx context.Context, deviceID string, st Status) (string, error) {
+	if st.IsVirtual() {
+		return m.installVirtual(ctx, deviceID, st)
+	}
 	cmd := InstallCommand(st.PackageManager)
 	switch {
 	case st.X11VNC:
@@ -237,18 +253,25 @@ func scriptError(code int, stdout, stderr []byte) error {
 	return &ScriptError{Code: code, Output: trimOutput(string(stdout) + string(stderr))}
 }
 
-// Session is a desktop open on a machine: the RFB stream from x11vnc or
-// Screen Sharing, after the version it said first, which is Banner. Greet
-// starts a client on it.
+// Session is a desktop open on a machine: the RFB stream from x11vnc, Xvnc
+// or Screen Sharing, after the version it said first, which is Banner.
+// Greet starts a client on it.
 type Session struct {
 	net.Conn
 	Banner [12]byte
 	proc   Process
 	mac    bool
+	// display is the virtual desktop's, and started says Open started it.
+	display string
+	started bool
 }
 
 // Mac says the desktop is a Mac's Screen Sharing.
 func (s *Session) Mac() bool { return s.mac }
+
+// Virtual returns the X display of the virtual desktop the session is on,
+// and whether Open started it, or "" for a desktop someone is logged in to.
+func (s *Session) Virtual() (display string, started bool) { return s.display, s.started }
 
 // Greet starts the RFB handshake between a client, from its first byte,
 // and the desktop: it says Banner to the client. On a Mac it then carries
@@ -291,7 +314,8 @@ func (cs closers) Close() error {
 	return errors.Join(errs...)
 }
 
-// Close closes the stream, and stops x11vnc on Linux.
+// Close closes the stream, and stops x11vnc on Linux. A virtual desktop
+// goes on running.
 func (s *Session) Close() error {
 	return errors.Join(s.Conn.Close(), s.proc.Close())
 }
@@ -305,7 +329,8 @@ type Size struct {
 const MaxSide = 16384
 
 // Open starts x11vnc on a machine's desktop, or finds a Mac's Screen
-// Sharing on, connects to it, and reads the version it says first. ctx
+// Sharing on, or starts the virtual desktop if no one is logged in to one
+// and it doesn't run, connects to it, and reads the version it says first. ctx
 // bounds all of that; once Open returns, the session lasts until it's
 // closed. Why the desktop can't open is an *UnavailableError, or a
 // *ScriptError if x11vnc failed.
@@ -313,7 +338,9 @@ const MaxSide = 16384
 // If fit has a width and a height, x11vnc scales the screen down to fit in
 // them, keeping its shape, so a slow link carries fewer pixels. With a zero
 // Size, or if the machine can't say how big its screen is, it sends the
-// screen at its own size. A Mac sends it at its own size.
+// screen at its own size. A Mac sends it at its own size. A virtual desktop
+// Open starts is as big as fit, or 1280x800 without one, and the browser
+// can ask it to change its size.
 func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session, error) {
 	var args []string
 	if fit.Width > 0 && fit.Height > 0 && fit.Width <= MaxSide && fit.Height <= MaxSide {
@@ -331,9 +358,9 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	}()
 	// Reads that can't see ctx end when what they read from closes.
 	var (
-		path  string
-		mac   bool
-		lines []string
+		path, display string
+		mac, started  bool
+		lines         []string
 	)
 	err = within(ctx, proc, func() error {
 		// Output that ends before a socket= line is the script stopping,
@@ -346,6 +373,10 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 				path = p
 			} else if line == "screensharing=1" {
 				mac = true
+			} else if d, found := strings.CutPrefix(line, "virtual="); found {
+				display = d
+			} else if line == "started=1" {
+				started = true
 			} else if line != "" {
 				lines = append(lines, line)
 			}
@@ -363,6 +394,9 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 		return nil, startError(code, said, lines, proc.Stderr())
 	}
 	server := "x11vnc"
+	if display != "" {
+		server = "Xvnc"
+	}
 	var conn net.Conn
 	if mac {
 		server = "Screen Sharing"
@@ -376,7 +410,7 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{Conn: conn, proc: proc, mac: mac}
+	s := &Session{Conn: conn, proc: proc, mac: mac, display: display, started: started}
 	err = within(ctx, conn, func() error {
 		if _, err := io.ReadFull(conn, s.Banner[:]); err != nil {
 			return errors.New(server + " closed the connection before it said hello")
@@ -390,7 +424,7 @@ func (m *Manager) Open(ctx context.Context, deviceID string, fit Size) (*Session
 		_ = conn.Close()
 		return nil, err
 	}
-	if !mac {
+	if !mac && display == "" {
 		// The script removes the socket once it reads this, so no one else
 		// can connect to x11vnc.
 		if _, err := io.WriteString(proc, "connected\n"); err != nil {
@@ -448,6 +482,18 @@ func startError(code int, said bool, lines []string, stderr []byte) error {
 		return &ScriptError{Code: code, Output: "x11vnc didn't start in 30 seconds"}
 	case exitScreenSharing:
 		return &UnavailableError{Reason: ReasonScreenSharing}
+	case exitNoVirtual:
+		return ErrNoVirtual
+	case exitNoDisplay:
+		return &ScriptError{Code: code, Output: "every X display from :10 to :99 is taken on this machine, so Bield can't start a virtual desktop"}
+	case exitXvnc:
+		msg := "Xvnc stopped as it started"
+		if out := trimOutput(string(stderr)); out != "" {
+			msg += ": " + out
+		}
+		return &ScriptError{Code: code, Output: msg}
+	case exitXvncTimeout:
+		return &ScriptError{Code: code, Output: "Xvnc didn't start in 30 seconds"}
 	}
 	return scriptError(code, []byte(strings.Join(lines, "\n")), stderr)
 }

@@ -56,7 +56,10 @@ while True:
 func sandbox(t *testing.T, loginctl, x11vnc bool, extra map[string]string) string {
 	t.Helper()
 	bin := t.TempDir()
-	for _, tool := range []string{"sh", "id", "awk", "ps", "tr", "head", "tail", "mktemp", "rm", "sleep", "cat", "uname", "getent", "cut", "python3", "sudo"} {
+	for _, tool := range []string{
+		"sh", "id", "awk", "ps", "tr", "head", "tail", "mktemp", "rm", "sleep", "cat", "uname", "getent", "cut", "python3", "sudo",
+		"setsid", "od", "date", "mkdir", "rmdir", "chmod", "cp", "grep",
+	} {
 		path, err := exec.LookPath(tool)
 		if err != nil {
 			continue
@@ -212,7 +215,7 @@ func TestStatusScript(t *testing.T) {
 			if got.System != "Linux" || got.User != me {
 				t.Errorf("system %q and user %q, want Linux and %s", got.System, got.User, me)
 			}
-			got.System, got.User, got.PackageManager, got.Root, got.Sudo = "", "", "", false, false
+			got.System, got.User, got.PackageManager, got.Root, got.Sudo, got.OS, got.OSLike = "", "", "", false, false, "", ""
 			if got != tt.want {
 				t.Errorf("the script found %+v, want %+v\n%s", got, tt.want, out)
 			}
@@ -317,7 +320,7 @@ func TestStartScript(t *testing.T) {
 		out  string
 	}{
 		{"Wayland", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "wayland", "", true)}}, exitWayland, ""},
-		{"no desktop", machine{loginctl: true, x11vnc: true}, exitNoDesktop, ""},
+		{"no desktop, and no virtual desktop", machine{loginctl: true, x11vnc: true}, exitNoVirtual, ""},
 		{"another user's", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session("bob", "x11", ":0", true)}}, exitOtherUser, "owner=bob"},
 		{"no x11vnc", machine{loginctl: true, sessions: map[string]string{"2": session(me, "x11", ":0", true)}}, exitNoX11VNC, ""},
 	}
@@ -500,7 +503,7 @@ func TestScripts_mac(t *testing.T) {
 				t.Fatalf("the status script failed: %v", err)
 			}
 			got := parseStatus(out)
-			got.User, got.Root, got.Sudo = "", false, false
+			got.User, got.Root, got.Sudo, got.OS, got.OSLike = "", false, false, "", ""
 			if got != tt.status {
 				t.Errorf("the status script found %+v, want %+v\n%s", got, tt.status, out)
 			}
@@ -520,5 +523,133 @@ func TestScripts_mac(t *testing.T) {
 				t.Errorf("the start script said %q and exited %d, want %q and %d", out, code, tt.say, tt.code)
 			}
 		})
+	}
+}
+
+// fakeXvnc writes its arguments to $FAKE/xvnc-args, and serves VNC clients
+// on its -rfbunixpath: it says the version and echoes what it's sent.
+const fakeXvnc = `#!/bin/sh
+printf '%s\n' "$@" >"$FAKE/xvnc-args"
+while [ $# -gt 0 ]; do
+	case $1 in -rfbunixpath) sock=$2; shift ;; esac
+	shift
+done
+exec python3 -c '
+import socket, sys, threading
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen()
+def serve(c):
+    c.sendall(b"RFB 003.008\n")
+    while True:
+        b = c.recv(4096)
+        if not b:
+            break
+        c.sendall(b)
+while True:
+    c, _ = s.accept()
+    threading.Thread(target=serve, args=(c,), daemon=True).start()
+' "$sock"
+`
+
+// fakeXauth writes the cookie to the file after -f.
+const fakeXauth = `#!/bin/sh
+[ "$1" = -f ] && [ "$3" = add ] && echo "$4 $6" >"$2"
+`
+
+// The virtual desktop starts once, goes on running after the script that
+// started it ends, and stops.
+func TestVirtualScripts(t *testing.T) {
+	requireTools(t)
+	for _, tool := range []string{"setsid", "od"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s isn't installed", tool)
+		}
+	}
+	t.Parallel()
+	m := machine{loginctl: true, tools: map[string]string{"Xvnc": fakeXvnc, "xauth": fakeXauth}, args: []string{"1024", "700"}}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd, fake := m.script(t, ctx, statusScript)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := parseStatus(out)
+	if !st.IsVirtual() || st.Virtual.Running() || !st.Virtual.Xvnc || !st.Virtual.Xauth || st.Virtual.IceWM {
+		t.Fatalf("before it starts, the status is %+v\n%s", st, out)
+	}
+
+	// run runs script on the same machine: the same $HOME and fakes.
+	run := func(script string) (string, error) {
+		c, _ := m.script(t, ctx, script)
+		c.Env = cmd.Env
+		got, err := c.Output()
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			err = errors.New(err.Error() + ": " + string(exit.Stderr))
+		}
+		return string(got), err
+	}
+	t.Cleanup(func() { _, _ = run(stopScript) })
+
+	said, err := run(startScript)
+	if err != nil {
+		t.Fatalf("the start script failed: %v", err)
+	}
+	if !strings.HasPrefix(said, "started=1\nvirtual=:10\nsocket=/tmp/bield-vdesk.") {
+		t.Fatalf("the start script said %q", said)
+	}
+	_, path, _ := strings.Cut(strings.TrimSpace(said), "socket=")
+	args, err := os.ReadFile(filepath.Join(fake, "xvnc-args")) //nolint:gosec // G304: the test's own folder.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{":10", "-rfbunixpath\n" + path, "-rfbunixmode\n0600", "-rfbport\n-1", "-SecurityTypes\nNone", "-geometry\n1024x700", "-auth\n" + filepath.Dir(path) + "/xauthority"} {
+		if !strings.Contains(string(args), want+"\n") {
+			t.Errorf("Xvnc's arguments don't have %q:\n%s", want, args)
+		}
+	}
+	if info, err := os.Stat(filepath.Dir(path)); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("the run folder: %v, %v; want it only for its user", info, err)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	banner := make([]byte, 12)
+	if _, err := io.ReadFull(conn, banner); err != nil || string(banner) != "RFB 003.008\n" {
+		t.Errorf("Xvnc said %q, %v", banner, err)
+	}
+	_ = conn.Close()
+
+	said, err = run(statusScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = parseStatus([]byte(said))
+	if st.Virtual.Display != ":10" || st.Virtual.Since == 0 || st.Virtual.MemoryKB <= 0 || st.Type != "" {
+		t.Errorf("while it runs, the status is %+v\n%s", st, said)
+	}
+
+	if said, err = run(startScript); err != nil || said != "virtual=:10\nsocket="+path+"\n" {
+		t.Errorf("starting it again said %q, %v; want where it runs", said, err)
+	}
+
+	if said, err = run(stopScript); err != nil || said != "stopped=1\n" {
+		t.Errorf("the stop script said %q, %v", said, err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the run folder is still there: %v", err)
+	}
+	if _, err := d.DialContext(ctx, "unix", path); err == nil {
+		t.Error("Xvnc still listens")
+	}
+	said, err = run(statusScript)
+	if err != nil || parseStatus([]byte(said)).Virtual.Running() {
+		t.Errorf("after it stopped, the status says %q, %v", said, err)
+	}
+	if said, err = run(stopScript); err != nil || said != "" {
+		t.Errorf("stopping it again said %q, %v", said, err)
 	}
 }

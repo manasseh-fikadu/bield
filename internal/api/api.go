@@ -195,6 +195,8 @@ func (h *handler) routes(rt *router) {
 	rt.read("GET /api/devices/{id}/desktop", admins, h.deviceDesktop)
 	rt.write("PUT /api/devices/{id}/desktop", h.setDesktop)
 	rt.write("POST /api/devices/{id}/desktop/install", h.installDesktop)
+	rt.write("POST /api/devices/{id}/desktop/stop", h.stopDesktop)
+	rt.write("DELETE /api/devices/{id}/desktop/virtual", h.removeVirtual)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)
 
 	rt.read("GET /api/devices/{id}/files/list", admins, h.listFiles)

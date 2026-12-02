@@ -16,6 +16,8 @@ import type {
 	ChannelDelivery,
 	ChannelInput,
 	DesktopInstall,
+	DesktopRemove,
+	DesktopStop,
 	DeviceDesktop,
 	DeviceEditor,
 	DeviceHistory,
@@ -337,12 +339,27 @@ export function setDesktop(id: string, enabled: boolean): Promise<SetDesktop> {
 }
 
 /**
- * Installs x11vnc on a device, which can take a few minutes. If sudo wants a
- * password there, it answers the command for an admin to run instead. A
- * package manager that fails is an answer with `ok` false. Admins only.
+ * Installs x11vnc on a device, or a virtual desktop if no one is logged in
+ * to a desktop there, which can take a few minutes. If sudo wants a password
+ * there, it answers the command for an admin to run instead. A package
+ * manager that fails is an answer with `ok` false. Admins only.
  */
 export function installDesktop(id: string): Promise<DesktopInstall> {
 	return mutate('POST', desktopPath(id, '/install'));
+}
+
+/** Stops a device's virtual desktop, with every program open on it. Admins only. */
+export function stopDesktop(id: string): Promise<DesktopStop> {
+	return mutate('POST', desktopPath(id, '/stop'));
+}
+
+/**
+ * Stops a device's virtual desktop, uninstalls the packages Bield installed
+ * for it and removes its files. If sudo wants a password there, it answers
+ * the command that uninstalls them, for an admin to run. Admins only.
+ */
+export function removeVirtualDesktop(id: string): Promise<DesktopRemove> {
+	return mutate('DELETE', desktopPath(id, '/virtual'));
 }
 
 function checkPath(id: string): string {

@@ -36,7 +36,17 @@ func TestStatus_State(t *testing.T) {
 		{"a Mac without Screen Sharing", desktop.Status{System: "Darwin", User: "alice", Owner: "alice"}, desktop.StateUnavailable, desktop.ReasonScreenSharing},
 		{"FreeBSD", with(func(s *desktop.Status) { s.System = "FreeBSD" }), desktop.StateUnavailable, desktop.ReasonNotLinux},
 		{"Wayland", with(func(s *desktop.Status) { s.Type = "wayland" }), desktop.StateUnavailable, desktop.ReasonWayland},
-		{"no one logged in", with(func(s *desktop.Status) { s.Type, s.Owner = "", "" }), desktop.StateUnavailable, desktop.ReasonNoDesktop},
+		{"no one logged in", with(func(s *desktop.Status) { s.Type, s.Owner = "", "" }), desktop.StateNotInstalled, ""},
+		{"no one logged in, and no known package manager", with(func(s *desktop.Status) { s.Type, s.Owner, s.PackageManager = "", "", "" }), desktop.StateUnavailable, desktop.ReasonNoVirtualManager},
+		{"a virtual desktop installed", with(func(s *desktop.Status) {
+			s.Type, s.Owner = "", ""
+			s.Virtual = desktop.Virtual{Xvnc: true, Xauth: true, IceWM: true, XTerm: true}
+		}), desktop.StateReady, ""},
+		{"a virtual desktop without a terminal", with(func(s *desktop.Status) {
+			s.Type, s.Owner = "", ""
+			s.Virtual = desktop.Virtual{Xvnc: true, Xauth: true, IceWM: true}
+		}), desktop.StateNotInstalled, ""},
+		{"a virtual desktop running", with(func(s *desktop.Status) { s.Type, s.Owner, s.Virtual.Display = "", "", ":10" }), desktop.StateReady, ""},
 		{"another user's desktop", with(func(s *desktop.Status) { s.Owner = "bob" }), desktop.StateUnavailable, "belongs to bob"},
 		{"root opens anyone's", with(func(s *desktop.Status) { s.User, s.Root, s.Owner = "root", true, "bob" }), desktop.StateReady, ""},
 		{"Wayland comes before the owner", with(func(s *desktop.Status) { s.Type, s.Owner = "wayland", "bob" }), desktop.StateUnavailable, desktop.ReasonWayland},
@@ -252,6 +262,10 @@ func TestOpen(t *testing.T) {
 		{name: "Wayland", code: 3, want: desktop.ReasonWayland, unavailable: true},
 		{name: "no x11vnc", code: 4, want: "x11vnc isn't installed", unavailable: true},
 		{name: "no desktop", code: 5, want: desktop.ReasonNoDesktop, unavailable: true},
+		{name: "no virtual desktop", code: 10, want: "virtual desktop isn't installed", unavailable: true},
+		{name: "no free display", code: 11, want: "every X display"},
+		{name: "Xvnc failed", code: 12, stderr: "Fatal server error\n", want: "Xvnc stopped as it started: Fatal server error"},
+		{name: "Xvnc was slow", code: 13, want: "Xvnc didn't start in 30 seconds"},
 		{name: "another user's", say: "owner=bob\n", code: 6, want: "belongs to bob", unavailable: true},
 		{name: "x11vnc failed", code: 7, stderr: "XOpenDisplay(\":0\") failed.\n", want: `x11vnc stopped as it started: XOpenDisplay(":0") failed.`},
 		{name: "x11vnc was slow", code: 8, want: "didn't start in 30 seconds"},

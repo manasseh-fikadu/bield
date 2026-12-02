@@ -1494,7 +1494,8 @@ const (
 	// opened, closed or stopped on a device.
 	EventKindEditor EventKind = "editor"
 	// EventKindDesktop is a device's desktop that an admin turned on or off,
-	// installed x11vnc for, opened or closed.
+	// installed x11vnc or a virtual desktop for, opened or closed, or a
+	// virtual desktop an admin started, stopped or removed.
 	EventKindDesktop EventKind = "desktop"
 )
 
@@ -2844,8 +2845,9 @@ type EditorOpen struct {
 
 // DeviceDesktop is a device's desktop in the browser, for admins: the
 // response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
-// SSH for each session, on the desktop someone is logged in to, and on a Mac
-// it connects to Screen Sharing over SSH. The browser speaks VNC to it
+// SSH for each session, on the desktop someone is logged in to, or with no
+// one logged in, it runs a virtual desktop, and on a Mac it connects to
+// Screen Sharing over SSH. The browser speaks VNC to it
 // through GET /api/devices/{id}/desktop/connect, and signs in to a Mac with
 // an account's name and password.
 type DeviceDesktop struct {
@@ -2858,17 +2860,20 @@ type DeviceDesktop struct {
 	Enabled   bool       `json:"enabled"`
 	EnabledBy string     `json:"enabledBy,omitempty"`
 	EnabledAt *time.Time `json:"enabledAt,omitempty"`
-	// Session is the desktop's kind, such as x11, wayland or macos, Display
-	// its X display, such as :0, and Owner the login of who is logged in to
-	// it, as far as the device said.
+	// Session is the desktop's kind, such as x11, wayland, macos or virtual,
+	// Display its X display, such as :0, and Owner the login of who is
+	// logged in to it, as far as the device said.
 	Session string `json:"session,omitempty"`
 	Display string `json:"display,omitempty"`
 	Owner   string `json:"owner,omitempty"`
-	// Install is the command that installs x11vnc, while the State is
-	// DesktopStateNotInstalled, and CanInstall says Bield can run it itself:
-	// it logs in as root, or sudo needs no password.
+	// Install is the command that installs x11vnc, or the virtual desktop's
+	// packages, while the State is DesktopStateNotInstalled, and CanInstall
+	// says Bield can run it itself: it logs in as root, or sudo needs no
+	// password.
 	Install    string `json:"install,omitempty"`
 	CanInstall bool   `json:"canInstall"`
+	// Virtual is the virtual desktop, while the Session is virtual.
+	Virtual *VirtualDesktop `json:"virtual,omitempty"`
 	// OpenBy are the logins of the admins who have it open now.
 	OpenBy []string `json:"openBy"`
 	// MaxPerDevice and MaxOpen are how many desktops can be open at once, on
@@ -2877,6 +2882,24 @@ type DeviceDesktop struct {
 	MaxPerDevice int `json:"maxPerDevice"`
 	MaxOpen      int `json:"maxOpen"`
 	IdleMinutes  int `json:"idleMinutes"`
+}
+
+// VirtualDesktop is the virtual desktop of a Linux device no one is logged
+// in to a desktop on, such as a server: a screen in memory with a terminal
+// and a browser, which Bield installs and starts over SSH, and which goes on
+// running between visits until an admin stops it.
+type VirtualDesktop struct {
+	// Running says it runs, on Display, since Since, and its programs use
+	// MemoryBytes, the sum of their proportional set sizes.
+	Running     bool       `json:"running"`
+	Display     string     `json:"display,omitempty"`
+	Since       *time.Time `json:"since,omitempty"`
+	MemoryBytes int64      `json:"memoryBytes,omitempty"`
+	// Browser is the browser its taskbar starts, or "" without one.
+	Browser string `json:"browser,omitempty"`
+	// Packages are the packages Bield installed for it, which removing it
+	// uninstalls.
+	Packages []string `json:"packages"`
 }
 
 // DesktopState says whether a device's desktop can open.
@@ -2900,7 +2923,7 @@ type SetDesktop struct {
 }
 
 // DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
-// which installs x11vnc on the device. A package manager that fails is still
+// which installs x11vnc, or the virtual desktop's packages, on the device. A package manager that fails is still
 // a 200, with OK false.
 type DesktopInstall struct {
 	OK bool `json:"ok"`
@@ -2908,6 +2931,31 @@ type DesktopInstall struct {
 	// when Manual says Bield can't: sudo wants a password there.
 	Command string `json:"command"`
 	Manual  bool   `json:"manual"`
+	// Output is the end of what the package manager printed.
+	Output string `json:"output,omitempty"`
+}
+
+// DesktopStop is the response to POST /api/devices/{id}/desktop/stop,
+// which stops the device's virtual desktop and every program open on it.
+type DesktopStop struct {
+	// Stopped says it ran.
+	Stopped bool `json:"stopped"`
+}
+
+// DesktopRemove is the response to POST /api/devices/{id}/desktop/remove,
+// which stops the device's virtual desktop, uninstalls the packages Bield
+// installed for it, and removes its files, with the browser's profile. A
+// package manager that fails is still a 200, with OK false.
+type DesktopRemove struct {
+	OK bool `json:"ok"`
+	// Stopped says it ran.
+	Stopped bool `json:"stopped"`
+	// Packages are the packages Bield installed for it, and Command what
+	// uninstalls them, which Bield ran, or which an admin has to run on the
+	// device, when Manual says Bield can't: sudo wants a password there.
+	Packages []string `json:"packages"`
+	Command  string   `json:"command,omitempty"`
+	Manual   bool     `json:"manual"`
 	// Output is the end of what the package manager printed.
 	Output string `json:"output,omitempty"`
 }

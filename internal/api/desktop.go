@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,8 +53,16 @@ const (
 	closedIdle      = "no one used it for 15 minutes"
 	closedRole      = "the admin's role changed"
 	closedOff       = "an admin turned the desktop off"
+	closedStopped   = "an admin stopped the virtual desktop"
 	closedStopping  = "Bield stopped"
 )
+
+// What the browser is told when an admin closes the desktops open on a
+// device, by the reason the activity log gives.
+var closedSaying = map[string]string{
+	closedOff:     "An admin turned the desktop off",
+	closedStopped: "An admin stopped the virtual desktop",
+}
 
 // deviceDesktop answers GET /api/devices/{id}/desktop with whether the
 // device's desktop can open. It asks the device over SSH.
@@ -118,10 +127,33 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 			out.Owner = ""
 		}
 	}
+	if st.IsVirtual() {
+		out.Session, out.Virtual = "virtual", virtualDesktop(st.Virtual)
+		if st.Virtual.Running() {
+			out.Display, out.Owner = st.Virtual.Display, st.User
+		}
+	}
 	if state == desktop.StateNotInstalled {
 		out.Install, out.CanInstall = st.Command(), st.CanInstall()
 	}
 	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// virtualDesktop returns what a device said about its virtual desktop as
+// the API says it.
+func virtualDesktop(v desktop.Virtual) *VirtualDesktop {
+	out := &VirtualDesktop{Running: v.Running(), Display: v.Display, Browser: v.Browser, Packages: v.InstalledPackages()}
+	if out.Packages == nil {
+		out.Packages = []string{}
+	}
+	if v.Running() {
+		out.MemoryBytes = v.MemoryKB << 10
+		if v.Since > 0 {
+			since := time.Unix(v.Since, 0)
+			out.Since = &since
+		}
+	}
+	return out
 }
 
 // setDesktop answers PUT /api/devices/{id}/desktop, which turns the device's
@@ -142,7 +174,7 @@ func (h *handler) setDesktop(w http.ResponseWriter, r *http.Request) {
 	}
 	closed := 0
 	if !body.Enabled {
-		closed = h.desktopSessions.closeDevice(accessID)
+		closed = h.desktopSessions.closeDevice(accessID, closedOff, false)
 	}
 	if changed {
 		name := h.deviceName(r, d)
@@ -159,8 +191,9 @@ func (h *handler) setDesktop(w http.ResponseWriter, r *http.Request) {
 }
 
 // installDesktop answers POST /api/devices/{id}/desktop/install, which
-// installs x11vnc on the device with its package manager, as root. If sudo
-// wants a password there, it answers the command for an admin to run.
+// installs x11vnc on the device with its package manager, as root, or the
+// virtual desktop's packages, if no one is logged in to a desktop there. If
+// sudo wants a password there, it answers the command for an admin to run.
 func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
 	d, _, ok := h.desktopDevice(w, r)
 	if !ok {
@@ -192,6 +225,10 @@ func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusOK, out)
 		return
 	}
+	what := "x11vnc"
+	if st.IsVirtual() {
+		what = "a virtual desktop (" + strings.Join(st.VirtualPackages(), ", ") + ")"
+	}
 	res, err := h.opts.Desktops.Install(ctx, d, st)
 	out.Output = res
 	name := h.deviceName(r, d)
@@ -200,13 +237,97 @@ func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &script):
 		out.Output = script.Output
-		e.Level, e.Message = string(EventLevelError), "Installing x11vnc on "+name+" failed"
+		e.Level, e.Message = string(EventLevelError), "Installing "+what+" on "+name+" failed"
 	case err != nil:
 		h.desktopError(w, r, err)
 		return
 	default:
 		out.OK = true
-		e.Message = "Installed x11vnc on " + name + " for its desktop"
+		e.Message = "Installed " + what + " on " + name + " for its desktop"
+	}
+	h.logEvent(r, e)
+	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// stopDesktop answers POST /api/devices/{id}/desktop/stop, which stops the
+// device's virtual desktop, with every program open on it, and closes the
+// browsers that have it open.
+func (h *handler) stopDesktop(w http.ResponseWriter, r *http.Request) {
+	d, accessID, ok := h.desktopDevice(w, r)
+	if !ok {
+		return
+	}
+	if h.sshOf(d).State == SSHStateNotSetUp {
+		h.sshError(w, r, ssh.ErrNotSetUp)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), desktopStatusTimeout)
+	defer cancel()
+	stopped, err := h.opts.Desktops.Stop(ctx, d)
+	closed := h.desktopSessions.closeDevice(accessID, closedStopped, true)
+	if err != nil {
+		h.desktopError(w, r, err)
+		return
+	}
+	if stopped {
+		msg := "Stopped the virtual desktop of " + h.deviceName(r, d)
+		if closed > 0 {
+			msg += ", and closed " + plural(closed, "open desktop")
+		}
+		h.logAction(r, EventKindDesktop, d, msg)
+	}
+	h.writeJSON(w, r, http.StatusOK, DesktopStop{Stopped: stopped})
+}
+
+// removeVirtual answers DELETE /api/devices/{id}/desktop/virtual, which
+// stops the device's virtual desktop, uninstalls the packages Bield
+// installed for it, as root, and removes its files. If sudo wants a
+// password there, it removes the files and answers the command that
+// uninstalls the packages, for an admin to run.
+func (h *handler) removeVirtual(w http.ResponseWriter, r *http.Request) {
+	d, accessID, ok := h.desktopDevice(w, r)
+	if !ok {
+		return
+	}
+	if h.sshOf(d).State == SSHStateNotSetUp {
+		h.sshError(w, r, ssh.ErrNotSetUp)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), desktopInstallTimeout)
+	defer cancel()
+	st, err := h.opts.Desktops.Status(ctx, d)
+	if err != nil {
+		h.desktopError(w, r, err)
+		return
+	}
+	rm, err := h.opts.Desktops.Remove(ctx, d, st)
+	closed := h.desktopSessions.closeDevice(accessID, closedStopped, true)
+	out := DesktopRemove{Stopped: rm.Stopped, Packages: rm.Packages, Command: rm.Uninstall, Manual: rm.Manual, Output: rm.Output}
+	if out.Packages == nil {
+		out.Packages = []string{}
+	}
+	name := h.deviceName(r, d)
+	e := store.Event{Kind: string(EventKindDesktop), DeviceID: d, Actor: callerOf(r).login()}
+	var script *desktop.ScriptError
+	switch {
+	case errors.As(err, &script):
+		out.Output = script.Output
+		e.Level, e.Message = string(EventLevelError), "Removing the virtual desktop of "+name+" failed: uninstalling "+strings.Join(rm.Packages, ", ")+" failed"
+	case err != nil:
+		h.desktopError(w, r, err)
+		return
+	default:
+		out.OK = true
+		e.Message = "Removed the virtual desktop of " + name
+		switch {
+		case rm.Manual:
+			e.Message += ", and left " + strings.Join(rm.Packages, ", ") + " for an admin to uninstall"
+		case len(rm.Packages) > 0:
+			e.Message += ", and uninstalled " + strings.Join(rm.Packages, ", ")
+		}
+		if closed > 0 {
+			e.Message += ", closing " + plural(closed, "open desktop")
+		}
 	}
 	h.logEvent(r, e)
 	h.writeJSON(w, r, http.StatusOK, out)
@@ -267,7 +388,7 @@ func desktopMessage(err error) string {
 	case errors.As(err, &ce):
 		return "Bield couldn't log in: " + ce.Msg
 	case errors.As(err, &socket):
-		return "Bield couldn't reach x11vnc on the device: its SSH server didn't forward the socket. " +
+		return "Bield couldn't reach the desktop on the device: its SSH server didn't forward the socket. " +
 			"Bield needs AllowStreamLocalForwarding, which is on unless sshd_config turns it off"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "the device took too long to answer"
@@ -369,7 +490,15 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	h.logAction(r, EventKindDesktop, d.ID, "Opened the desktop of "+name)
+	opened := "Opened the desktop of " + name
+	if display, started := ds.Virtual(); display != "" {
+		h.desktopSessions.setVirtual(sess)
+		opened = "Opened the virtual desktop of " + name
+		if started {
+			h.logAction(r, EventKindDesktop, d.ID, "Started a virtual desktop on "+name+", on display "+display)
+		}
+	}
+	h.logAction(r, EventKindDesktop, d.ID, opened)
 	started := time.Now()
 	why := h.bridgeDesktop(ctx, conn, nc, ds, sess, c)
 	h.addEvent(ctx, store.Event{
@@ -442,8 +571,8 @@ func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc ne
 				return closedRole
 			}
 		case <-sess.stop:
-			_ = conn.Close(websocket.StatusNormalClosure, "An admin turned the desktop off")
-			return closedOff
+			_ = conn.Close(websocket.StatusNormalClosure, closedSaying[sess.why])
+			return sess.why
 		case <-h.opts.Stopping:
 			_ = conn.Close(websocket.StatusGoingAway, "Bield is shutting down")
 			return closedStopping
@@ -489,12 +618,20 @@ type desktopSessions struct {
 // desktopSession is a desktop an admin has open.
 type desktopSession struct {
 	accessID, login string
-	// stop is closed to close it.
+	// virtual says it's a virtual desktop, once it's open.
+	virtual bool
+	// stop is closed to close it, and why is the reason, from closedSaying.
 	stop chan struct{}
+	why  string
 	once sync.Once
 }
 
-func (s *desktopSession) close() { s.once.Do(func() { close(s.stop) }) }
+func (s *desktopSession) close(why string) {
+	s.once.Do(func() {
+		s.why = why
+		close(s.stop)
+	})
+}
 
 // add counts sess as open, unless desktopMaxPerDevice are open on its
 // device, or desktopMaxOpen in all.
@@ -526,15 +663,22 @@ func (s *desktopSessions) remove(sess *desktopSession) {
 	delete(s.open, sess)
 }
 
-// closeDevice closes the desktops open on the device with an access ID, and
-// returns how many.
-func (s *desktopSessions) closeDevice(accessID string) int {
+// setVirtual marks sess as a virtual desktop.
+func (s *desktopSessions) setVirtual(sess *desktopSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess.virtual = true
+}
+
+// closeDevice closes the desktops open on the device with an access ID, or
+// only its virtual desktops, for why, and returns how many.
+func (s *desktopSessions) closeDevice(accessID, why string, virtual bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
 	for o := range s.open {
-		if o.accessID == accessID {
-			o.close()
+		if o.accessID == accessID && (o.virtual || !virtual) {
+			o.close(why)
 			n++
 		}
 	}

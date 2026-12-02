@@ -51,6 +51,8 @@ var demoRefusals = []demoRefusal{
 	// off only changes the store.
 	{"Desktops are", []string{
 		"POST /api/devices/{id}/desktop/install",
+		"POST /api/devices/{id}/desktop/stop",
+		"DELETE /api/devices/{id}/desktop/virtual",
 		"GET /api/devices/{id}/desktop/connect",
 	}},
 	{"Starting, stopping and restarting containers is", []string{

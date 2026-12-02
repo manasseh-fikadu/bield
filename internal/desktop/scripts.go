@@ -3,6 +3,7 @@ package desktop
 import (
 	"bufio"
 	"bytes"
+	"strconv"
 	"strings"
 )
 
@@ -14,13 +15,33 @@ import (
 // active one first and then the SSH user's own, and with no logind, or none
 // there, it takes an X server whose socket the SSH user owns, as Xvfb's is.
 // Nothing from loginctl is ever run as code: each line is split at the first
-// "=".
+// "=". find_desktop skips the virtual desktop's display: read_virtual sets
+// vpid, vdisplay, vrun and vsince from its session file, and vup if it runs
+// (see virtualSession).
 const prelude = `me=$(id -un)
 uid=$(id -u)
+vstate=$HOME/.local/state/bield-desktop
 screen_sharing() {
 	netstat -an -p tcp 2>/dev/null | awk '$4 ~ /[.]5900$/ && $6 == "LISTEN" { found = 1 } END { exit !found }'
 }
+read_virtual() {
+	vpid='' vdisplay='' vrun='' vsince='' vup=''
+	[ -r "$vstate/session" ] || return 1
+	while IFS='=' read -r k v; do
+		case $k in
+		pid) vpid=$v ;;
+		display) vdisplay=$v ;;
+		run) vrun=$v ;;
+		since) vsince=$v ;;
+		esac
+	done <"$vstate/session"
+	case $vpid in '' | *[!0-9]*) return 1 ;; esac
+	tr '\0' '\n' <"/proc/$vpid/cmdline" 2>/dev/null | grep -qx bield-desktop || return 1
+	[ -S "$vrun/rfb.sock" ] || return 1
+	vup=1
+}
 find_desktop() {
+	read_virtual || :
 	stype='' sdisplay='' sowner='' best=-1
 	if command -v loginctl >/dev/null 2>&1; then
 		for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
@@ -52,6 +73,7 @@ EOF
 			[ -S "$sock" ] && [ -O "$sock" ] || continue
 			n=${sock##*/X}
 			case $n in '' | *[!0-9]*) continue ;; esac
+			if [ -n "$vup" ] && [ ":$n" = "$vdisplay" ]; then continue; fi
 			stype=x11 sdisplay=":$n" sowner=$me
 			break
 		done
@@ -60,7 +82,9 @@ EOF
 `
 
 // statusScript says what the machine has for a desktop, as key=value lines
-// (see parseStatus).
+// (see parseStatus). The virtual desktop's memory counts the processes of
+// its session and the user's processes on its display, since xterm gives
+// its shell a session of its own, and so whatever starts from the terminal.
 const statusScript = prelude + `echo "system=$(uname -s)"
 echo "user=$me"
 if [ "$(uname -s)" = Darwin ]; then
@@ -73,6 +97,35 @@ echo "type=$stype"
 echo "display=$sdisplay"
 echo "owner=$sowner"
 if command -v x11vnc >/dev/null 2>&1; then echo "x11vnc=1"; fi
+for t in Xvnc xauth icewm xterm; do
+	if command -v "$t" >/dev/null 2>&1; then echo "has=$t"; fi
+done
+for b in firefox-esr firefox chromium chromium-browser; do
+	if command -v "$b" >/dev/null 2>&1; then
+		echo "browser=$b"
+		break
+	fi
+done
+if [ -r /etc/os-release ]; then
+	awk -F= '$1 == "ID" || $1 == "ID_LIKE" { gsub(/"/, "", $2); print ($1 == "ID" ? "os=" : "oslike=") $2 }' /etc/os-release
+fi
+if [ -n "$vup" ]; then
+	echo "virtual=$vdisplay"
+	echo "since=$vsince"
+	mem=0
+	for f in /proc/[0-9]*/stat; do
+		read -r line <"$f" 2>/dev/null || continue
+		set -- ${line##*') '}
+		if [ "$4" != "$vpid" ]; then
+			[ -O "${f%/stat}" ] || continue
+			tr '\0' '\n' <"${f%stat}environ" 2>/dev/null | grep -qx "DISPLAY=$vdisplay" || continue
+		fi
+		kb=$(awk '/^Pss:/ { print $2; exit }' "${f%stat}smaps_rollup" 2>/dev/null)
+		mem=$((mem + ${kb:-0}))
+	done
+	echo "memory=$mem"
+fi
+if [ -r "$vstate/packages" ]; then echo "packages=$(tr '\n' ' ' <"$vstate/packages")"; fi
 for pm in apt-get dnf pacman zypper apk; do
 	if command -v "$pm" >/dev/null 2>&1; then
 		echo "pm=$pm"
@@ -86,7 +139,8 @@ elif command -v sudo >/dev/null 2>&1 && sudo -n true </dev/null >/dev/null 2>&1;
 fi
 `
 
-// The exit codes of startScript, for what stops it before x11vnc runs.
+// The exit codes of startScript, for what stops it before x11vnc or Xvnc
+// runs.
 const (
 	exitWayland   = 3
 	exitNoX11VNC  = 4
@@ -96,10 +150,20 @@ const (
 	exitTimeout   = 8
 	// exitScreenSharing is a Mac with Screen Sharing off.
 	exitScreenSharing = 9
+	// The rest are for the virtual desktop: Xvnc or xauth isn't installed,
+	// every display from :10 to :99 is taken, Xvnc stopped as it started,
+	// or it didn't start in time.
+	exitNoVirtual   = 10
+	exitNoDisplay   = 11
+	exitXvnc        = 12
+	exitXvncTimeout = 13
 )
 
 // startScript, on a Mac, answers screensharing=1 if Screen Sharing is on,
 // and exits, since the hub connects to it on port 5900 itself.
+//
+// On Linux with no one logged in to a desktop, it opens the virtual desktop,
+// starting it if it doesn't run (see startVirtual).
 //
 // On Linux, it runs x11vnc on the desktop's display, listening only on a Unix
 // socket in a folder of its own that only the SSH user can open, and answers
@@ -125,7 +189,7 @@ const (
 // zoomed in, and without one of those tools it sends the screen as it is.
 //
 //nolint:dupword // sh ends nested ifs with fi and fi.
-const startScript = prelude + `if [ "$(uname -s)" = Darwin ]; then
+const startScript = prelude + startVirtual + `if [ "$(uname -s)" = Darwin ]; then
 	screen_sharing || exit 9
 	echo "screensharing=1"
 	exit 0
@@ -133,7 +197,7 @@ fi
 find_desktop
 case $stype in
 wayland | mir) exit 3 ;;
-'') exit 5 ;;
+'') start_virtual "$@" ;;
 esac
 if [ "$sowner" != "$me" ] && [ "$uid" != 0 ]; then
 	echo "owner=$sowner"
@@ -237,6 +301,10 @@ type Status struct {
 	Root, Sudo bool
 	// ScreenSharing says a Mac's Screen Sharing is on.
 	ScreenSharing bool
+	// OS and OSLike are ID and ID_LIKE from /etc/os-release.
+	OS, OSLike string
+	// Virtual is what the machine has for a virtual desktop.
+	Virtual Virtual
 }
 
 // parseStatus reads statusScript's output.
@@ -269,6 +337,31 @@ func parseStatus(out []byte) Status {
 			st.Sudo = val == "1"
 		case "screensharing":
 			st.ScreenSharing = val == "1"
+		case "os":
+			st.OS = val
+		case "oslike":
+			st.OSLike = val
+		case "has":
+			switch val {
+			case "Xvnc":
+				st.Virtual.Xvnc = true
+			case "xauth":
+				st.Virtual.Xauth = true
+			case "icewm":
+				st.Virtual.IceWM = true
+			case "xterm":
+				st.Virtual.XTerm = true
+			}
+		case "browser":
+			st.Virtual.Browser = val
+		case "virtual":
+			st.Virtual.Display = val
+		case "since":
+			st.Virtual.Since, _ = strconv.ParseInt(val, 10, 64)
+		case "memory":
+			st.Virtual.MemoryKB, _ = strconv.ParseInt(val, 10, 64)
+		case "packages":
+			st.Virtual.Packages = strings.TrimSpace(val)
 		}
 	}
 	return st

@@ -52,17 +52,27 @@
 	let username = $state('');
 	let password = $state('');
 
+	/** A virtual desktop takes the size of the view, and keeps it as the view changes. */
+	let virtual = $state(false);
+
 	// The Mac says who is logged in at its screen, the account to sign in as
-	// most of the time, unless the admin typed another already.
+	// most of the time, unless the admin typed another already. A Linux
+	// machine says whether its desktop is a virtual one. The view connects
+	// meanwhile.
 	$effect(() => {
 		const id = deviceId;
-		if (!id || !mac) {
+		virtual = false;
+		if (!id) {
 			return;
 		}
 		let stale = false;
 		getDesktop(id)
 			.then((d) => {
-				if (!stale && !username && d.owner) {
+				if (stale) {
+					return;
+				}
+				virtual = d.session === 'virtual';
+				if (mac && !username && d.owner) {
 					username = d.owner;
 				}
 			})
@@ -145,7 +155,9 @@
 		title={device ? `Desktop of ${device.name}` : 'Desktop'}
 		description={mac
 			? "The Mac's screen, through Screen Sharing over SSH."
-			: 'The screen of the desktop someone is logged in to, through x11vnc over SSH.'}
+			: virtual
+				? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
+				: 'The screen of the desktop someone is logged in to, through x11vnc over SSH.'}
 	>
 		{#snippet actions()}
 			<a href={devicePage} class="text-[13px] text-fg-muted underline-offset-4 hover:underline">
@@ -188,14 +200,16 @@
 						{ value: 'sharp', label: 'Sharp' }
 					]}
 				/>
-				<Segmented
-					label="Size"
-					bind:value={fit}
-					options={[
-						{ value: 'fit', label: 'Fit' },
-						{ value: 'actual', label: '1:1' }
-					]}
-				/>
+				{#if !virtual}
+					<Segmented
+						label="Size"
+						bind:value={fit}
+						options={[
+							{ value: 'fit', label: 'Fit' },
+							{ value: 'actual', label: '1:1' }
+						]}
+					/>
+				{/if}
 				<Button size="sm" variant="ghost" disabled={!open} onclick={() => (pasteOpen = true)}>
 					<ClipboardPaste class="size-3.5" />
 					<span class="max-sm:sr-only">Paste</span>
@@ -223,7 +237,8 @@
 				<DesktopView
 					bind:this={view}
 					deviceId={device.id}
-					scale={fit === 'fit'}
+					scale={virtual || fit === 'fit'}
+					resize={virtual}
 					quality={quality.value}
 					signIn={mac}
 					onstatus={(s) => (status = s)}
@@ -243,7 +258,9 @@
 									></span>
 									{mac
 										? `Connecting to Screen Sharing on ${device.name}…`
-										: `Starting x11vnc on ${device.name}…`}
+										: virtual
+											? `Opening the virtual desktop on ${device.name}…`
+											: `Opening the desktop of ${device.name}…`}
 								</p>
 							{:else if mac}
 								<form class="mx-auto w-full max-w-xs space-y-3 text-left" onsubmit={signIn}>
