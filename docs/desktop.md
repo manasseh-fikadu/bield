@@ -1,6 +1,6 @@
 # Desktops in the browser
 
-Bield can open a Linux machine's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. Bield doesn't capture the screen itself: it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. The browser shows it with [noVNC](https://github.com/novnc/noVNC). Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
+Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
 
 It's for fixing something on a machine from the same page you watch it on. It doesn't do audio, file transfer, more than one monitor, or the login screen.
 
@@ -11,6 +11,8 @@ It's for fixing something on a machine from the same page you watch it on. It do
 - **The desktop belongs to the user Bield logs in as**, since x11vnc can only open its own user's screen. If Bield logs in as `deploy` and Alice is at the screen, set up SSH access as `alice`. Logging in as root opens anyone's.
 - **x11vnc** on the machine. The **Desktop** card offers to install it.
 - **The desktop turned on** for the machine, by an admin. It's off for every machine until someone turns it on.
+
+A Mac needs SSH access, Screen Sharing on, and the desktop turned on; see [Macs](#macs).
 
 ## Install x11vnc
 
@@ -72,7 +74,7 @@ Only admins, in person: a viewer gets no **Desktop** card, and an [API token](cl
 
 ## What listens where
 
-Nothing new listens on the machine's network. For each desktop you open, Bield starts its own x11vnc over SSH, listening only on a Unix socket in a new folder, `/tmp/bield-desktop.XXXXXX`, of mode 0700, so only the user Bield logs in as (and root) can reach it. Bield reaches the socket by forwarding it over its SSH login, as `ssh -L` does, the same way it reaches Docker and VS Code. Once Bield is connected, the socket is deleted, so no one else can connect to that x11vnc. When you close the desktop, or the connection drops, the SSH session ends, and Bield's script stops x11vnc and deletes the folder.
+On a Mac, see [Macs](#macs). On Linux, nothing new listens on the machine's network. For each desktop you open, Bield starts its own x11vnc over SSH, listening only on a Unix socket in a new folder, `/tmp/bield-desktop.XXXXXX`, of mode 0700, so only the user Bield logs in as (and root) can reach it. Bield reaches the socket by forwarding it over its SSH login, as `ssh -L` does, the same way it reaches Docker and VS Code. Once Bield is connected, the socket is deleted, so no one else can connect to that x11vnc. When you close the desktop, or the connection drops, the SSH session ends, and Bield's script stops x11vnc and deletes the folder.
 
 x11vnc runs with `-rfbport 0 -rfbportv6 0`, which turns off both of its TCP ports (with `-rfbport 0` alone, it still listens on IPv6 port 5900), and `-nopw`, since the socket is the boundary: there's no VNC password to store, type or send, and no one-time password either. x11vnc can't speak VNC on the SSH session's own input and output instead (`-inetd`), because sshd gives a command pipes, not a socket, and x11vnc drops a client that isn't on a socket.
 
@@ -80,10 +82,25 @@ Bield needs sshd to forward Unix sockets, which it does unless `AllowStreamLocal
 
 x11vnc finds the display's `XAUTHORITY` in the environment of a process of the desktop's user, or else in `~/.Xauthority`, and runs with the client-side cache off (`-ncache 0`), so the screen isn't padded with a cache area. The page asks for the size to scale to in the connect URL (`/api/devices/{id}/desktop/connect?width=…&height=…`).
 
-## Wayland, Macs, Windows and servers
+## Macs
+
+A Mac's desktop is its Screen Sharing, which is VNC. Bield doesn't install or start anything on a Mac for it.
+
+1. Turn on **Remote Login** and **Screen Sharing** in **System Settings → General → Sharing**. Under Screen Sharing's ⓘ, allow the accounts that may sign in.
+2. Set up SSH access to the Mac in Bield, and turn its desktop on.
+3. Press **Open desktop**, and sign in with the name and password of an account on the Mac. The page fills in the name of whoever is logged in at the screen.
+
+The browser signs in with Apple's own method for Screen Sharing (ARD, security type 30): noVNC agrees on a key with the Mac (Diffie-Hellman), encrypts the name and password with it, and sends them through Bield to the Mac, which checks them. Bield passes the encrypted bytes along and never sees, stores or logs the password. The page clears it once it has sent it, so reconnecting asks again. A wrong password goes in the activity log as a warning.
+
+Bield offers the browser only that sign-in, even when the Mac also offers a plain VNC password ("VNC viewers may control screen with password"), so the old 8-character VNC password is never used, and Bield doesn't need `sudo` on the Mac to set one. If a Mac doesn't offer ARD at all, the page says so.
+
+Screen Sharing listens on TCP port 5900 on every network interface of the Mac, not only on the tailnet, whatever Bield does: that's macOS. Bield doesn't use that port from the network. It connects to `127.0.0.1:5900` from the Mac itself, through its SSH login, as `ssh -L` does, so sshd on the Mac has to allow TCP forwarding, which it does unless `AllowTcpForwarding no` is in `sshd_config`. To keep others on the Mac's network away from port 5900, allow only the accounts you need under Screen Sharing's ⓘ, or turn on the macOS firewall.
+
+A Mac sends its screen at its own size, since Screen Sharing can't scale it down the way x11vnc does, so a Mac with a large display is slow over a slow link. **Ctrl+Alt+Del** isn't on a Mac's toolbar.
+
+## Wayland, Windows and servers
 
 - **Wayland:** classic VNC servers can't capture a Wayland screen, so the card says so when the session is Wayland, from logind's session type (what `XDG_SESSION_TYPE` says in the session). Log in to an X11 (Xorg) session, which most distributions offer on the login screen, to open it from Bield.
-- **macOS:** not yet. Macs come next, through Screen Sharing, which is VNC too, but listens on TCP port 5900 on every interface and needs its own password mode.
 - **Windows:** not yet. Bield can't log in to Windows over SSH, and Windows has RDP, not VNC.
 - **Servers with no screen:** not yet. A virtual desktop for a VPS is a later step.
 
