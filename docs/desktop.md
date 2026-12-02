@@ -1,13 +1,13 @@
 # Desktops in the browser
 
-Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
+Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
 
 It's for fixing something on a machine from the same page you watch it on. It doesn't do audio, file transfer, more than one monitor, or the login screen.
 
 ## What it needs
 
 - **SSH access** to the machine: the **SSH access** card on its page says **Connected** (see [SSH access, terminals and files](ssh.md)).
-- **Linux, with an X11 desktop someone is logged in to.** Bield opens the session logind says is active, or else the one of the user it logs in as. Without logind, it takes an X server whose socket in `/tmp/.X11-unix` belongs to that user, such as an Xvfb. With no one logged in, Bield offers a [virtual desktop](#servers-a-virtual-desktop) instead.
+- **Linux, with an X11 or [Wayland](#wayland) desktop someone is logged in to.** Bield opens the session logind says is active, or else the one of the user it logs in as. Without logind, it takes an X server whose socket in `/tmp/.X11-unix` belongs to that user, such as an Xvfb. With no one logged in, Bield offers a [virtual desktop](#servers-a-virtual-desktop) instead.
 - **The desktop belongs to the user Bield logs in as**, since x11vnc can only open its own user's screen. If Bield logs in as `deploy` and Alice is at the screen, set up SSH access as `alice`. Logging in as root opens anyone's.
 - **x11vnc** on the machine. The **Desktop** card offers to install it.
 - **The desktop turned on** for the machine, by an admin. It's off for every machine until someone turns it on.
@@ -40,7 +40,7 @@ On the desktop's page:
 - **Ctrl+Alt+Del**, **Full screen** and **Disconnect** do what they say.
 - **Keyboard** brings up a phone's keyboard, whose keys go to the desktop, and phones get a row of keys a phone keyboard lacks: Esc, Tab and the arrows. A tap clicks, a long press right-clicks, and two fingers scroll.
 
-When a desktop can't open, the page says why: the desktop is off, SSH isn't set up, no one is logged in, the session is Wayland, it's another user's, or x11vnc failed and what it said.
+When a desktop can't open, the page says why: the desktop is off, SSH isn't set up, no one is logged in, it's another user's, what it needs on Wayland isn't set up, or x11vnc failed and what it said.
 
 ## Slow networks
 
@@ -71,7 +71,7 @@ At 190 KB/s, a full screen takes about 3.3 seconds at its own size and about hal
 
 ## Who can use it
 
-Only admins, in person: a viewer gets no **Desktop** card, and an [API token](cli.md#api-tokens) can't open one, since a token isn't a person at a keyboard. Whoever has it open sees everything on the screen and acts as the user at it, so treat it like a shell. The card shows who has it open now, and the activity log has a line when an admin turns a desktop on or off, installs x11vnc or a virtual desktop, opens a desktop, and closes it, with how long it was open and why it closed, and when a virtual desktop starts, stops or is removed. Viewers don't see those lines.
+Only admins, in person: a viewer gets no **Desktop** card, and an [API token](cli.md#api-tokens) can't open one, since a token isn't a person at a keyboard. Whoever has it open sees everything on the screen and acts as the user at it, so treat it like a shell. The card shows who has it open now, and the activity log has a line when an admin turns a desktop on or off, installs x11vnc, wayvnc, KRdp or a virtual desktop, opens a desktop, and closes it, with how long it was open and why it closed, and when a virtual desktop starts, stops or is removed. Viewers don't see those lines.
 
 ## What listens where
 
@@ -152,12 +152,55 @@ Screen Sharing listens on TCP port 5900 on every network interface of the Mac, n
 
 A Mac sends its screen at its own size, since Screen Sharing can't scale it down the way x11vnc does, so a Mac with a large display is slow over a slow link. **Ctrl+Alt+Del** isn't on a Mac's toolbar.
 
-## Wayland, Windows and servers
+## Wayland
 
-- **Wayland:** classic VNC servers can't capture a Wayland screen, so the card says so when the session is Wayland, from logind's session type (what `XDG_SESSION_TYPE` says in the session). Log in to an X11 (Xorg) session, which most distributions offer on the login screen, to open it from Bield.
+x11vnc can't capture a Wayland screen, so on Wayland Bield uses what the desktop has for it. It knows the session is Wayland from logind (what `XDG_SESSION_TYPE` says in it), and finds `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and the session's D-Bus in the environment of one of the user's programs. On Wayland it only opens the desktop of the user it logs in as, even as root, since the compositor answers only to its own user. The **Desktop** card says which of these the desktop uses, and what's missing.
+
+| Desktop | What Bield uses | What you do |
+| --- | --- | --- |
+| sway, Hyprland, labwc, river and other wlroots desktops | [wayvnc](https://github.com/any1/wayvnc), over VNC | Install wayvnc: the card offers to |
+| GNOME | GNOME Remote Desktop (Desktop Sharing), over RDP | Turn Desktop Sharing on |
+| KDE Plasma 6 | [KRdp](https://invent.kde.org/plasma/krdp), over RDP | Install KRdp: the card offers to |
+
+### wlroots desktops: wayvnc
+
+wayvnc runs as x11vnc does: Bield starts it over SSH when you open the desktop, on a Unix socket in a new `/tmp/bield-desktop.XXXXXX` folder of mode 0700, forwards the socket, and stops it when you close the desktop. It reads an empty configuration file, so a `~/.config/wayvnc/config` you have isn't used, and has a control socket of its own, so it doesn't clash with a wayvnc you run. Nothing listens on the network. wayvnc sends the screen at its own size, since it can't scale it down as x11vnc does, but **Fast** still lowers the JPEG quality on a slow link.
+
+### GNOME: Desktop Sharing
+
+GNOME has its own RDP server, which you turn on once:
+
+1. In **Settings → System → Remote Desktop**, turn on **Desktop Sharing** and **Remote Control**. Without Remote Control, Bield could only watch, so it doesn't open the desktop.
+2. Under **Login Details**, keep or set the user name and password.
+3. Set up SSH access as the user logged in to GNOME, and turn the desktop on in Bield.
+
+When you open the desktop, Bield reads the user name and password with `grdctl status --show-credentials` over SSH, and the browser signs in with them. Bield doesn't keep them or show them anywhere else. GNOME shows its screen-sharing icon in the top bar while the desktop is open.
+
+GNOME Remote Desktop listens on port 3389 on every network interface of the machine, not only the tailnet, and has no setting for that: that's GNOME. Bield doesn't use that port from the network. It connects to `127.0.0.1:3389` from the machine itself, through its SSH login, so sshd has to allow TCP forwarding (it does unless `AllowTcpForwarding no` is in `sshd_config`). To keep others on the machine's network away from the port, use a firewall, or turn Desktop Sharing off when you don't need it. Ubuntu and Fedora install GNOME Remote Desktop with GNOME; on Debian it's the `gnome-remote-desktop` package.
+
+### KDE: KRdp
+
+For KDE, Bield starts KRdp's `krdpserver` over SSH when you open the desktop and stops it when you close it, as it does x11vnc:
+
+- It listens only on `127.0.0.1`, on the first free port from 13389, which Bield reaches through its SSH login, so sshd has to allow TCP forwarding.
+- Its certificate is a new self-signed one in the run folder, and it signs in with the user name `bield` and a random password made for that one desktop. KRdp takes the password only on its command line, so while the desktop is open, other users of the machine can read it in the process list, and could connect to that port on the machine with it. On a machine you share with other users, keep that in mind.
+- It runs with `--plasma`, so KWin lets it capture the screen without asking.
+
+KRdp sends the screen as H.264 only, so the browser has to decode H.264, as current Chrome, Edge, Firefox and Safari do. On KDE, the packages are `krdp` and `openssl`, which makes the certificate. KRdp has been tried in a container with no GPU, which got as far as signing in; it hasn't been tried on a real Plasma machine yet.
+
+### RDP in the browser
+
+For GNOME and KDE, the browser speaks RDP with [IronRDP](https://github.com/Devolutions/IronRDP), compiled to WebAssembly, which the desktop's page loads the first time (about 6 MB). It connects through a WebSocket to Bield, which can't pass the browser a TCP connection, so Bield takes the browser's first RDP message to the desktop's RDP server through SSH, makes the TLS connection with the server in the browser's place, and passes the server's certificate to the browser, which binds its sign-in (NLA) to it. Then Bield carries the RDP inside TLS. That's IronRDP's RDCleanPath protocol. Bield doesn't check the server's certificate, since SSH already proved which machine it is and the TLS leg runs inside SSH.
+
+The browser types characters as the characters your keyboard makes, so the desktop types what you see on your keys whatever its own layout, and sends shortcuts such as Ctrl+C, the arrows and F-keys as keys. **Fast** and **Sharp** don't apply: the RDP server picks how it sends the screen. Idle desktops close after 15 minutes, as VNC ones do.
+
+## Windows and servers
+
 - **Windows:** not yet. Bield can't log in to Windows over SSH, and Windows has RDP, not VNC.
 - **Servers with no screen:** see [Servers: a virtual desktop](#servers-a-virtual-desktop).
 
-## noVNC's licence
+## Licences
 
 The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), with the zlib code it vendors (pako) under the MIT licence. Its files carry no "Incompatible With Secondary Licenses" notice, so MPL 2.0 lets them be part of a larger work under the AGPL-3.0, as Bield's binary is, while those files themselves stay under the MPL. Their source is in `web/node_modules/@novnc/novnc` after `bun install`, and at <https://github.com/novnc/noVNC>.
+
+IronRDP, which speaks RDP in the browser, is under the MIT licence or the Apache License 2.0. Its WebAssembly build is in `web/src/lib/desktop/ironrdp`, with both licences and the commit it was built from, and `make ironrdp` builds it again in Docker.
