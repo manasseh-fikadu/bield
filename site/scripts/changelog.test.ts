@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { inline, latestReleases, longDate, parseChangelog, renderReleases } from './changelog';
+import {
+	inline,
+	latestReleases,
+	longDate,
+	parseChangelog,
+	renderIndex,
+	renderReleases
+} from './changelog';
 
 const sample = `# Changelog
 
@@ -80,10 +87,27 @@ test('inline code, links and issue numbers, and nothing else, become HTML', () =
 	expect(html).not.toContain('<i>');
 });
 
-test('a link that is not to the web is shown as text', () => {
+test('a link that is not to the web or the docs is shown as its text', () => {
 	const html = inline('[click](javascript:alert(1)) and [x](../README.md)', 'o/r');
 	expect(html).not.toContain('href="javascript');
 	expect(html).not.toContain('<a ');
+	expect(html).not.toContain('](');
+	expect(html).toContain(' and x');
+});
+
+test.each([
+	['docs/cli.md', '../docs/cli/'],
+	['docs/cli.md#api-tokens', '../docs/cli/#api-tokens'],
+	['docs/README.md', '../docs/']
+])('a link to %s goes to the docs site', (url, href) => {
+	expect(inline(`See [the page](${url}).`, 'o/r')).toContain(`<a href="${href}"`);
+});
+
+test('bold and italics, but not the stars in code', () => {
+	const html = inline('In **Settings**, *by alice* and `a**b**c`.', 'o/r');
+	expect(html).toContain('>Settings</strong>');
+	expect(html).toContain('<em>by alice</em>');
+	expect(html).toContain('>a**b**c</code>');
 });
 
 test('a day as words, whatever time zone the build runs in', () => {
@@ -94,15 +118,24 @@ test('a day as words, whatever time zone the build runs in', () => {
 test('the releases as HTML', () => {
 	const html = renderReleases(latestReleases(sample, 2), 'o/r');
 	expect(html.match(/<article/g)).toHaveLength(2);
-	expect(html).toContain('>v0.2.0</h3>');
+	expect(html).toContain('<article id="v0.2.0"');
+	expect(html).toMatch(/<h2[^>]*><a href="#v0.2.0"[^>]*>v0.2.0<\/a><\/h2>/);
 	expect(html).toContain('<time datetime="2026-12-01"');
 	expect(html).toContain('href="https://github.com/o/r/releases/tag/v0.2.0"');
-	expect(html).toContain('>Added</h4>');
-	expect(html).toContain('>Fixed</h4>');
+	expect(html).toContain('>Added</h3>');
+	expect(html).toContain('>Fixed</h3>');
 	// A release with no summary has no paragraph for it.
 	const [first, second] = html.split('<article').slice(1);
 	expect(first).toContain('The summary of the release, over two lines.');
 	expect(second).not.toContain('<p ');
+});
+
+test('an index of the releases that links to each', () => {
+	const html = renderIndex(latestReleases(sample));
+	expect(html.match(/<li/g)).toHaveLength(2);
+	expect(html).toContain('href="#v0.2.0"');
+	expect(html).toContain('<time datetime="2026-11-04"');
+	expect(html).not.toContain('Unreleased');
 });
 
 test('the changelog in this repository can be shown', () => {

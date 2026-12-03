@@ -1516,6 +1516,11 @@ export interface UsageGroup {
    * Top names the group's busiest processes.
    */
   top: string[];
+  /**
+   * Protected marks Bield itself, tailscaled and sshd, which Bield only
+   * stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
 }
 /**
  * UsageProc is one process.
@@ -1541,6 +1546,138 @@ export interface UsageProc {
    * Group is the key of the group the process is in.
    */
   group: string;
+  /**
+   * Protected is as in UsageGroup, and also marks PID 1, which Bield
+   * never stops.
+   */
+  protected?: boolean;
+}
+/**
+ * DiskOverview is the response to GET /api/devices/{id}/disk: the file
+ * systems on a device that hold a disk's files, from df over SSH.
+ */
+export interface DiskOverview {
+  fileSystems: DiskFileSystem[];
+  fetchedAt: string /* RFC 3339 */;
+}
+/**
+ * DiskFileSystem is a mounted file system. Sizes are in bytes.
+ */
+export interface DiskFileSystem {
+  mount: string;
+  device: string;
+  /**
+   * Type is "" where the device doesn't say, such as ext4 or apfs.
+   */
+  type: string;
+  size: number /* uint64 */;
+  used: number /* uint64 */;
+  free: number /* uint64 */;
+  /**
+   * Inodes and InodesUsed are 0 for a file system without a fixed number
+   * of them, such as btrfs.
+   */
+  inodes: number /* uint64 */;
+  inodesUsed: number /* uint64 */;
+}
+/**
+ * DiskFolder is the response to GET /api/devices/{id}/disk/usage?path=: the
+ * folders in a folder by size on disk, from du over SSH, on the folder's
+ * file system only. Sizes are in bytes.
+ */
+export interface DiskFolder {
+  path: string;
+  /**
+   * Size is the whole folder, and Files what's in it that isn't in a
+   * folder of its own. Both are 0 if Partial.
+   */
+  size: number /* uint64 */;
+  files: number /* uint64 */;
+  folders: DiskEntry[];
+  /**
+   * Unreadable is how many folders du couldn't read, since the SSH user
+   * isn't root and can't use sudo without a password.
+   */
+  unreadable: number /* int */;
+  /**
+   * Partial says du ran out of time, so Folders are the ones it finished.
+   */
+  partial: boolean;
+  /**
+   * Sudo says du ran with sudo.
+   */
+  sudo: boolean;
+  /**
+   * ScannedAt is when the scan started. Bield keeps a scan for a few
+   * minutes, so it can be older than the request.
+   */
+  scannedAt: string /* RFC 3339 */;
+  /**
+   * Took is how long du ran, in milliseconds.
+   */
+  took: number /* int64 */;
+}
+/**
+ * DiskEntry is a folder in a DiskFolder.
+ */
+export interface DiskEntry {
+  name: string;
+  size: number /* uint64 */;
+}
+/**
+ * ServiceAction is the body of POST /api/devices/{id}/services/stop and
+ * /restart, which run systemctl stop or restart over SSH.
+ */
+export interface ServiceAction {
+  /**
+   * Unit is the service, such as "nginx" or "nginx.service".
+   */
+  unit: string;
+  /**
+   * User is whose user service it is, or "" for a system service.
+   */
+  user?: string;
+  /**
+   * AllowProtected is an admin's second yes to stopping or restarting
+   * Bield, tailscaled or sshd, which Bield refuses without it.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ServiceActionResult is the response to a ServiceAction.
+ */
+export interface ServiceActionResult {
+  /**
+   * Unit is the unit's full name, such as "nginx.service".
+   */
+  unit: string;
+  user?: string;
+}
+/**
+ * ProcessStop is the body of POST /api/devices/{id}/processes/{pid}/stop,
+ * which may be empty. Bield only stops a process it saw in the device's
+ * latest sample, once it has checked the PID is still that process.
+ */
+export interface ProcessStop {
+  /**
+   * Force sends SIGKILL instead of SIGTERM.
+   */
+  force?: boolean;
+  /**
+   * AllowProtected is as in ServiceAction.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ProcessStopResult is the response to a ProcessStop.
+ */
+export interface ProcessStopResult {
+  pid: number /* int */;
+  name: string;
+  /**
+   * Signal is the signal Bield sent: "TERM" or "KILL".
+   */
+  signal: string;
 }
 /**
  * UsageTotal sums up every process on a device.
@@ -2171,9 +2308,20 @@ export const EventKindNotification = "notification";
  */
 export const EventKindEditor = "editor";
 /**
+ * EventKindDesktop is a device's desktop that an admin turned on or off,
+ * installed x11vnc or a virtual desktop for, opened or closed, or a
+ * virtual desktop an admin started, stopped or removed.
+ */
+export const EventKindDesktop = "desktop";
+/**
+ * EventKindProcess is a service an admin stopped or restarted, or a
+ * process they stopped, from what's running on a device.
+ */
+export const EventKindProcess = "process";
+/**
  * The kinds of Event.
  */
-export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor;
+export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop | typeof EventKindProcess;
 /**
  * EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
  * events, newest first. Before and After are event IDs.
@@ -3024,6 +3172,11 @@ export interface DockerContainerRow {
    */
   networks: string[];
   /**
+   * Protected marks a container that runs Bield or Tailscale, which Bield
+   * only stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
+  /**
    * Mounts is how many mounts it has.
    */
   mounts: number /* int */;
@@ -3394,6 +3547,18 @@ export interface DockerActionResult {
    * started one that was told to start.
    */
   changed: boolean;
+}
+/**
+ * DockerActionOptions is the body of POST
+ * /api/devices/{id}/docker/containers/{id}/stop and restart, which may be
+ * empty.
+ */
+export interface DockerActionOptions {
+  /**
+   * AllowProtected is as in ServiceAction, for a container that runs
+   * Bield or Tailscale.
+   */
+  allowProtected?: boolean;
 }
 /**
  * DockerLogStart is the first event of a container's logs.
@@ -4005,4 +4170,199 @@ export interface EditorRun {
  */
 export interface EditorOpen {
   url: string;
+}
+/**
+ * DeviceDesktop is a device's desktop in the browser, for admins: the
+ * response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
+ * SSH for each session, on the desktop someone is logged in to, or wayvnc on
+ * a wlroots Wayland desktop, or with no one logged in, it runs a virtual
+ * desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
+ * speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+ * signs in to a Mac with an account's name and password. GNOME and KDE on
+ * Wayland have their own RDP servers, which the browser speaks RDP to
+ * through POST and then GET /api/devices/{id}/desktop/rdp.
+ */
+export interface DeviceDesktop {
+  state: DesktopState;
+  /**
+   * Reason says why the desktop can't open, while the State is
+   * DesktopStateUnavailable.
+   */
+  reason?: string;
+  /**
+   * Enabled says an admin turned the desktop on for this device, which it
+   * needs to open: EnabledBy, at EnabledAt.
+   */
+  enabled: boolean;
+  enabledBy?: string;
+  enabledAt?: string /* RFC 3339 */;
+  /**
+   * Session is the desktop's kind, such as x11, wayland, macos or virtual,
+   * Display its X display, such as :0, and Owner the login of who is
+   * logged in to it, as far as the device said.
+   */
+  session?: string;
+  display?: string;
+  owner?: string;
+  /**
+   * Desktop is a Wayland desktop's own name for itself, such as GNOME,
+   * KDE or sway.
+   */
+  desktop?: string;
+  /**
+   * Protocol is how the browser speaks to the desktop, and Server what
+   * serves it, such as x11vnc, wayvnc, GNOME Remote Desktop or KRdp.
+   */
+  protocol: DesktopProtocol;
+  server?: string;
+  /**
+   * Install is the command that installs x11vnc, what a Wayland desktop
+   * needs or the virtual desktop's packages, while the State is
+   * DesktopStateNotInstalled, and CanInstall
+   * says Bield can run it itself: it logs in as root, or sudo needs no
+   * password.
+   */
+  install?: string;
+  canInstall: boolean;
+  /**
+   * Virtual is the virtual desktop, while the Session is virtual.
+   */
+  virtual?: VirtualDesktop;
+  /**
+   * OpenBy are the logins of the admins who have it open now.
+   */
+  openBy: string[];
+  /**
+   * MaxPerDevice and MaxOpen are how many desktops can be open at once, on
+   * one device and in all, and IdleMinutes how long one stays open with no
+   * key, mouse or paste.
+   */
+  maxPerDevice: number /* int */;
+  maxOpen: number /* int */;
+  idleMinutes: number /* int */;
+}
+/**
+ * VirtualDesktop is the virtual desktop of a Linux device no one is logged
+ * in to a desktop on, such as a server: a screen in memory with a terminal
+ * and a browser, which Bield installs and starts over SSH, and which goes on
+ * running between visits until an admin stops it.
+ */
+export interface VirtualDesktop {
+  /**
+   * Running says it runs, on Display, since Since, and its programs use
+   * MemoryBytes, the sum of their proportional set sizes.
+   */
+  running: boolean;
+  display?: string;
+  since?: string /* RFC 3339 */;
+  memoryBytes?: number /* int64 */;
+  /**
+   * Browser is the browser its taskbar starts, or "" without one.
+   */
+  browser?: string;
+  /**
+   * Packages are the packages Bield installed for it, which removing it
+   * uninstalls.
+   */
+  packages: string[];
+}
+/**
+ * DesktopProtocol is how the browser speaks to a device's desktop.
+ */
+export const DesktopProtocolVNC = "vnc";
+export const DesktopProtocolRDP = "rdp";
+/**
+ * The protocols of a DeviceDesktop.
+ */
+export type DesktopProtocol = typeof DesktopProtocolVNC | typeof DesktopProtocolRDP;
+/**
+ * DesktopRDP is the response to POST /api/devices/{id}/desktop/rdp, which
+ * opens an RDP desktop: GNOME's Desktop Sharing, or KRdp, which Bield
+ * starts on the device with a one-time password. The browser signs in with
+ * Username and Password, which Bield doesn't keep, through the WebSocket at
+ * GET /api/devices/{id}/desktop/rdp, passing Token as RDCleanPath's
+ * proxy_auth, within a minute.
+ */
+export interface DesktopRDP {
+  token: string;
+  username: string;
+  password: string;
+}
+/**
+ * DesktopState says whether a device's desktop can open.
+ */
+/**
+ * DesktopStateUnavailable means it can't, or Bield can't tell yet, such
+ * as before SSH access is set up.
+ */
+export const DesktopStateUnavailable = "unavailable";
+/**
+ * DesktopStateNotInstalled means it can once x11vnc is installed.
+ */
+export const DesktopStateNotInstalled = "not-installed";
+export const DesktopStateReady = "ready";
+/**
+ * The states of a DeviceDesktop.
+ */
+export type DesktopState = typeof DesktopStateUnavailable | typeof DesktopStateNotInstalled | typeof DesktopStateReady;
+/**
+ * SetDesktop is the body of PUT /api/devices/{id}/desktop, which turns the
+ * device's desktop on or off, and the response to it. Turning it off closes
+ * the desktops open on the device.
+ */
+export interface SetDesktop {
+  enabled: boolean;
+}
+/**
+ * DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
+ * which installs x11vnc, or the virtual desktop's packages, on the device. A package manager that fails is still
+ * a 200, with OK false.
+ */
+export interface DesktopInstall {
+  ok: boolean;
+  /**
+   * Command is what Bield ran, or what an admin has to run on the device,
+   * when Manual says Bield can't: sudo wants a password there.
+   */
+  command: string;
+  manual: boolean;
+  /**
+   * Output is the end of what the package manager printed.
+   */
+  output?: string;
+}
+/**
+ * DesktopStop is the response to POST /api/devices/{id}/desktop/stop,
+ * which stops the device's virtual desktop and every program open on it.
+ */
+export interface DesktopStop {
+  /**
+   * Stopped says it ran.
+   */
+  stopped: boolean;
+}
+/**
+ * DesktopRemove is the response to POST /api/devices/{id}/desktop/remove,
+ * which stops the device's virtual desktop, uninstalls the packages Bield
+ * installed for it, and removes its files, with the browser's profile. A
+ * package manager that fails is still a 200, with OK false.
+ */
+export interface DesktopRemove {
+  ok: boolean;
+  /**
+   * Stopped says it ran.
+   */
+  stopped: boolean;
+  /**
+   * Packages are the packages Bield installed for it, and Command what
+   * uninstalls them, which Bield ran, or which an admin has to run on the
+   * device, when Manual says Bield can't: sudo wants a password there.
+   */
+  packages: string[];
+  command?: string;
+  manual: boolean;
+  /**
+   * Output is the end of what the package manager printed.
+   */
+  output?: string;
 }

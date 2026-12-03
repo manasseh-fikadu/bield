@@ -178,14 +178,50 @@ func (c *Client) DockerNetworks(ctx context.Context, device string) (l []api.Doc
 	return l, c.do(ctx, http.MethodGet, devicePath(device, "/docker/networks"), nil, nil, &l)
 }
 
-// DockerAction starts, stops or restarts a container.
-func (c *Client) DockerAction(ctx context.Context, device, cid, action string) (r api.DockerActionResult, err error) {
+// DockerAction starts, stops or restarts a container. allowProtected
+// confirms stopping or restarting one that runs Bield or Tailscale.
+func (c *Client) DockerAction(ctx context.Context, device, cid, action string, allowProtected bool) (r api.DockerActionResult, err error) {
 	switch action {
 	case "start", "stop", "restart":
 	default:
 		return r, errors.New("a container can be started, stopped or restarted")
 	}
-	return r, c.do(ctx, http.MethodPost, containerPath(device, cid, "/"+action), nil, nil, &r)
+	var in any
+	if allowProtected {
+		in = api.DockerActionOptions{AllowProtected: true}
+	}
+	return r, c.do(ctx, http.MethodPost, containerPath(device, cid, "/"+action), nil, in, &r)
+}
+
+// Disk lists a device's file systems.
+func (c *Client) Disk(ctx context.Context, device string) (o api.DiskOverview, err error) {
+	return o, c.do(ctx, http.MethodGet, devicePath(device, "/disk"), nil, nil, &o)
+}
+
+// DiskUsage sizes the folders in a folder on a device. fresh scans again
+// instead of taking a scan Bield kept.
+func (c *Client) DiskUsage(ctx context.Context, device, path string, fresh bool) (f api.DiskFolder, err error) {
+	q := url.Values{"path": {path}}
+	if fresh {
+		q.Set("fresh", "1")
+	}
+	return f, c.do(ctx, http.MethodGet, devicePath(device, "/disk/usage"), q, nil, &f)
+}
+
+// ServiceAction stops or restarts a systemd service on a device.
+func (c *Client) ServiceAction(ctx context.Context, device, action string, a api.ServiceAction) (r api.ServiceActionResult, err error) {
+	switch action {
+	case "stop", "restart":
+	default:
+		return r, errors.New("a service can be stopped or restarted")
+	}
+	return r, c.do(ctx, http.MethodPost, devicePath(device, "/services/"+action), nil, a, &r)
+}
+
+// StopProcess stops a process on a device that Bield saw in its latest
+// sample of what runs there.
+func (c *Client) StopProcess(ctx context.Context, device string, pid int, s api.ProcessStop) (r api.ProcessStopResult, err error) {
+	return r, c.do(ctx, http.MethodPost, devicePath(device, "/processes/"+strconv.Itoa(pid)+"/stop"), nil, s, &r)
 }
 
 // LogOptions say which of a container's logs to read.
@@ -412,4 +448,37 @@ func (c *Client) RemoveEditor(ctx context.Context, device string, keepData bool)
 		q = url.Values{"keep": {"data"}}
 	}
 	return r, c.do(ctx, http.MethodDelete, editorPath(device, ""), q, nil, &r)
+}
+
+func desktopPath(device, rest string) string { return devicePath(device, "/desktop"+rest) }
+
+// Desktop returns whether a device's desktop can open, and who has it open.
+// Bield asks the device over SSH.
+func (c *Client) Desktop(ctx context.Context, device string) (d api.DeviceDesktop, err error) {
+	return d, c.do(ctx, http.MethodGet, desktopPath(device, ""), nil, nil, &d)
+}
+
+// SetDesktop turns a device's desktop on or off. Turning it off closes the
+// desktops open on it.
+func (c *Client) SetDesktop(ctx context.Context, device string, on bool) (s api.SetDesktop, err error) {
+	return s, c.do(ctx, http.MethodPut, desktopPath(device, ""), nil, api.SetDesktop{Enabled: on}, &s)
+}
+
+// InstallDesktop installs x11vnc on a device, or a virtual desktop if no
+// one is logged in to a desktop there, or returns the command for an admin
+// to run there if Bield can't.
+func (c *Client) InstallDesktop(ctx context.Context, device string) (i api.DesktopInstall, err error) {
+	return i, c.do(ctx, http.MethodPost, desktopPath(device, "/install"), nil, nil, &i)
+}
+
+// StopDesktop stops a device's virtual desktop, with every program open on
+// it.
+func (c *Client) StopDesktop(ctx context.Context, device string) (s api.DesktopStop, err error) {
+	return s, c.do(ctx, http.MethodPost, desktopPath(device, "/stop"), nil, nil, &s)
+}
+
+// RemoveVirtualDesktop stops a device's virtual desktop, uninstalls the
+// packages Bield installed for it, and removes its files.
+func (c *Client) RemoveVirtualDesktop(ctx context.Context, device string) (r api.DesktopRemove, err error) {
+	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/virtual"), nil, nil, &r)
 }
