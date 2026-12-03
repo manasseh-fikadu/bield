@@ -9,6 +9,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Stop or restart what's using a machine from **Running now** and the full list behind it: containers through Docker, systemd services with `systemctl` over SSH (with `sudo -n` when the SSH user isn't root), and processes with SIGTERM, then SIGKILL if that isn't enough. Bield checks a PID is still the process it saw before it signals it, asks twice before stopping itself, `tailscaled` or `sshd`, never stops PID 1, and keeps each action in the activity log. `bield services stop|restart` and `bield processes stop` do it from the command line and as MCP tools. See [Stopping what runs](docs/ssh.md#stopping-what-runs) ([#112](https://github.com/manasseh-fikadu/bield/issues/112)).
 - A device's page lists its **Disks**: every file system with how full it is, its free space and its inodes. Admins open one to see which folders fill it, one level at a time with `du`, click down to the folder that grew, and open it in Files. On the file system with Docker's data, Docker's share shows too. `bield disk` and `bield disk usage` do the same from the command line. See [Disks](docs/ssh.md#disks) ([#133](https://github.com/manasseh-fikadu/bield/issues/133)).
 
+### Changed
+
+- The row of actions under a device's name now has **VS Code** and **Desktop** next to Terminal and Files, so you don't scroll past the stats to find them. Each opens from there once it's set up, and goes to its card until then ([#128](https://github.com/manasseh-fikadu/bield/issues/128)).
+
 ### Fixed
 
 - Containers in **Running now** now show whether they're healthy and how long they've been up. The list looked them up by name, but a sample names them by their short ID.

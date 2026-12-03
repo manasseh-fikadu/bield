@@ -32,15 +32,16 @@
 		device: Device;
 		/** The hub's clock. */
 		now: number;
+		/** What the device said about its desktop, for the page's action row. */
+		desktop?: DeviceDesktop | null;
 	}
 
-	let { device, now }: Props = $props();
+	let { device, now, desktop = $bindable(null) }: Props = $props();
 
 	// A prop's device is a new object with each snapshot, so effects read its
 	// ID, which isn't. Each answer is an SSH round trip to the device.
 	const deviceId = $derived(device.id);
 
-	let desktop = $state.raw<DeviceDesktop | null>(null);
 	let loadError = $state<string | null>(null);
 	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | null>(null);
 	let confirmOff = $state(false);
