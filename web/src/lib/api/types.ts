@@ -1516,6 +1516,11 @@ export interface UsageGroup {
    * Top names the group's busiest processes.
    */
   top: string[];
+  /**
+   * Protected marks Bield itself, tailscaled and sshd, which Bield only
+   * stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
 }
 /**
  * UsageProc is one process.
@@ -1541,6 +1546,138 @@ export interface UsageProc {
    * Group is the key of the group the process is in.
    */
   group: string;
+  /**
+   * Protected is as in UsageGroup, and also marks PID 1, which Bield
+   * never stops.
+   */
+  protected?: boolean;
+}
+/**
+ * DiskOverview is the response to GET /api/devices/{id}/disk: the file
+ * systems on a device that hold a disk's files, from df over SSH.
+ */
+export interface DiskOverview {
+  fileSystems: DiskFileSystem[];
+  fetchedAt: string /* RFC 3339 */;
+}
+/**
+ * DiskFileSystem is a mounted file system. Sizes are in bytes.
+ */
+export interface DiskFileSystem {
+  mount: string;
+  device: string;
+  /**
+   * Type is "" where the device doesn't say, such as ext4 or apfs.
+   */
+  type: string;
+  size: number /* uint64 */;
+  used: number /* uint64 */;
+  free: number /* uint64 */;
+  /**
+   * Inodes and InodesUsed are 0 for a file system without a fixed number
+   * of them, such as btrfs.
+   */
+  inodes: number /* uint64 */;
+  inodesUsed: number /* uint64 */;
+}
+/**
+ * DiskFolder is the response to GET /api/devices/{id}/disk/usage?path=: the
+ * folders in a folder by size on disk, from du over SSH, on the folder's
+ * file system only. Sizes are in bytes.
+ */
+export interface DiskFolder {
+  path: string;
+  /**
+   * Size is the whole folder, and Files what's in it that isn't in a
+   * folder of its own. Both are 0 if Partial.
+   */
+  size: number /* uint64 */;
+  files: number /* uint64 */;
+  folders: DiskEntry[];
+  /**
+   * Unreadable is how many folders du couldn't read, since the SSH user
+   * isn't root and can't use sudo without a password.
+   */
+  unreadable: number /* int */;
+  /**
+   * Partial says du ran out of time, so Folders are the ones it finished.
+   */
+  partial: boolean;
+  /**
+   * Sudo says du ran with sudo.
+   */
+  sudo: boolean;
+  /**
+   * ScannedAt is when the scan started. Bield keeps a scan for a few
+   * minutes, so it can be older than the request.
+   */
+  scannedAt: string /* RFC 3339 */;
+  /**
+   * Took is how long du ran, in milliseconds.
+   */
+  took: number /* int64 */;
+}
+/**
+ * DiskEntry is a folder in a DiskFolder.
+ */
+export interface DiskEntry {
+  name: string;
+  size: number /* uint64 */;
+}
+/**
+ * ServiceAction is the body of POST /api/devices/{id}/services/stop and
+ * /restart, which run systemctl stop or restart over SSH.
+ */
+export interface ServiceAction {
+  /**
+   * Unit is the service, such as "nginx" or "nginx.service".
+   */
+  unit: string;
+  /**
+   * User is whose user service it is, or "" for a system service.
+   */
+  user?: string;
+  /**
+   * AllowProtected is an admin's second yes to stopping or restarting
+   * Bield, tailscaled or sshd, which Bield refuses without it.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ServiceActionResult is the response to a ServiceAction.
+ */
+export interface ServiceActionResult {
+  /**
+   * Unit is the unit's full name, such as "nginx.service".
+   */
+  unit: string;
+  user?: string;
+}
+/**
+ * ProcessStop is the body of POST /api/devices/{id}/processes/{pid}/stop,
+ * which may be empty. Bield only stops a process it saw in the device's
+ * latest sample, once it has checked the PID is still that process.
+ */
+export interface ProcessStop {
+  /**
+   * Force sends SIGKILL instead of SIGTERM.
+   */
+  force?: boolean;
+  /**
+   * AllowProtected is as in ServiceAction.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ProcessStopResult is the response to a ProcessStop.
+ */
+export interface ProcessStopResult {
+  pid: number /* int */;
+  name: string;
+  /**
+   * Signal is the signal Bield sent: "TERM" or "KILL".
+   */
+  signal: string;
 }
 /**
  * UsageTotal sums up every process on a device.
@@ -2177,9 +2314,14 @@ export const EventKindEditor = "editor";
  */
 export const EventKindDesktop = "desktop";
 /**
+ * EventKindProcess is a service an admin stopped or restarted, or a
+ * process they stopped, from what's running on a device.
+ */
+export const EventKindProcess = "process";
+/**
  * The kinds of Event.
  */
-export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop;
+export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop | typeof EventKindProcess;
 /**
  * EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
  * events, newest first. Before and After are event IDs.
@@ -3030,6 +3172,11 @@ export interface DockerContainerRow {
    */
   networks: string[];
   /**
+   * Protected marks a container that runs Bield or Tailscale, which Bield
+   * only stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
+  /**
    * Mounts is how many mounts it has.
    */
   mounts: number /* int */;
@@ -3400,6 +3547,18 @@ export interface DockerActionResult {
    * started one that was told to start.
    */
   changed: boolean;
+}
+/**
+ * DockerActionOptions is the body of POST
+ * /api/devices/{id}/docker/containers/{id}/stop and restart, which may be
+ * empty.
+ */
+export interface DockerActionOptions {
+  /**
+   * AllowProtected is as in ServiceAction, for a container that runs
+   * Bield or Tailscale.
+   */
+  allowProtected?: boolean;
 }
 /**
  * DockerLogStart is the first event of a container's logs.

@@ -24,8 +24,14 @@ func dockerCommands() []*Command {
 		{Name: "docker volumes", Args: optional, Max: 1, Run: runDockerVolumes, What: what, Summary: "list volumes"},
 		{Name: "docker networks", Args: optional, Max: 1, Run: runDockerNetworks, What: what, Summary: "list networks"},
 		{Name: "docker start", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, Run: dockerAction("start"), Summary: "start a container"},
-		{Name: "docker stop", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: dockerAction("stop"), Summary: "stop a container"},
-		{Name: "docker restart", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: dockerAction("restart"), Summary: "restart a container"},
+		{
+			Name: "docker stop", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: dockerAction("stop"), Summary: "stop a container",
+			Flags: []Flag{allowProtected},
+		},
+		{
+			Name: "docker restart", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: dockerAction("restart"), Summary: "restart a container",
+			Flags: []Flag{allowProtected},
+		},
 		{
 			Name: "docker logs", Args: "<device> <container>", Min: 2, Max: 2, Admin: true, ReadOnly: true, Stream: true, Run: runDockerLogs,
 			Summary: "print a container's logs",
@@ -308,7 +314,7 @@ func dockerAction(action string) func(*Call) error {
 		if err != nil {
 			return err
 		}
-		res, err := cl.DockerAction(c.Ctx, d.ID, ct.ID, action)
+		res, err := cl.DockerAction(c.Ctx, d.ID, ct.ID, action, action != "start" && c.Bool("allow-protected"))
 		if err != nil {
 			return err
 		}

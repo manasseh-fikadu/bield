@@ -196,7 +196,8 @@ export const eventKindLabels: Record<EventKind, string> = {
 	files: 'Files',
 	notification: 'Notifications',
 	editor: 'VS Code',
-	desktop: 'Desktops'
+	desktop: 'Desktops',
+	process: 'Services and processes'
 };
 
 /**

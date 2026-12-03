@@ -305,11 +305,7 @@ func pointString(at time.Time, v *float64) string {
 // The feed records each ping once.
 func TestFeed_recordsPings(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// The feed writes, so the store opens in the bubble, and its first
-		// prune ends before the feed starts. Otherwise the feed waits for its
-		// lock in fake time, and gives up at once.
 		st := testStore(t)
-		synctest.Wait()
 		var (
 			mu    sync.Mutex
 			pings = map[string]tailnet.PingRecord{}

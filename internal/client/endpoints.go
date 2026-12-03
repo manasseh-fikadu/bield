@@ -178,14 +178,50 @@ func (c *Client) DockerNetworks(ctx context.Context, device string) (l []api.Doc
 	return l, c.do(ctx, http.MethodGet, devicePath(device, "/docker/networks"), nil, nil, &l)
 }
 
-// DockerAction starts, stops or restarts a container.
-func (c *Client) DockerAction(ctx context.Context, device, cid, action string) (r api.DockerActionResult, err error) {
+// DockerAction starts, stops or restarts a container. allowProtected
+// confirms stopping or restarting one that runs Bield or Tailscale.
+func (c *Client) DockerAction(ctx context.Context, device, cid, action string, allowProtected bool) (r api.DockerActionResult, err error) {
 	switch action {
 	case "start", "stop", "restart":
 	default:
 		return r, errors.New("a container can be started, stopped or restarted")
 	}
-	return r, c.do(ctx, http.MethodPost, containerPath(device, cid, "/"+action), nil, nil, &r)
+	var in any
+	if allowProtected {
+		in = api.DockerActionOptions{AllowProtected: true}
+	}
+	return r, c.do(ctx, http.MethodPost, containerPath(device, cid, "/"+action), nil, in, &r)
+}
+
+// Disk lists a device's file systems.
+func (c *Client) Disk(ctx context.Context, device string) (o api.DiskOverview, err error) {
+	return o, c.do(ctx, http.MethodGet, devicePath(device, "/disk"), nil, nil, &o)
+}
+
+// DiskUsage sizes the folders in a folder on a device. fresh scans again
+// instead of taking a scan Bield kept.
+func (c *Client) DiskUsage(ctx context.Context, device, path string, fresh bool) (f api.DiskFolder, err error) {
+	q := url.Values{"path": {path}}
+	if fresh {
+		q.Set("fresh", "1")
+	}
+	return f, c.do(ctx, http.MethodGet, devicePath(device, "/disk/usage"), q, nil, &f)
+}
+
+// ServiceAction stops or restarts a systemd service on a device.
+func (c *Client) ServiceAction(ctx context.Context, device, action string, a api.ServiceAction) (r api.ServiceActionResult, err error) {
+	switch action {
+	case "stop", "restart":
+	default:
+		return r, errors.New("a service can be stopped or restarted")
+	}
+	return r, c.do(ctx, http.MethodPost, devicePath(device, "/services/"+action), nil, a, &r)
+}
+
+// StopProcess stops a process on a device that Bield saw in its latest
+// sample of what runs there.
+func (c *Client) StopProcess(ctx context.Context, device string, pid int, s api.ProcessStop) (r api.ProcessStopResult, err error) {
+	return r, c.do(ctx, http.MethodPost, devicePath(device, "/processes/"+strconv.Itoa(pid)+"/stop"), nil, s, &r)
 }
 
 // LogOptions say which of a container's logs to read.

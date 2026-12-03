@@ -32,6 +32,11 @@ Commands that talk to a running Bield:
   docker stop <device> <container>      stop a container (admins)
   docker restart <device> <container>   restart a container (admins)
   docker logs <device> <container>      print a container's logs (admins)
+  services stop <device> <unit>         stop a systemd service (admins)
+  services restart <device> <unit>      restart a systemd service (admins)
+  processes stop <device> <pid>         stop a process (admins)
+  disk <device>                         show a device's file systems and how full they are
+  disk usage <device> [path]            show the folders in a folder by size, on its file system (admins)
   files ls <device> [path]              list a folder on a device (admins)
   files cat <device> <path>             print a file on a device (admins)
   files get <device> <path> [local]     download a file from a device (admins)

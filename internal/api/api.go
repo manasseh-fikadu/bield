@@ -16,6 +16,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/checks"
+	"github.com/manasseh-fikadu/bield/internal/control"
 	"github.com/manasseh-fikadu/bield/internal/desktop"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/editor"
@@ -156,6 +157,15 @@ func (h *handler) routes(rt *router) {
 	rt.read("GET /api/devices/{id}/history", viewers, h.deviceHistory)
 	rt.read("GET /api/devices/{id}/usage", viewers, h.deviceUsage)
 	rt.read("GET /api/devices/{id}/usage/history", viewers, h.usageHistory)
+	// Stopping what runs on a device goes over SSH, as Bield has no rights of
+	// its own on any machine, and the activity log keeps it.
+	rt.write("POST /api/devices/{id}/services/stop", h.serviceAction(control.Stop, "Stopped"))
+	rt.write("POST /api/devices/{id}/services/restart", h.serviceAction(control.Restart, "Restarted"))
+	rt.write("POST /api/devices/{id}/processes/{pid}/stop", h.stopProcess)
+	// The file systems are for everyone, as Docker's overview is, and the
+	// folders in them for admins, as Files are. Both go over SSH.
+	rt.read("GET /api/devices/{id}/disk", viewers, h.deviceDisk)
+	rt.read("GET /api/devices/{id}/disk/usage", admins, h.diskUsage)
 	rt.write("PUT /api/devices/{id}/settings", h.setDeviceSettings)
 	rt.read("GET /api/devices/{id}/coding", viewers, h.deviceCoding)
 	rt.write("PUT /api/devices/{id}/coding", h.setDeviceCoding)
@@ -317,6 +327,8 @@ type handler struct {
 	editorJobs editorJobs
 	// desktopSessions are the desktops open now.
 	desktopSessions desktopSessions
+	// diskScans are the scans of folders Bield keeps for a while.
+	diskScans diskScans
 	// limits keep a machine from calling the routes for agents in a loop.
 	limits limits
 }
