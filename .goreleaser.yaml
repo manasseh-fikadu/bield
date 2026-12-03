@@ -87,35 +87,28 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release opens a machine's desktop in the browser, from its page ([#74](https://github.com/manasseh-fikadu/bield/issues/74)). It all goes over the SSH access Bield already has, so nothing new listens on the machines' networks.
+    This release lets admins stop or restart what's using a machine, and see what fills its disks, from its page. Both go over the SSH access Bield already has.
 
-    - **Linux on X11.** Bield starts x11vnc over SSH on the desktop someone is logged in to. On a slow link, the machine scales its screen down to the view and the picture quality follows the link's speed.
-    - **Linux on Wayland.** sway, Hyprland and other wlroots desktops open through wayvnc. GNOME opens through its own Desktop Sharing, which you turn on once in its Settings. KDE Plasma opens through KRdp, which Bield starts on the machine's loopback with a one-time password. GNOME and KDE speak RDP, which the browser handles with IronRDP in WebAssembly.
-    - **Macs**, through Screen Sharing. You sign in with an account on the Mac, and the browser encrypts the password for the Mac, so Bield never sees or keeps it.
-    - **Servers with no screen.** Bield installs a small virtual desktop (Xvnc, IceWM, xterm and Firefox), keeps it running between visits until an admin stops it, and uninstalls only what it installed when you remove it.
+    - **Stop or restart** a container, a systemd service or a process from **Running now** and the full usage list ([#112](https://github.com/manasseh-fikadu/bield/issues/112)). Services go through `systemctl` over SSH, with `sudo -n` when the SSH user isn't root. Processes get SIGTERM, and SIGKILL if you force it. Bield checks that a PID is still the process it sampled before it signals it, asks twice before it stops itself, `tailscaled` or `sshd`, never stops PID 1, and logs each action in Activity. `bield services stop|restart` and `bield processes stop` do it from the command line and MCP.
+    - **Disks** on a device's page: each file system with how full it is, its free space and its inodes ([#133](https://github.com/manasseh-fikadu/bield/issues/133)). Admins open one to see which folders fill it, one level at a time with `du`, and open a folder in Files. `bield disk` and `bield disk usage` do it from the command line and MCP.
+    - **VS Code and Desktop** are in the row of actions under a device's name, next to Terminal and Files, so you don't scroll past the stats to find them ([#128](https://github.com/manasseh-fikadu/bield/issues/128)).
+    - **Running now** shows containers' health and uptime. It looked containers up by name, but a sample names them by their short ID.
 
-    An admin turns the desktop on for each machine first, and every open and close is in the activity log. `bield desktop` does the same from the command line and MCP. [Desktops in the browser](https://github.com/manasseh-fikadu/bield/blob/v0.8.0/docs/desktop.md) says what to set up on each system.
+    The embedded Tailscale node is now 1.106.0, and the image's distroless base is updated. The agent and the database are unchanged, so upgrading needs nothing from you.
 
-    The agent is unchanged. Bield adds a table for the machines whose desktop is turned on when it starts, which needs no action from you.
-
-    Bield can open a shell, and now a desktop, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
+    Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - X11: real x11vnc 0.9.17 and sshd on an Xvfb desktop, through Bield's API and UI in headless Chromium: typing, paste, scaling, Ctrl+Alt+Del, disconnecting, and turning the desktop on and off. Also a Surface Book 2 with Ubuntu 22.04 and GNOME on Xorg, through a Bield on a VPS in Germany over the tailnet, for the slow-network scaling.
-    - Virtual desktops: a Debian 13 container with a real sshd and no desktop. Install, open, typing, Firefox, resizing down to phone width, a restarted Bield finding the desktop still running, stop, and remove, which purged the six packages it had installed.
-    - Wayland: Debian 13 containers through Bield's API and UI. sway over wayvnc opened in about 1.1 s. GNOME 48 over RDP opened in about 0.85 s in Chromium and 1.5 s in Firefox, with typing, Shift, "Type it" and clipboard paste with Unicode.
-    - Go tests with fake desktops of each kind, including a fake Mac Screen Sharing for the sign-in, and the CI checks.
+    - Go tests. The stop scripts run for real in `sh` with fake `systemctl`, `sudo` and `id`, and signal a real `sleep` through both `/proc` and `ps`. The `df` and `du` scripts run for real on Linux, and captured GNU and macOS `df` output parses. The API and CLI run against a fake tailnet and a stub sshd.
+    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
+    - The new action row in the demo, in headless Chromium at desktop and phone width, with VS Code's and the desktop's answers stubbed.
 
     ### What has not been run
 
-    - A real Mac. The Mac sign-in has only run against the fake Screen Sharing in the tests.
-    - KDE Plasma drawing a picture through KRdp. The test container had no GPU, so it only got as far as signing in.
-    - Wayland on real hardware. The Wayland containers had no logind, so a stub reported the session.
-    - A real phone, Tailscale SSH, KDE or Xfce on X11, and the virtual desktop on Ubuntu (where Firefox is a snap), Fedora, Arch, openSUSE or Alpine.
-    - What the [v0.7.2 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.7.2) list under "What has not been run".
-
-    After Disconnect on a GNOME or KDE desktop, the activity log says the device closed it, because the desktop drops the connection before the browser does.
+    - Stopping a service or a process, or scanning a disk, on a real machine over SSH, and either one in a browser.
+    - VS Code and Desktop in the action row against a real device.
+    - What the [v0.8.0 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.8.0) list under "What has not been run".
 
     Windows and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |

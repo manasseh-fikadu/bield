@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-03
+
+This release lets admins stop or restart what's using a machine, and shows what fills its disks, over the SSH access Bield already has. The agent and the database are unchanged.
+
 ### Added
 
 - Stop or restart what's using a machine from **Running now** and the full list behind it: containers through Docker, systemd services with `systemctl` over SSH (with `sudo -n` when the SSH user isn't root), and processes with SIGTERM, then SIGKILL if that isn't enough. Bield checks a PID is still the process it saw before it signals it, asks twice before stopping itself, `tailscaled` or `sshd`, never stops PID 1, and keeps each action in the activity log. `bield services stop|restart` and `bield processes stop` do it from the command line and as MCP tools. See [Stopping what runs](docs/ssh.md#stopping-what-runs) ([#112](https://github.com/manasseh-fikadu/bield/issues/112)).
