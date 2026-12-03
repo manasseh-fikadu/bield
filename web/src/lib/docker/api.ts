@@ -81,9 +81,14 @@ export function getDockerNetworks(device: string): Promise<DockerNetwork[]> {
 export function runDockerAction(
 	device: string,
 	id: string,
-	action: DockerAction
+	action: DockerAction,
+	allowProtected = false
 ): Promise<DockerActionResult> {
-	return mutate('POST', container(device, id, `/${action}`));
+	return mutate(
+		'POST',
+		container(device, id, `/${action}`),
+		allowProtected ? { allowProtected } : undefined
+	);
 }
 
 /** What to read of a container's logs. */

@@ -66,7 +66,8 @@ func uiPolicy(fsys fs.FS) *policy {
 	}
 	return &policy{base: strings.Join([]string{
 		"default-src 'none'",
-		strings.Join(append([]string{"script-src 'self'"}, hashes...), " "),
+		// The desktop speaks RDP with IronRDP, compiled to WebAssembly.
+		strings.Join(append([]string{"script-src 'self' 'wasm-unsafe-eval'"}, hashes...), " "),
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data: blob:",
 		// A document's viewer, in a frame of its own, reads fonts as data.

@@ -146,6 +146,8 @@ var argDescriptions = map[string]string{
 	"device":    "the device: its ID or a name, as the devices tool lists them",
 	"check":     "the check: its ID or name, as the checks tool lists them",
 	"container": "the container: its name or the start of its ID",
+	"unit":      "the systemd service, such as nginx or nginx.service",
+	"pid":       "the process's PID, as the devices usage tool lists them",
 	"id":        "the alert's ID, as the alerts tool lists them",
 	"path":      "a path on the device",
 	"text":      "the text of the note",
@@ -199,7 +201,7 @@ func positionalParam(tok string) toolParam {
 		p.schema["type"] = "array"
 		p.schema["minItems"] = 1
 		p.schema["items"] = map[string]any{"type": "string"}
-	case p.name == "id":
+	case p.name == "id", p.name == "pid":
 		p.schema["type"] = "integer"
 	}
 	return p

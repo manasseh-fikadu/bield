@@ -61,6 +61,42 @@ func newStub(t *testing.T) *stub {
 		s.mu.Unlock()
 		reply(w, api.DockerActionResult{Changed: true})
 	})
+	record := func(r *http.Request) []byte {
+		body, _ := io.ReadAll(r.Body)
+		s.mu.Lock()
+		s.requests = append(s.requests, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+string(body)))
+		s.mu.Unlock()
+		return body
+	}
+	mux.HandleFunc("GET /api/devices/nas1/disk", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, api.DiskOverview{FileSystems: []api.DiskFileSystem{
+			{Mount: "/", Type: "ext4", Size: 100 << 30, Used: 95 << 30, Free: 5 << 30, Inodes: 1000, InodesUsed: 100},
+			{Mount: "/srv", Type: "btrfs", Size: 1 << 40, Used: 1 << 30, Free: 1<<40 - 1<<30},
+		}})
+	})
+	mux.HandleFunc("GET /api/devices/nas1/disk/usage", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.requests = append(s.requests, "GET disk/usage?"+r.URL.RawQuery)
+		s.mu.Unlock()
+		reply(w, api.DiskFolder{
+			Path: r.URL.Query().Get("path"), Size: 10 << 30, Files: 1 << 30, Unreadable: 3,
+			Folders: []api.DiskEntry{{Name: "lib", Size: 8 << 30}, {Name: "log", Size: 1 << 30}},
+		})
+	})
+	mux.HandleFunc("POST /api/devices/nas1/services/{action}", func(w http.ResponseWriter, r *http.Request) {
+		var in api.ServiceAction
+		_ = json.Unmarshal(record(r), &in)
+		reply(w, api.ServiceActionResult{Unit: in.Unit + ".service", User: in.User})
+	})
+	mux.HandleFunc("POST /api/devices/nas1/processes/{pid}/stop", func(w http.ResponseWriter, r *http.Request) {
+		var in api.ProcessStop
+		_ = json.Unmarshal(record(r), &in)
+		res := api.ProcessStopResult{PID: 4242, Name: "node", Signal: "TERM"}
+		if in.Force {
+			res.Signal = "KILL"
+		}
+		reply(w, res)
+	})
 	mux.HandleFunc("GET /api/devices/nas1/docker/containers/{cid}/logs", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests = append(s.requests, "GET logs?"+r.URL.RawQuery)
@@ -302,6 +338,55 @@ func TestEditor(t *testing.T) {
 		"DELETE /api/devices/nas1/editor?keep=data",
 	}
 	if got := s.saw(); !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+func TestControl(t *testing.T) {
+	t.Parallel()
+	s := newStub(t)
+
+	s.run(t, "", "services", "stop", "nas", "nginx").want(t, cli.ExitUsage, "", "add --yes")
+	s.run(t, "", "processes", "stop", "nas", "4242").want(t, cli.ExitUsage, "", "add --yes")
+	if got := s.saw(); len(got) != 0 {
+		t.Fatalf("requests before --yes = %q, want none", got)
+	}
+	s.run(t, "", "services", "stop", "nas", "nginx", "--yes").want(t, 0, "Stopped nginx.service on NAS", "")
+	s.run(t, "", "services", "restart", "nas", "syncthing", "--user", "bob", "--yes").want(t, 0, "Restarted syncthing.service on NAS", "")
+	s.run(t, "", "services", "restart", "nas", "tailscaled", "--allow-protected", "--yes").want(t, 0, "Restarted tailscaled.service on NAS", "")
+	s.run(t, "", "processes", "stop", "nas", "4242", "--yes").want(t, 0, "Sent SIGTERM to node (PID 4242) on NAS", "")
+	s.run(t, "", "processes", "stop", "nas", "4242", "--force", "--yes").want(t, 0, "Sent SIGKILL to node (PID 4242) on NAS", "")
+	s.run(t, "", "processes", "stop", "nas", "x", "--yes").want(t, cli.ExitUsage, "", "a PID is a number")
+	s.run(t, "", "docker", "stop", "nas", "web", "--allow-protected", "--yes").want(t, 0, "Stopped web on NAS", "")
+	want := []string{
+		`POST /api/devices/nas1/services/stop {"unit":"nginx"}`,
+		`POST /api/devices/nas1/services/restart {"unit":"syncthing","user":"bob"}`,
+		`POST /api/devices/nas1/services/restart {"unit":"tailscaled","allowProtected":true}`,
+		`POST /api/devices/nas1/processes/4242/stop {}`,
+		`POST /api/devices/nas1/processes/4242/stop {"force":true}`,
+		"POST /api/devices/nas1/docker/containers/aaaabbbbcccc/stop ua=bield-cli/9.9.9 csrf=1",
+	}
+	if got := s.saw(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+func TestDisk(t *testing.T) {
+	t.Parallel()
+	s := newStub(t)
+	r := s.run(t, "", "disk", "nas")
+	r.want(t, 0, "95%", "")
+	if !strings.Contains(r.stdout, "/srv") || !strings.Contains(r.stdout, "btrfs") {
+		t.Errorf("disk = %q, want / and /srv", r.stdout)
+	}
+	r = s.run(t, "", "disk", "usage", "nas", "/var", "--fresh")
+	r.want(t, 0, "lib", "couldn't read 3 folders")
+	if !strings.Contains(r.stdout, "(files in /var)") {
+		t.Errorf("disk usage = %q, want the files in /var too", r.stdout)
+	}
+	s.run(t, "", "disk", "usage", "nas").want(t, 0, "lib", "")
+	want := []string{"GET disk/usage?fresh=1&path=%2Fvar", "GET disk/usage?path=%2F"}
+	if got := s.saw(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests = %q, want %q", got, want)
 	}
 }

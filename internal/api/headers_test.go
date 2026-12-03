@@ -100,10 +100,10 @@ func TestHeaders_ui(t *testing.T) {
 			rec := serve(h, newRequest(t, http.MethodGet, target, laptopIP))
 			csp := rec.Header().Get("Content-Security-Policy")
 
-			if got, want := directive(csp, "script-src"), "script-src 'self' "+hash; got != want {
+			if got, want := directive(csp, "script-src"), "script-src 'self' 'wasm-unsafe-eval' "+hash; got != want {
 				t.Errorf("GET %s: script-src = %q, want %q", target, got, want)
 			}
-			for _, bad := range []string{"unsafe-inline", "unsafe-eval", "http:", "https:", "*"} {
+			for _, bad := range []string{"'unsafe-inline'", "'unsafe-eval'", "http:", "https:", "*"} {
 				if strings.Contains(directive(csp, "script-src"), bad) {
 					t.Errorf("GET %s: script-src allows %q: %s", target, bad, csp)
 				}
@@ -168,7 +168,7 @@ func TestHeaders_ui(t *testing.T) {
 		t.Parallel()
 		ui := api.New(withTailnet(t, testTailnet(), api.Options{UI: fstest.MapFS{"200.html": {Data: []byte("<p>no script</p>")}}}))
 		csp := serve(ui, newRequest(t, http.MethodGet, "/", laptopIP)).Header().Get("Content-Security-Policy")
-		if got := directive(csp, "script-src"); got != "script-src 'self'" {
+		if got := directive(csp, "script-src"); got != "script-src 'self' 'wasm-unsafe-eval'" {
 			t.Errorf("script-src = %q, want only 'self'", got)
 		}
 	})

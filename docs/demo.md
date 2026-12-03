@@ -23,7 +23,7 @@ What each machine does is a function of the time, so the history the demo starts
 
 ## What's turned off
 
-A demo has no machines to open a shell on, a file system to browse or a Docker to change. The terminal, the files, starting, stopping and restarting containers, changing SSH access, installing and removing agents, and changing who can use Bield answer with a notice. The web app says so on every page, and its buttons for them are off. Everything else works, against the made-up machines: acknowledge an alert, add a check, change a threshold or the retention.
+A demo has no machines to open a shell on, a file system to browse or a Docker to change. The terminal, the files, the disks, starting, stopping and restarting containers, stopping services and processes, changing SSH access, installing and removing agents, and changing who can use Bield answer with a notice. The web app says so on every page, and its buttons for them are off. Everything else works, against the made-up machines: acknowledge an alert, add a check, change a threshold or the retention.
 
 The demo answers to any host name, since there's no tailnet name to hold requests to, and it takes everyone for Alex. Don't run it where you don't want that: by default it listens on `127.0.0.1` only.
 

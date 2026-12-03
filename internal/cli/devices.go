@@ -32,6 +32,10 @@ func deviceCommands() []*Command {
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
 			Summary: "show what uses a device's CPU and memory now",
 			What:    "Needs the device's agent. Viewers see no command lines.",
+			Flags: []Flag{{
+				Name: "processes", Short: 'p', Kind: Bool, CLIOnly: true,
+				Usage: "list the biggest processes, with the PIDs `bield processes stop` takes, instead of the groups",
+			}},
 		},
 		{
 			Name: "devices set", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDeviceSet,
@@ -355,6 +359,14 @@ func runDeviceUsage(c *Call) error {
 			return
 		}
 		v.Printf("%s, sampled %s\n\n", v.Paint(bold, d.Name), v.since(u.Sample.At))
+		if c.Bool("processes") {
+			t := v.Table("PID", "NAME", "USER", "CPU", "MEM", "COMMAND")
+			for _, p := range u.Sample.Procs {
+				t.Row(strconv.Itoa(p.PID), p.Name, p.User, fmt.Sprintf("%.1f%%", p.CPU), bytesLabel(p.Mem), oneLine(p.Cmd, 60))
+			}
+			t.Write()
+			return
+		}
 		t := v.Table("GROUP", "KIND", "CPU", "MEM", "PROCS", "BUSIEST")
 		for _, g := range u.Sample.Groups {
 			t.Row(g.Name, string(g.Kind), fmt.Sprintf("%.1f%%", g.CPU), bytesLabel(g.Mem), strconv.Itoa(g.Procs), oneLine(strings.Join(g.Top, ", "), 40))

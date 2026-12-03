@@ -1040,6 +1040,9 @@ type UsageGroup struct {
 	Procs int `json:"procs"`
 	// Top names the group's busiest processes.
 	Top []string `json:"top"`
+	// Protected marks Bield itself, tailscaled and sshd, which Bield only
+	// stops or restarts when an admin confirms it twice.
+	Protected bool `json:"protected,omitempty"`
 }
 
 // UsageProc is one process.
@@ -1056,6 +1059,98 @@ type UsageProc struct {
 	Mem uint64  `json:"mem"`
 	// Group is the key of the group the process is in.
 	Group string `json:"group"`
+	// Protected is as in UsageGroup, and also marks PID 1, which Bield
+	// never stops.
+	Protected bool `json:"protected,omitempty"`
+}
+
+// DiskOverview is the response to GET /api/devices/{id}/disk: the file
+// systems on a device that hold a disk's files, from df over SSH.
+type DiskOverview struct {
+	FileSystems []DiskFileSystem `json:"fileSystems"`
+	FetchedAt   time.Time        `json:"fetchedAt"`
+}
+
+// DiskFileSystem is a mounted file system. Sizes are in bytes.
+type DiskFileSystem struct {
+	Mount  string `json:"mount"`
+	Device string `json:"device"`
+	// Type is "" where the device doesn't say, such as ext4 or apfs.
+	Type string `json:"type"`
+	Size uint64 `json:"size"`
+	Used uint64 `json:"used"`
+	Free uint64 `json:"free"`
+	// Inodes and InodesUsed are 0 for a file system without a fixed number
+	// of them, such as btrfs.
+	Inodes     uint64 `json:"inodes"`
+	InodesUsed uint64 `json:"inodesUsed"`
+}
+
+// DiskFolder is the response to GET /api/devices/{id}/disk/usage?path=: the
+// folders in a folder by size on disk, from du over SSH, on the folder's
+// file system only. Sizes are in bytes.
+type DiskFolder struct {
+	Path string `json:"path"`
+	// Size is the whole folder, and Files what's in it that isn't in a
+	// folder of its own. Both are 0 if Partial.
+	Size    uint64      `json:"size"`
+	Files   uint64      `json:"files"`
+	Folders []DiskEntry `json:"folders"`
+	// Unreadable is how many folders du couldn't read, since the SSH user
+	// isn't root and can't use sudo without a password.
+	Unreadable int `json:"unreadable"`
+	// Partial says du ran out of time, so Folders are the ones it finished.
+	Partial bool `json:"partial"`
+	// Sudo says du ran with sudo.
+	Sudo bool `json:"sudo"`
+	// ScannedAt is when the scan started. Bield keeps a scan for a few
+	// minutes, so it can be older than the request.
+	ScannedAt time.Time `json:"scannedAt"`
+	// Took is how long du ran, in milliseconds.
+	Took int64 `json:"took"`
+}
+
+// DiskEntry is a folder in a DiskFolder.
+type DiskEntry struct {
+	Name string `json:"name"`
+	Size uint64 `json:"size"`
+}
+
+// ServiceAction is the body of POST /api/devices/{id}/services/stop and
+// /restart, which run systemctl stop or restart over SSH.
+type ServiceAction struct {
+	// Unit is the service, such as "nginx" or "nginx.service".
+	Unit string `json:"unit"`
+	// User is whose user service it is, or "" for a system service.
+	User string `json:"user,omitempty"`
+	// AllowProtected is an admin's second yes to stopping or restarting
+	// Bield, tailscaled or sshd, which Bield refuses without it.
+	AllowProtected bool `json:"allowProtected,omitempty"`
+}
+
+// ServiceActionResult is the response to a ServiceAction.
+type ServiceActionResult struct {
+	// Unit is the unit's full name, such as "nginx.service".
+	Unit string `json:"unit"`
+	User string `json:"user,omitempty"`
+}
+
+// ProcessStop is the body of POST /api/devices/{id}/processes/{pid}/stop,
+// which may be empty. Bield only stops a process it saw in the device's
+// latest sample, once it has checked the PID is still that process.
+type ProcessStop struct {
+	// Force sends SIGKILL instead of SIGTERM.
+	Force bool `json:"force,omitempty"`
+	// AllowProtected is as in ServiceAction.
+	AllowProtected bool `json:"allowProtected,omitempty"`
+}
+
+// ProcessStopResult is the response to a ProcessStop.
+type ProcessStopResult struct {
+	PID  int    `json:"pid"`
+	Name string `json:"name"`
+	// Signal is the signal Bield sent: "TERM" or "KILL".
+	Signal string `json:"signal"`
 }
 
 // UsageTotal sums up every process on a device.
@@ -1493,6 +1588,13 @@ const (
 	// EventKindEditor is VS Code that an admin installed, updated, removed,
 	// opened, closed or stopped on a device.
 	EventKindEditor EventKind = "editor"
+	// EventKindDesktop is a device's desktop that an admin turned on or off,
+	// installed x11vnc or a virtual desktop for, opened or closed, or a
+	// virtual desktop an admin started, stopped or removed.
+	EventKindDesktop EventKind = "desktop"
+	// EventKindProcess is a service an admin stopped or restarted, or a
+	// process they stopped, from what's running on a device.
+	EventKindProcess EventKind = "process"
 )
 
 // EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
@@ -2108,6 +2210,9 @@ type DockerContainerRow struct {
 	Ports   []ContainerPort `json:"ports"`
 	// Networks are the names of the networks it is on.
 	Networks []string `json:"networks"`
+	// Protected marks a container that runs Bield or Tailscale, which Bield
+	// only stops or restarts when an admin confirms it twice.
+	Protected bool `json:"protected,omitempty"`
 	// Mounts is how many mounts it has.
 	Mounts int `json:"mounts"`
 	// MemLimitSet reports whether it has a memory limit of its own. If it
@@ -2397,6 +2502,15 @@ type DockerActionResult struct {
 	// Changed is false if the container already was as asked, such as a
 	// started one that was told to start.
 	Changed bool `json:"changed"`
+}
+
+// DockerActionOptions is the body of POST
+// /api/devices/{id}/docker/containers/{id}/stop and restart, which may be
+// empty.
+type DockerActionOptions struct {
+	// AllowProtected is as in ServiceAction, for a container that runs
+	// Bield or Tailscale.
+	AllowProtected bool `json:"allowProtected,omitempty"`
 }
 
 // The events of GET /api/devices/{id}/docker/containers/{id}/logs, which is
@@ -2837,4 +2951,152 @@ type EditorRun struct {
 // to open the editor, which runs now.
 type EditorOpen struct {
 	URL string `json:"url"`
+}
+
+// DeviceDesktop is a device's desktop in the browser, for admins: the
+// response to GET /api/devices/{id}/desktop. On Linux, Bield runs x11vnc over
+// SSH for each session, on the desktop someone is logged in to, or wayvnc on
+// a wlroots Wayland desktop, or with no one logged in, it runs a virtual
+// desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
+// speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+// signs in to a Mac with an account's name and password. GNOME and KDE on
+// Wayland have their own RDP servers, which the browser speaks RDP to
+// through POST and then GET /api/devices/{id}/desktop/rdp.
+type DeviceDesktop struct {
+	State DesktopState `json:"state"`
+	// Reason says why the desktop can't open, while the State is
+	// DesktopStateUnavailable.
+	Reason string `json:"reason,omitempty"`
+	// Enabled says an admin turned the desktop on for this device, which it
+	// needs to open: EnabledBy, at EnabledAt.
+	Enabled   bool       `json:"enabled"`
+	EnabledBy string     `json:"enabledBy,omitempty"`
+	EnabledAt *time.Time `json:"enabledAt,omitempty"`
+	// Session is the desktop's kind, such as x11, wayland, macos or virtual,
+	// Display its X display, such as :0, and Owner the login of who is
+	// logged in to it, as far as the device said.
+	Session string `json:"session,omitempty"`
+	Display string `json:"display,omitempty"`
+	Owner   string `json:"owner,omitempty"`
+	// Desktop is a Wayland desktop's own name for itself, such as GNOME,
+	// KDE or sway.
+	Desktop string `json:"desktop,omitempty"`
+	// Protocol is how the browser speaks to the desktop, and Server what
+	// serves it, such as x11vnc, wayvnc, GNOME Remote Desktop or KRdp.
+	Protocol DesktopProtocol `json:"protocol"`
+	Server   string          `json:"server,omitempty"`
+	// Install is the command that installs x11vnc, what a Wayland desktop
+	// needs or the virtual desktop's packages, while the State is
+	// DesktopStateNotInstalled, and CanInstall
+	// says Bield can run it itself: it logs in as root, or sudo needs no
+	// password.
+	Install    string `json:"install,omitempty"`
+	CanInstall bool   `json:"canInstall"`
+	// Virtual is the virtual desktop, while the Session is virtual.
+	Virtual *VirtualDesktop `json:"virtual,omitempty"`
+	// OpenBy are the logins of the admins who have it open now.
+	OpenBy []string `json:"openBy"`
+	// MaxPerDevice and MaxOpen are how many desktops can be open at once, on
+	// one device and in all, and IdleMinutes how long one stays open with no
+	// key, mouse or paste.
+	MaxPerDevice int `json:"maxPerDevice"`
+	MaxOpen      int `json:"maxOpen"`
+	IdleMinutes  int `json:"idleMinutes"`
+}
+
+// VirtualDesktop is the virtual desktop of a Linux device no one is logged
+// in to a desktop on, such as a server: a screen in memory with a terminal
+// and a browser, which Bield installs and starts over SSH, and which goes on
+// running between visits until an admin stops it.
+type VirtualDesktop struct {
+	// Running says it runs, on Display, since Since, and its programs use
+	// MemoryBytes, the sum of their proportional set sizes.
+	Running     bool       `json:"running"`
+	Display     string     `json:"display,omitempty"`
+	Since       *time.Time `json:"since,omitempty"`
+	MemoryBytes int64      `json:"memoryBytes,omitempty"`
+	// Browser is the browser its taskbar starts, or "" without one.
+	Browser string `json:"browser,omitempty"`
+	// Packages are the packages Bield installed for it, which removing it
+	// uninstalls.
+	Packages []string `json:"packages"`
+}
+
+// DesktopProtocol is how the browser speaks to a device's desktop.
+type DesktopProtocol string
+
+// The protocols of a DeviceDesktop.
+const (
+	DesktopProtocolVNC DesktopProtocol = "vnc"
+	DesktopProtocolRDP DesktopProtocol = "rdp"
+)
+
+// DesktopRDP is the response to POST /api/devices/{id}/desktop/rdp, which
+// opens an RDP desktop: GNOME's Desktop Sharing, or KRdp, which Bield
+// starts on the device with a one-time password. The browser signs in with
+// Username and Password, which Bield doesn't keep, through the WebSocket at
+// GET /api/devices/{id}/desktop/rdp, passing Token as RDCleanPath's
+// proxy_auth, within a minute.
+type DesktopRDP struct {
+	Token    string `json:"token"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// DesktopState says whether a device's desktop can open.
+type DesktopState string
+
+// The states of a DeviceDesktop.
+const (
+	// DesktopStateUnavailable means it can't, or Bield can't tell yet, such
+	// as before SSH access is set up.
+	DesktopStateUnavailable DesktopState = "unavailable"
+	// DesktopStateNotInstalled means it can once x11vnc is installed.
+	DesktopStateNotInstalled DesktopState = "not-installed"
+	DesktopStateReady        DesktopState = "ready"
+)
+
+// SetDesktop is the body of PUT /api/devices/{id}/desktop, which turns the
+// device's desktop on or off, and the response to it. Turning it off closes
+// the desktops open on the device.
+type SetDesktop struct {
+	Enabled bool `json:"enabled"`
+}
+
+// DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
+// which installs x11vnc, or the virtual desktop's packages, on the device. A package manager that fails is still
+// a 200, with OK false.
+type DesktopInstall struct {
+	OK bool `json:"ok"`
+	// Command is what Bield ran, or what an admin has to run on the device,
+	// when Manual says Bield can't: sudo wants a password there.
+	Command string `json:"command"`
+	Manual  bool   `json:"manual"`
+	// Output is the end of what the package manager printed.
+	Output string `json:"output,omitempty"`
+}
+
+// DesktopStop is the response to POST /api/devices/{id}/desktop/stop,
+// which stops the device's virtual desktop and every program open on it.
+type DesktopStop struct {
+	// Stopped says it ran.
+	Stopped bool `json:"stopped"`
+}
+
+// DesktopRemove is the response to POST /api/devices/{id}/desktop/remove,
+// which stops the device's virtual desktop, uninstalls the packages Bield
+// installed for it, and removes its files, with the browser's profile. A
+// package manager that fails is still a 200, with OK false.
+type DesktopRemove struct {
+	OK bool `json:"ok"`
+	// Stopped says it ran.
+	Stopped bool `json:"stopped"`
+	// Packages are the packages Bield installed for it, and Command what
+	// uninstalls them, which Bield ran, or which an admin has to run on the
+	// device, when Manual says Bield can't: sudo wants a password there.
+	Packages []string `json:"packages"`
+	Command  string   `json:"command,omitempty"`
+	Manual   bool     `json:"manual"`
+	// Output is the end of what the package manager printed.
+	Output string `json:"output,omitempty"`
 }
