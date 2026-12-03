@@ -9,7 +9,7 @@
 	import { agentRuns } from '#lib/agent.js';
 	import { activeAlerts, onDevice } from '#lib/alerts.js';
 	import AlertActions from '#lib/alerts/AlertActions.svelte';
-	import type { Alert, Device } from '#lib/api/types.js';
+	import type { Alert, Device, DeviceDesktop, DeviceEditor } from '#lib/api/types.js';
 	import AIUsageLink from '#lib/coding/AIUsageLink.svelte';
 	import type { Glance } from '#lib/coding/coding.js';
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
@@ -18,8 +18,11 @@
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
 	import DeviceHistory from '#lib/devices/DeviceHistory.svelte';
 	import DeviceSettingsDialog from '#lib/devices/DeviceSettingsDialog.svelte';
+	import DesktopCard from '#lib/devices/DesktopCard.svelte';
+	import DiskCard from '#lib/devices/DiskCard.svelte';
 	import EditorCard from '#lib/devices/EditorCard.svelte';
 	import RunningNow from '#lib/devices/RunningNow.svelte';
+	import { sshReady } from '#lib/devices/control.js';
 	import ServicesCard from '#lib/devices/ServicesCard.svelte';
 	import SSHCard from '#lib/devices/SSHCard.svelte';
 	import TagChips from '#lib/devices/TagChips.svelte';
@@ -64,6 +67,9 @@
 	let editing = $state(false);
 	// What the AI usage card says, for the link at the top.
 	let glance: Glance | null = $state(null);
+	// What the VS Code and desktop cards loaded, for the actions at the top.
+	let editor = $state.raw<DeviceEditor | null>(null);
+	let desktop = $state.raw<DeviceDesktop | null>(null);
 	let range: HistoryRange = $state('7d');
 	let usageOpen = $state(false);
 	let usageMetric: UsageMetric = $state('cpu');
@@ -158,7 +164,7 @@
 			<AIUsageLink {glance} />
 		</div>
 		<div class="flex flex-wrap items-center gap-1.5">
-			<DeviceActions {device} />
+			<DeviceActions {device} {editor} {desktop} />
 			<AdminOnly>
 				<Button variant="ghost" onclick={() => (editing = true)}>Edit</Button>
 			</AdminOnly>
@@ -381,12 +387,16 @@
 	{#if device.measuredBy}
 		<RunningNow
 			deviceId={device.id}
+			deviceName={device.name}
+			ssh={sshReady(device.ssh)}
+			sshUser={device.ssh?.user ?? ''}
 			docker={device.docker}
 			{units}
 			{now}
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
+	<DiskCard {device} />
 
 	<div class="grid items-start gap-4 border-t border-line p-4 sm:p-6 lg:grid-cols-2">
 		<Card title="System">
@@ -437,7 +447,8 @@
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />
-			<EditorCard {device} {now} />
+			<EditorCard {device} {now} bind:editor />
+			<DesktopCard {device} {now} bind:desktop />
 		{/if}
 		{#if device.measuredBy === 'hub' && (live.snapshot?.collectors ?? []).some((c) => c.name === 'systemd units')}
 			<ServicesCard {units} {containers} {now} />

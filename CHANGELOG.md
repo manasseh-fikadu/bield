@@ -1,8 +1,32 @@
 # Changelog
 
-What changed in each release of Bield, newest first. The [landing page](https://manasseh-fikadu.github.io/bield/#changelog) shows the latest ones from this file. The release notes on [GitHub](https://github.com/manasseh-fikadu/bield/releases) also say what has been run and what hasn't.
+What changed in each release of Bield, newest first. The [changelog page](https://manasseh-fikadu.github.io/bield/changelog/) shows them all from this file. The release notes on [GitHub](https://github.com/manasseh-fikadu/bield/releases) also say what has been run and what hasn't.
 
 ## Unreleased
+
+### Added
+
+- Stop or restart what's using a machine from **Running now** and the full list behind it: containers through Docker, systemd services with `systemctl` over SSH (with `sudo -n` when the SSH user isn't root), and processes with SIGTERM, then SIGKILL if that isn't enough. Bield checks a PID is still the process it saw before it signals it, asks twice before stopping itself, `tailscaled` or `sshd`, never stops PID 1, and keeps each action in the activity log. `bield services stop|restart` and `bield processes stop` do it from the command line and as MCP tools. See [Stopping what runs](docs/ssh.md#stopping-what-runs) ([#112](https://github.com/manasseh-fikadu/bield/issues/112)).
+- A device's page lists its **Disks**: every file system with how full it is, its free space and its inodes. Admins open one to see which folders fill it, one level at a time with `du`, click down to the folder that grew, and open it in Files. On the file system with Docker's data, Docker's share shows too. `bield disk` and `bield disk usage` do the same from the command line. See [Disks](docs/ssh.md#disks) ([#133](https://github.com/manasseh-fikadu/bield/issues/133)).
+
+### Changed
+
+- The row of actions under a device's name now has **VS Code** and **Desktop** next to Terminal and Files, so you don't scroll past the stats to find them. Each opens from there once it's set up, and goes to its card until then ([#128](https://github.com/manasseh-fikadu/bield/issues/128)).
+
+### Fixed
+
+- Containers in **Running now** now show whether they're healthy and how long they've been up. The list looked them up by name, but a sample names them by their short ID.
+
+## 0.8.0 - 2026-12-03
+
+This release opens a machine's desktop in the browser: Linux on X11 or Wayland, a Mac, or a virtual desktop on a server with no screen, all over the SSH access Bield already has. The agent doesn't change. Bield adds a table for the machines whose desktop is turned on when it starts, which needs no action from you.
+
+### Added
+
+- Open a Linux machine's desktop in the browser, from its page: Bield starts x11vnc over SSH on the X11 desktop someone is logged in to, and shows it with noVNC, with scaling, paste, Ctrl+Alt+Del, full screen and a keyboard for phones. On a slow network, the machine scales its screen down to the view and the JPEG quality follows the link's speed. An admin turns it on for each machine first, at most two are open on a machine at once, and one closes after 15 minutes without a key or mouse. Nothing new listens on the machine's network. See [Desktops in the browser](docs/desktop.md) ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
+- Open a Mac's desktop in the browser too, through Screen Sharing over SSH. You sign in with an account on the Mac, whose password the browser encrypts for the Mac, so Bield never sees or keeps it ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
+- Open a virtual desktop on a server no one is logged in to, with a terminal and a browser: Bield installs TigerVNC's Xvnc, IceWM, xterm and Firefox over SSH, starts it on the first open, and keeps it running between visits until an admin stops it. The device's page shows how much memory it uses, and removing it uninstalls only what Bield installed. Nothing listens on the network ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
+- Open Wayland desktops too: sway, Hyprland and other wlroots desktops through wayvnc, GNOME through its own Desktop Sharing, and KDE Plasma through KRdp, which Bield starts on the machine's loopback with a one-time password. GNOME and KDE speak RDP, which the browser handles with IronRDP in WebAssembly, and Bield makes the TLS connection to the desktop through SSH in the browser's place. Bield reads GNOME's Desktop Sharing password over SSH and doesn't keep it ([#74](https://github.com/manasseh-fikadu/bield/issues/74)).
 
 ## 0.7.2 - 2026-11-16
 

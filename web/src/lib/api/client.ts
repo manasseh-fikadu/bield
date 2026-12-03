@@ -15,6 +15,11 @@ import type {
 	ChangeSettings,
 	ChannelDelivery,
 	ChannelInput,
+	DesktopInstall,
+	DesktopRDP,
+	DesktopRemove,
+	DesktopStop,
+	DeviceDesktop,
 	DeviceEditor,
 	DeviceHistory,
 	DeviceSettings,
@@ -36,6 +41,7 @@ import type {
 	NotificationChannels,
 	RecentResults,
 	Role,
+	SetDesktop,
 	SetDeviceSettings,
 	SettingsView,
 	SetSSH,
@@ -311,6 +317,59 @@ export function stopEditor(id: string): Promise<void> {
  */
 export function removeEditor(id: string, keepData: boolean): Promise<EditorRun> {
 	return mutate('DELETE', editorPath(id, keepData ? '?keep=data' : ''));
+}
+
+function desktopPath(id: string, rest = ''): string {
+	return `devices/${encodeURIComponent(id)}/desktop${rest}`;
+}
+
+/**
+ * Whether a device's desktop is turned on and can open, and who has it
+ * open. Bield asks the device over SSH, which takes a moment. Admins only.
+ */
+export function getDesktop(id: string): Promise<DeviceDesktop> {
+	return request('GET', desktopPath(id));
+}
+
+/**
+ * Turns a device's desktop on or off. Turning it off closes the desktops
+ * open on it. Admins only.
+ */
+export function setDesktop(id: string, enabled: boolean): Promise<SetDesktop> {
+	return mutate('PUT', desktopPath(id), { enabled } satisfies SetDesktop);
+}
+
+/**
+ * Installs x11vnc on a device, or a virtual desktop if no one is logged in
+ * to a desktop there, which can take a few minutes. If sudo wants a password
+ * there, it answers the command for an admin to run instead. A package
+ * manager that fails is an answer with `ok` false. Admins only.
+ */
+export function installDesktop(id: string): Promise<DesktopInstall> {
+	return mutate('POST', desktopPath(id, '/install'));
+}
+
+/** Stops a device's virtual desktop, with every program open on it. Admins only. */
+export function stopDesktop(id: string): Promise<DesktopStop> {
+	return mutate('POST', desktopPath(id, '/stop'));
+}
+
+/**
+ * Stops a device's virtual desktop, uninstalls the packages Bield installed
+ * for it and removes its files. If sudo wants a password there, it answers
+ * the command that uninstalls them, for an admin to run. Admins only.
+ */
+export function removeVirtualDesktop(id: string): Promise<DesktopRemove> {
+	return mutate('DELETE', desktopPath(id, '/virtual'));
+}
+
+/**
+ * Opens a device's RDP desktop, and answers how the browser signs in to it
+ * and the token for the WebSocket that carries it, which it has a minute to
+ * open. The desktop page says why it fails, so no toast does. Admins only.
+ */
+export function openRdp(id: string): Promise<DesktopRDP> {
+	return request('POST', desktopPath(id, '/rdp'));
 }
 
 function checkPath(id: string): string {

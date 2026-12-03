@@ -507,10 +507,7 @@ const bieldOrigin = "http://" + bieldHost
 // openStore opens a test store in a synctest bubble.
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	st := testStore(t)
-	// Let the prune that Open starts finish, so it doesn't hold the store.
-	synctest.Wait()
-	return st
+	return testStore(t)
 }
 
 func TestTerminal(t *testing.T) {

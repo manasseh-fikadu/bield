@@ -270,6 +270,30 @@ func (m *Manager) dialUnix(ctx context.Context, t target, path string) (net.Conn
 	return &releasingConn{Conn: conn, release: release}, nil
 }
 
+// DialTCP connects to addr, a host and port as the device names them, such
+// as 127.0.0.1:5900, from the device, over its shared connection. The
+// connection counts as in use until the returned one is closed. If sshd
+// won't connect to it, the error is a *SocketError with addr as its Path.
+func (m *Manager) DialTCP(ctx context.Context, deviceID, addr string) (net.Conn, error) {
+	t, err := m.target(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	client, release, err := m.sharedTo(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := client.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		release()
+		if _, ok := errors.AsType[*gossh.OpenChannelError](err); ok {
+			return nil, &SocketError{Path: addr, Err: err}
+		}
+		return nil, err
+	}
+	return &releasingConn{Conn: conn, release: release}, nil
+}
+
 // ErrNoDockerSocket means the latest check of a machine found no Docker
 // socket on it.
 var ErrNoDockerSocket = errors.New("the latest check found no Docker socket on the machine")
@@ -289,9 +313,9 @@ func (m *Manager) DialDocker(ctx context.Context, accessID string) (net.Conn, er
 	return m.DialUnix(ctx, accessID, a.DockerSocket)
 }
 
-// A SocketError is the error for a Unix socket on a machine that sshd
-// wouldn't open: nothing listens on it, or the user Bield logs in as may not
-// use it.
+// A SocketError is the error for a Unix socket or a TCP address on a
+// machine that sshd wouldn't open: nothing listens on it, the user Bield
+// logs in as may not use it, or sshd doesn't forward it.
 type SocketError struct {
 	Path string
 	Err  error

@@ -49,7 +49,8 @@ func dockerRow(e docker.Entry) DockerContainerRow {
 		Health:  docker.HealthFromStatus(c.Status),
 		Project: c.Labels["com.docker.compose.project"], Service: c.Labels["com.docker.compose.service"],
 		Ports: containerPorts(c.PortList()), Networks: slices.Sorted(maps.Keys(c.NetworkSettings.Networks)),
-		Mounts: len(c.Mounts),
+		Mounts:    len(c.Mounts),
+		Protected: containerProtected(c.Name(), c.Image),
 	}
 	if row.Networks == nil {
 		row.Networks = []string{}
