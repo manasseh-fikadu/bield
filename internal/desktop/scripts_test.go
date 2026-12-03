@@ -326,7 +326,7 @@ func TestStartScript(t *testing.T) {
 		code int
 		out  string
 	}{
-		{"Wayland", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "wayland", "", true)}}, exitWayland, ""},
+		{"Wayland", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session(me, "wayland", "", true)}, tools: map[string]string{"ps": noProcesses}}, exitWayland, ""},
 		{"no desktop, and no virtual desktop", machine{loginctl: true, x11vnc: true}, exitNoVirtual, ""},
 		{"another user's", machine{loginctl: true, x11vnc: true, sessions: map[string]string{"2": session("bob", "x11", ":0", true)}}, exitOtherUser, "owner=bob"},
 		{"no x11vnc", machine{loginctl: true, sessions: map[string]string{"2": session(me, "x11", ":0", true)}}, exitNoX11VNC, ""},

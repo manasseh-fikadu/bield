@@ -58,10 +58,12 @@ func testTailnet() *tailnettest.Tailnet {
 }
 
 // testStore returns a new store in which alice is an admin, bob is a viewer,
-// and only they can view Bield.
+// and only they can view Bield. It doesn't prune: a prune in the background
+// holds the write lock, and a test in a synctest bubble waits for it in fake
+// time, so it gives up at once with SQLITE_BUSY.
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{})
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{NoPrune: true})
 	if err != nil {
 		t.Fatal(err)
 	}
