@@ -92,8 +92,11 @@ export function parseChangelog(markdown: string): Release[] {
 	return releases;
 }
 
-/** The newest `count` releases, leaving out what hasn't been released and what has nothing in it. */
-export function latestReleases(markdown: string, count: number): Release[] {
+/**
+ * The newest `count` releases, or all of them, leaving out what hasn't been released and what has
+ * nothing in it.
+ */
+export function latestReleases(markdown: string, count = Infinity): Release[] {
 	const released = parseChangelog(markdown).filter(
 		(r) => r.date !== null && r.groups.some((g) => g.items.length > 0)
 	);
@@ -109,8 +112,10 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => escapes[c]);
 const link = 'underline decoration-track underline-offset-2 transition-colors hover:text-fg-muted';
 
 /**
- * Text as HTML, with the little Markdown a change uses: `code`, [a link](https://example.test) and
- * #123, which is an issue or a pull request of the repository. Anything else shows as it was typed.
+ * Text as HTML, with the little Markdown a change uses: `code`, **bold**, *italics*,
+ * [a link](https://example.test), [a page of the docs](docs/cli.md#api-tokens), which goes to the docs
+ * site, and #123, which is an issue or a pull request of the repository. A link to anything else
+ * shows as its text, and the rest shows as it was typed.
  */
 export function inline(text: string, repo: string): string {
 	return text
@@ -120,10 +125,12 @@ export function inline(text: string, repo: string): string {
 				return `<code class="font-mono text-[13px] text-fg">${escape(part.slice(1, -1))}</code>`;
 			}
 			return escape(part)
-				.replace(
-					/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-					(_, label: string, url: string) => `<a href="${url}" class="${link}">${label}</a>`
-				)
+				.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, (_, label: string, url: string) => {
+					const href = /^https?:\/\//.test(url) ? url : docsPage(url);
+					return href ? `<a href="${href}" class="${link}">${label}</a>` : label;
+				})
+				.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-medium text-fg">$1</strong>')
+				.replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?![*\w])/g, '$1<em>$2</em>')
 				.replace(
 					/(^|[\s(])#(\d+)\b/g,
 					(_, before: string, n: string) =>
@@ -131,6 +138,14 @@ export function inline(text: string, repo: string): string {
 				);
 		})
 		.join('');
+}
+
+/** docs/cli.md#api-tokens as the docs site's page for it, from the changelog page, or null. */
+function docsPage(url: string): string | null {
+	const m = /^docs\/([a-z0-9-]+)\.md(#[\w-]+)?$/i.exec(url);
+	if (!m) return null;
+	const page = m[1].toLowerCase() === 'readme' ? '' : `${m[1].toLowerCase()}/`;
+	return `../docs/${page}${m[2] ?? ''}`;
 }
 
 /** 2026-11-05 as "Nov 5, 2026". The date is a day, so no time zone moves it. */
@@ -144,8 +159,9 @@ export function longDate(date: string): string {
 }
 
 /**
- * The releases as the landing page's HTML: an article for each, with its changes by kind. `repo` is
- * the repository as owner/name, which a release's notes are linked from.
+ * The releases as the changelog page's HTML: an article for each, with its changes by kind, which
+ * its tag links to, as in changelog/#v0.1.1. `repo` is the repository as owner/name, which a
+ * release's notes are linked from.
  */
 export function renderReleases(releases: Release[], repo: string): string {
 	return releases
@@ -156,7 +172,7 @@ export function renderReleases(releases: Release[], repo: string): string {
 				.map(
 					(g) => `
 						<div class="flex flex-col gap-1.5 sm:flex-row sm:gap-6">
-							<h4 class="shrink-0 font-mono text-[13px] leading-6.25 text-fg-faint sm:w-24">${escape(g.name)}</h4>
+							<h3 class="shrink-0 font-mono text-[13px] leading-6.25 text-fg-faint sm:w-24">${escape(g.name)}</h3>
 							<ul class="flex min-w-0 flex-col gap-2 text-[15px] leading-6 text-fg">${g.items
 								.map(
 									(item) =>
@@ -169,9 +185,9 @@ export function renderReleases(releases: Release[], repo: string): string {
 				)
 				.join('');
 			return `
-					<article class="flex flex-col gap-4 border-t border-line py-7 first:border-t-0 first:pt-0 xl:first:pt-3.5">
+					<article id="${escape(tag)}" class="flex scroll-mt-10 flex-col gap-4 border-t border-line py-7 first:border-t-0 first:pt-0 xl:first:pt-3.5">
 						<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-							<h3 class="font-mono text-[15px] leading-5.5 font-medium text-fg">${escape(tag)}</h3>
+							<h2 class="font-mono text-[15px] leading-5.5 font-medium text-fg"><a href="#${encodeURIComponent(tag)}" class="transition-colors hover:text-fg-muted">${escape(tag)}</a></h2>
 							<time datetime="${r.date}" class="font-mono text-[13px] leading-5 text-fg-faint">${longDate(r.date!)}</time>
 						</div>${
 							r.summary
@@ -185,4 +201,18 @@ export function renderReleases(releases: Release[], repo: string): string {
 					</article>`;
 		})
 		.join('');
+}
+
+/** A list of the releases' tags, each linking to its release on the page, with its date. */
+export function renderIndex(releases: Release[]): string {
+	const items = releases
+		.map(
+			(r) => `
+							<li class="border-t border-line py-2">
+								<a href="#${encodeURIComponent(`v${r.version}`)}" class="flex items-baseline justify-between gap-4 transition-colors hover:text-fg"><span class="font-mono text-fg">v${escape(r.version)}</span><time datetime="${r.date}" class="font-mono text-[12px] text-fg-faint">${longDate(r.date!)}</time></a>
+							</li>`
+		)
+		.join('');
+	return `<ul class="flex flex-col text-[14px] leading-5 text-fg-muted">${items}
+						</ul>`;
 }

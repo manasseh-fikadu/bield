@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Changelog · Bield</title>
+		<meta name="description" content="What changed in each release of Bield, newest first." />
+		<link rel="icon" href="/favicon.svg" />
+		<link rel="canonical" href="@site/changelog/" />
+		<link
+			rel="alternate"
+			type="application/atom+xml"
+			title="Bield releases"
+			href="https://github.com/manasseh-fikadu/bield/releases.atom"
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Bield" />
+		<meta property="og:title" content="Changelog · Bield" />
+		<meta
+			property="og:description"
+			content="What changed in each release of Bield, newest first."
+		/>
+		<meta property="og:url" content="@site/changelog/" />
+		<meta property="og:image" content="@site/social.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script type="module" src="/src/changelog.ts"></script>
+	</head>
+	<body>
+		<div class="mx-auto max-w-[1600px]">
+			<header class="px-5 lg:px-20">
+				<nav class="flex h-19 items-center justify-between" aria-label="Main">
+					<a href="../" class="flex items-center gap-2.5">
+						<svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true">
+							<path
+								d="M2.5 10.5 10 3l7.5 7.5"
+								fill="none"
+								stroke="var(--color-fg)"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+							<circle cx="10" cy="13.5" r="3" fill="var(--color-amber)" />
+						</svg>
+						<span class="text-[17px] leading-5.5 font-semibold tracking-[-0.015em] text-fg"
+							>Bield</span
+						>
+					</a>
+					<div class="flex items-center gap-7 text-[14px] leading-5 text-fg-muted">
+						<a href="../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="./" class="text-fg" aria-current="page">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="flex items-center gap-2 transition-colors hover:text-fg"
+						>
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+								<use href="#github" />
+							</svg>
+							<span class="max-sm:sr-only">GitHub</span>
+						</a>
+					</div>
+				</nav>
+			</header>
+
+			<main
+				class="flex flex-col gap-12 px-5 pt-10 pb-20 lg:px-20 xl:flex-row xl:items-start xl:justify-between xl:gap-16 xl:pt-16"
+			>
+				<div class="flex min-w-0 flex-col gap-5.5 xl:sticky xl:top-10 xl:w-90 xl:shrink-0">
+					<h1
+						class="text-[40px] leading-11 font-medium tracking-[-0.04em] text-fg xl:text-[56px] xl:leading-15"
+					>
+						Changelog
+					</h1>
+					<p class="text-[17px] leading-6.75 text-fg-muted">
+						What changed in each release, newest first. Each release’s notes on GitHub also say what
+						has been run and what hasn’t.
+					</p>
+					<ul class="flex flex-col text-[16px] leading-6.25 text-fg">
+						<li class="border-t border-line py-3.25">
+							<a
+								href="https://github.com/manasseh-fikadu/bield/releases"
+								class="transition-colors hover:text-fg-muted"
+								>All releases on GitHub</a
+							>
+						</li>
+						<li class="border-t border-line py-3.25">
+							<a
+								href="https://github.com/manasseh-fikadu/bield/releases.atom"
+								class="transition-colors hover:text-fg-muted"
+								>Follow releases in a feed reader</a
+							>
+						</li>
+					</ul>
+					<nav class="hidden xl:block" aria-label="Releases">
+						<!-- @changelog-index -->
+					</nav>
+				</div>
+				<div class="flex min-w-0 flex-col xl:max-w-215 xl:flex-1"><!-- @changelog all --></div>
+			</main>
+
+			<footer class="px-5 pb-12 lg:px-20">
+				<div
+					class="flex flex-wrap justify-between gap-x-7 gap-y-3 border-t border-line pt-4.5 text-[14px] leading-5"
+				>
+					<nav class="flex gap-7 text-fg-muted" aria-label="Footer">
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="transition-colors hover:text-fg"
+							>GitHub</a
+						>
+						<a href="../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="./" class="transition-colors hover:text-fg">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md"
+							class="transition-colors hover:text-fg"
+							>Security</a
+						>
+					</nav>
+					<p class="text-fg-faint">
+						AGPL-3.0. The agent is MIT. Not affiliated with Tailscale Inc. or the Headscale project.
+					</p>
+				</div>
+			</footer>
+		</div>
+
+		<svg class="hidden" aria-hidden="true">
+			<symbol id="github" viewBox="0 0 16 16">
+				<path
+					fill="currentColor"
+					d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+				/>
+			</symbol>
+		</svg>
+	</body>
+</html>

@@ -419,11 +419,19 @@ func (h *handler) dockerAction(a docker.Action, done string) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		var body DockerActionOptions
+		if !h.readOptionalJSON(w, r, &body) {
+			return
+		}
 		ctx := r.Context()
 		// The name is what the log says, and the container may be gone once
 		// it has stopped, if it removes itself.
 		name, err := t.host.Name(ctx, cid)
 		if h.dockerError(w, r, err) {
+			return
+		}
+		if a != docker.Start && !body.AllowProtected && containerProtected(name, containerImage(ctx, t.host, cid)) {
+			h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: name + protectedWhy})
 			return
 		}
 		device := h.deviceName(r, t.deviceID)

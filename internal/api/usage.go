@@ -100,10 +100,16 @@ func newUsageSample(s usage.Sample) *UsageSample {
 		if top == nil {
 			top = []string{}
 		}
-		out.Groups[i] = UsageGroup{Key: g.Key, Kind: UsageKind(g.Kind), Name: g.Name, CPU: g.CPU, Mem: g.Mem, Procs: g.Procs, Top: top}
+		out.Groups[i] = UsageGroup{
+			Key: g.Key, Kind: UsageKind(g.Kind), Name: g.Name, CPU: g.CPU, Mem: g.Mem, Procs: g.Procs, Top: top,
+			Protected: groupProtected(g.Kind, g.Name),
+		}
 	}
 	for i, p := range s.Procs {
-		out.Procs[i] = UsageProc{PID: p.PID, Name: p.Name, User: p.User, Cmd: p.Cmd, CPU: p.CPU, Mem: p.Mem, Group: p.Group}
+		out.Procs[i] = UsageProc{
+			PID: p.PID, Name: p.Name, User: p.User, Cmd: p.Cmd, CPU: p.CPU, Mem: p.Mem, Group: p.Group,
+			Protected: procProtected(p),
+		}
 	}
 	if t := s.Total; t != nil {
 		out.Total = &UsageTotal{CPU: t.CPU, Mem: t.Mem, Procs: t.Procs}

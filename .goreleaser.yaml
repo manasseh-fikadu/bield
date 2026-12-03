@@ -87,24 +87,35 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release fixes SSH access to the machine Bield runs on, after an install with the install script ([#105](https://github.com/manasseh-fikadu/bield/issues/105)).
+    This release opens a machine's desktop in the browser, from its page ([#74](https://github.com/manasseh-fikadu/bield/issues/74)). It all goes over the SSH access Bield already has, so nothing new listens on the machines' networks.
 
-    - **No more half-working setup.** The install script runs Bield as `bield`, an account with no login shell. The SSH card offered to authorize that account anyway; sshd let Bield in, so the card said **Connected**, but the terminal only said `This account is currently not available.` and the file manager failed with `packet too long`. The card now explains that you set up access as your own user, and Bield refuses to authorize an account whose shell is `nologin` or `false`.
-    - **Failures that say why.** When the account Bield logs in as can't run commands, on any machine, the SSH card shows it as failing with what the shell said, and opening a terminal no longer turns it back to **Connected**. The file manager quotes the shell too, instead of an internal error.
+    - **Linux on X11.** Bield starts x11vnc over SSH on the desktop someone is logged in to. On a slow link, the machine scales its screen down to the view and the picture quality follows the link's speed.
+    - **Linux on Wayland.** sway, Hyprland and other wlroots desktops open through wayvnc. GNOME opens through its own Desktop Sharing, which you turn on once in its Settings. KDE Plasma opens through KRdp, which Bield starts on the machine's loopback with a one-time password. GNOME and KDE speak RDP, which the browser handles with IronRDP in WebAssembly.
+    - **Macs**, through Screen Sharing. You sign in with an account on the Mac, and the browser encrypts the password for the Mac, so Bield never sees or keeps it.
+    - **Servers with no screen.** Bield installs a small virtual desktop (Xvnc, IceWM, xterm and Firefox), keeps it running between visits until an admin stops it, and uninstalls only what it installed when you remove it.
 
-    If you authorized `bield` before, the machine shows as failing after its next check, with the reason. Set up access as your own user, or give the account a shell. The agent is unchanged, and there is no database change.
+    An admin turns the desktop on for each machine first, and every open and close is in the activity log. `bield desktop` does the same from the command line and MCP. [Desktops in the browser](https://github.com/manasseh-fikadu/bield/blob/v0.8.0/docs/desktop.md) says what to set up on each system.
 
-    Bield can open a shell on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
+    The agent is unchanged. Bield adds a table for the machines whose desktop is turned on when it starts, which needs no action from you.
+
+    Bield can open a shell, and now a desktop, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - Real OpenSSH 9.6p1 on Ubuntu 24.04, in a container, with `bield` made as the install script makes it. Bield's API and SSH code ran as `bield` against it. v0.7.1's code showed the reported problem: authorizing worked, a terminal turned the card to **Connected**, and the file manager answered with an internal error. This release's code refused to authorize the account and kept it failing with nologin's words in the card and the file manager, did the same for `/bin/false`, and worked normally once the account had `/bin/bash`.
-    - Go tests with a fake sshd that answers as nologin and false do, and the CI checks.
+    - X11: real x11vnc 0.9.17 and sshd on an Xvfb desktop, through Bield's API and UI in headless Chromium: typing, paste, scaling, Ctrl+Alt+Del, disconnecting, and turning the desktop on and off. Also a Surface Book 2 with Ubuntu 22.04 and GNOME on Xorg, through a Bield on a VPS in Germany over the tailnet, for the slow-network scaling.
+    - Virtual desktops: a Debian 13 container with a real sshd and no desktop. Install, open, typing, Firefox, resizing down to phone width, a restarted Bield finding the desktop still running, stop, and remove, which purged the six packages it had installed.
+    - Wayland: Debian 13 containers through Bield's API and UI. sway over wayvnc opened in about 1.1 s. GNOME 48 over RDP opened in about 0.85 s in Chromium and 1.5 s in Firefox, with typing, Shift, "Type it" and clipboard paste with Unicode.
+    - Go tests with fake desktops of each kind, including a fake Mac Screen Sharing for the sign-in, and the CI checks.
 
     ### What has not been run
 
-    - A full install with the install script on a machine joined to a tailnet, with this release.
-    - What the [v0.7.1 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.7.1) list under "What has not been run". Nothing in this release changes that.
+    - A real Mac. The Mac sign-in has only run against the fake Screen Sharing in the tests.
+    - KDE Plasma drawing a picture through KRdp. The test container had no GPU, so it only got as far as signing in.
+    - Wayland on real hardware. The Wayland containers had no logind, so a stub reported the session.
+    - A real phone, Tailscale SSH, KDE or Xfce on X11, and the virtual desktop on Ubuntu (where Firefox is a snap), Fedora, Arch, openSUSE or Alpine.
+    - What the [v0.7.2 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.7.2) list under "What has not been run".
+
+    After Disconnect on a GNOME or KDE desktop, the activity log says the device closed it, because the desktop drops the connection before the browser does.
 
     Windows and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |

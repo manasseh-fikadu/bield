@@ -1,13 +1,14 @@
 <!--
 	What's using a machine now, the busiest first: its containers, services and
 	whatever else its agent groups together. It says nothing about a machine
-	Bield has no sample of.
+	Bield has no sample of. Admins can stop or restart a row from its menu.
 -->
 <script lang="ts">
+	import { page } from '$app/state';
+	import { isAdmin } from '#lib/access.js';
 	import { unitStatus } from '#lib/alerts.js';
 	import { getDeviceUsage, getUsageHistory } from '#lib/api/client.js';
 	import type {
-		Device,
 		DockerContainerRow,
 		Unit,
 		UsageGroup,
@@ -21,9 +22,17 @@
 	import type { Status } from '#lib/status.js';
 	import { cpuText, groupName, kindLabel } from '#lib/usage.js';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
+	import ControlDialog from './ControlDialog.svelte';
+	import ControlMenu from './ControlMenu.svelte';
+	import { containerOf as findContainer, groupTarget, type PendingControl } from './control.js';
 
 	interface Props {
 		deviceId: string;
+		deviceName: string;
+		/** Whether Bield can log in over SSH, which stopping services and processes needs. */
+		ssh: boolean;
+		/** Who Bield logs in as, whose user services a row without a user is. */
+		sshUser: string;
 		/** Whether Bield can read the machine's Docker, which says how its containers are. */
 		docker: boolean;
 		/** The units Bield watches on the machine, which say how its services are. */
@@ -34,16 +43,20 @@
 		onall: () => void;
 	}
 
-	let { deviceId, docker, units, now, onall }: Props = $props();
+	let { deviceId, deviceName, ssh, sshUser, docker, units, now, onall }: Props = $props();
 
 	const limit = 6;
 
 	let sample = $state.raw<UsageSample | null>(null);
 	let trends = $state.raw<UsageHistory | null>(null);
 	let containers = $state.raw<DockerContainerRow[]>([]);
+	let pending = $state<PendingControl | null>(null);
+	/** Goes up after an action, to load what changed. */
+	let reload = $state(0);
 
 	$effect(() => {
 		const id = deviceId;
+		void reload;
 		let current = true;
 		async function loadSample() {
 			try {
@@ -78,6 +91,7 @@
 
 	$effect(() => {
 		const id = deviceId;
+		void reload;
 		if (!docker) {
 			return;
 		}
@@ -101,11 +115,11 @@
 	});
 
 	const groups = $derived((sample?.groups ?? []).toSorted((a, b) => b.cpu - a.cpu).slice(0, limit));
-	const byName = $derived(new Map(containers.map((c) => [c.name, c])));
 	const unitsByName = $derived(new Map(units.map((u) => [u.name, u])));
+	const admin = $derived(isAdmin(page.data.me));
 
 	function containerOf(g: UsageGroup): DockerContainerRow | undefined {
-		return g.kind === 'container' ? byName.get(groupName(g.key)) : undefined;
+		return findContainer(g, containers);
 	}
 
 	function statusOf(g: UsageGroup): Status {
@@ -146,9 +160,14 @@
 						<th class="w-39 text-right font-normal">CPU</th>
 						<th class="w-24 text-right font-normal sm:w-30">Memory</th>
 						{#if hasUp}
-							<th class="w-22.5 pr-4 text-right font-normal max-sm:hidden sm:pr-6">Up</th>
-						{:else}
+							<th class={['w-22.5 text-right font-normal max-sm:hidden', !admin && 'pr-4 sm:pr-6']}>
+								Up
+							</th>
+						{:else if !admin}
 							<th class="w-4 sm:w-6" aria-hidden="true"></th>
+						{/if}
+						{#if admin}
+							<th class="w-12 pr-2 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></th>
 						{/if}
 					</tr>
 				</thead>
@@ -193,12 +212,23 @@
 							</td>
 							{#if hasUp}
 								<td
-									class="pr-4 text-right font-mono text-[12px] leading-5 text-fg-muted max-sm:hidden sm:pr-6"
+									class={[
+										'text-right font-mono text-[12px] leading-5 text-fg-muted max-sm:hidden',
+										!admin && 'pr-4 sm:pr-6'
+									]}
 								>
 									{c?.startedAt ? since(c.startedAt, now) : '—'}
 								</td>
-							{:else}
+							{:else if !admin}
 								<td></td>
+							{/if}
+							{#if admin}
+								{@const target = groupTarget(g, sample?.procs ?? [], containers, sshUser)}
+								<td class="pr-2 text-right sm:pr-4">
+									{#if target}
+										<ControlMenu {deviceId} {target} {ssh} onpick={(p) => (pending = p)} />
+									{/if}
+								</td>
 							{/if}
 						</tr>
 					{/each}
@@ -206,4 +236,8 @@
 			</table>
 		</div>
 	</section>
+{/if}
+
+{#if admin}
+	<ControlDialog {deviceId} {deviceName} bind:pending ondone={() => reload++} />
 {/if}

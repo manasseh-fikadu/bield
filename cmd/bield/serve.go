@@ -25,6 +25,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/checks"
 	"github.com/manasseh-fikadu/bield/internal/config"
 	"github.com/manasseh-fikadu/bield/internal/demo"
+	"github.com/manasseh-fikadu/bield/internal/desktop"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
@@ -243,8 +244,12 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	}
 	// Each device's editor is served on a port of the node of its own. A
 	// demo has no machines to run one on.
-	var editors *editor.Manager
+	var (
+		editors  *editor.Manager
+		desktops *desktop.Manager
+	)
 	if world == nil {
+		desktops = desktop.NewManager(desktop.SSH(remote), logger)
 		editors = editor.NewManager(editor.Options{
 			Remote:  remote,
 			Store:   st,
@@ -371,6 +376,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Notify:   notifier,
 		Systemd:  units,
 		Editors:  editors,
+		Desktops: desktops,
 		// config.Parse has checked it.
 		Tailscale: api.TailscaleMode(cfg.Tailscale),
 		Demo:      world != nil,

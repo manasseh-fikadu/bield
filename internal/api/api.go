@@ -16,6 +16,8 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/checks"
+	"github.com/manasseh-fikadu/bield/internal/control"
+	"github.com/manasseh-fikadu/bield/internal/desktop"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/files"
@@ -75,6 +77,9 @@ type Options struct {
 	// Editors installs and runs VS Code on devices. Without it, the editor
 	// routes say Bield has none.
 	Editors *editor.Manager
+	// Desktops opens the desktops of devices. Without it, the desktop routes
+	// say Bield has none.
+	Desktops *desktop.Manager
 	// Tailscale is how Bield joined the tailnet, which the settings show.
 	Tailscale TailscaleMode
 	// MaxUpload is the most bytes one uploaded file may have, or 0 for the
@@ -152,6 +157,15 @@ func (h *handler) routes(rt *router) {
 	rt.read("GET /api/devices/{id}/history", viewers, h.deviceHistory)
 	rt.read("GET /api/devices/{id}/usage", viewers, h.deviceUsage)
 	rt.read("GET /api/devices/{id}/usage/history", viewers, h.usageHistory)
+	// Stopping what runs on a device goes over SSH, as Bield has no rights of
+	// its own on any machine, and the activity log keeps it.
+	rt.write("POST /api/devices/{id}/services/stop", h.serviceAction(control.Stop, "Stopped"))
+	rt.write("POST /api/devices/{id}/services/restart", h.serviceAction(control.Restart, "Restarted"))
+	rt.write("POST /api/devices/{id}/processes/{pid}/stop", h.stopProcess)
+	// The file systems are for everyone, as Docker's overview is, and the
+	// folders in them for admins, as Files are. Both go over SSH.
+	rt.read("GET /api/devices/{id}/disk", viewers, h.deviceDisk)
+	rt.read("GET /api/devices/{id}/disk/usage", admins, h.diskUsage)
 	rt.write("PUT /api/devices/{id}/settings", h.setDeviceSettings)
 	rt.read("GET /api/devices/{id}/coding", viewers, h.deviceCoding)
 	rt.write("PUT /api/devices/{id}/coding", h.setDeviceCoding)
@@ -184,6 +198,18 @@ func (h *handler) routes(rt *router) {
 	rt.forAdminsInPerson("POST /api/devices/{id}/editor/start", h.startEditor)
 	rt.write("POST /api/devices/{id}/editor/stop", h.stopEditor)
 	rt.write("DELETE /api/devices/{id}/editor", h.removeEditor)
+
+	// Whoever sees a desktop sees everything on it, so it's for admins, and
+	// each device is turned on by one first. The desktop itself is for people,
+	// as the terminal is.
+	rt.read("GET /api/devices/{id}/desktop", admins, h.deviceDesktop)
+	rt.write("PUT /api/devices/{id}/desktop", h.setDesktop)
+	rt.write("POST /api/devices/{id}/desktop/install", h.installDesktop)
+	rt.write("POST /api/devices/{id}/desktop/stop", h.stopDesktop)
+	rt.write("DELETE /api/devices/{id}/desktop/virtual", h.removeVirtual)
+	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)
+	rt.forAdminsInPerson("POST /api/devices/{id}/desktop/rdp", h.openRDP)
+	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/rdp", h.connectRDP)
 
 	rt.read("GET /api/devices/{id}/files/list", admins, h.listFiles)
 	rt.read("GET /api/devices/{id}/files/stat", admins, h.statFile)
@@ -299,6 +325,10 @@ type handler struct {
 	editorTransports sync.Map
 	// editorJobs are the installs of code-server under way, and the last.
 	editorJobs editorJobs
+	// desktopSessions are the desktops open now.
+	desktopSessions desktopSessions
+	// diskScans are the scans of folders Bield keeps for a while.
+	diskScans diskScans
 	// limits keep a machine from calling the routes for agents in a loop.
 	limits limits
 }
