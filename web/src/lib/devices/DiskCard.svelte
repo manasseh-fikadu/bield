@@ -11,6 +11,7 @@
 	import { getDisk } from '#lib/disk/api.js';
 	import { usedPercent } from '#lib/disk/disk.js';
 	import { bytes, percent } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import Meter from '#lib/ui/Meter.svelte';
 	import { sshReady } from './control.js';
 	import DiskPanel from './DiskPanel.svelte';
@@ -28,8 +29,8 @@
 	const deviceId = $derived(device.id);
 	const admin = $derived(isAdmin(page.data.me));
 	// Only admins get device.ssh, so viewers ask, and see nothing if Bield
-	// can't read the machine.
-	const ask = $derived(!admin || sshReady(device.ssh));
+	// can't read the machine. A demo has no disks to read.
+	const ask = $derived(!live.demo && (!admin || sshReady(device.ssh)));
 
 	$effect(() => {
 		const id = deviceId;
