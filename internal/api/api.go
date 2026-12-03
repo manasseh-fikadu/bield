@@ -162,6 +162,10 @@ func (h *handler) routes(rt *router) {
 	rt.write("POST /api/devices/{id}/services/stop", h.serviceAction(control.Stop, "Stopped"))
 	rt.write("POST /api/devices/{id}/services/restart", h.serviceAction(control.Restart, "Restarted"))
 	rt.write("POST /api/devices/{id}/processes/{pid}/stop", h.stopProcess)
+	// The file systems are for everyone, as Docker's overview is, and the
+	// folders in them for admins, as Files are. Both go over SSH.
+	rt.read("GET /api/devices/{id}/disk", viewers, h.deviceDisk)
+	rt.read("GET /api/devices/{id}/disk/usage", admins, h.diskUsage)
 	rt.write("PUT /api/devices/{id}/settings", h.setDeviceSettings)
 	rt.read("GET /api/devices/{id}/coding", viewers, h.deviceCoding)
 	rt.write("PUT /api/devices/{id}/coding", h.setDeviceCoding)
@@ -323,6 +327,8 @@ type handler struct {
 	editorJobs editorJobs
 	// desktopSessions are the desktops open now.
 	desktopSessions desktopSessions
+	// diskScans are the scans of folders Bield keeps for a while.
+	diskScans diskScans
 	// limits keep a machine from calling the routes for agents in a loop.
 	limits limits
 }

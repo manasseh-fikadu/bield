@@ -50,7 +50,7 @@ A machine with a tag in Tailscale belongs to no one, so Bield doesn't know who i
 
 By default the server has only the tools a viewer could use: looking at devices, checks, alerts, events and Docker. The other tools aren't hidden behind a prompt. They aren't there, and a client that calls one by name gets an error.
 
-`--allow-changes` adds every tool that needs an admin. That includes some that only read, because what they read is admin-only: `docker_logs`, `files_ls`, `files_cat`, `settings` and `access`. Logs and config files often hold secrets, so an agent that only needs to look doesn't get them.
+`--allow-changes` adds every tool that needs an admin. That includes some that only read, because what they read is admin-only: `docker_logs`, `disk_usage`, `files_ls`, `files_cat`, `settings` and `access`. Logs and config files often hold secrets, so an agent that only needs to look doesn't get them.
 
 Each tool says what it does in its annotations:
 
@@ -68,7 +68,7 @@ The tools are made from the same table as the command line, so a new command bec
 | Read-only | Added by `--allow-changes` |
 | --- | --- |
 | `whoami`, `status` | `enroll`, `settings`, `settings_set` |
-| `devices`, `devices_show`, `devices_history`, `devices_usage` | `devices_set` |
+| `devices`, `devices_show`, `devices_history`, `devices_usage`, `disk` | `devices_set`, `disk_usage` |
 | `alerts`, `alerts_show` | `alerts_ack`, `alerts_unack`, `alerts_snooze`, `alerts_wake`, `alerts_note` |
 | `events` | `access`, `access_set`, `access_remove`, `access_who_can_view` |
 | `checks`, `checks_show`, `checks_history` | `checks_run`, `checks_add`, `checks_pause`, `checks_resume`, `checks_delete` |

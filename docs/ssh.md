@@ -83,6 +83,16 @@ Remote images in Markdown files don't load, since Bield's [content security poli
 
 The Docker page reaches another machine's Docker through the same SSH login, by forwarding its Docker socket. Nothing needs to listen on a port, and you don't have to turn on Docker's TCP API. Bield finds the system socket, a rootless one and Docker Desktop's. The SSH user has to be able to use the socket. For the system Docker, that means being in the `docker` group, which is as good as root on the machine. See [the Docker section of SECURITY.md](../SECURITY.md#files-docker-and-what-bield-reaches-out-to).
 
+## Disks
+
+A machine's page lists its **Disks**: each file system with how full it is, its free space and how many of its inodes are used, from `df` over SSH. It leaves out tmpfs, overlay, squashfs and the other file systems that hold no disk's files, and lists a disk mounted in several places once. Viewers see the list too, as they see Docker's overview.
+
+An admin can open a file system to see which folders fill it. Bield runs `du -x -d 1` on the folder, so it sizes one level at a time and stays on that file system, and you click down from the mount point to the folder that grew. Each folder links to [Files](#files). On the file system that holds Docker's data, Docker's own share shows too, with how much of its images and build cache isn't in use.
+
+`du` reads every folder under the one it sizes, which takes a while on a big disk. Bield stops it after 55 seconds and shows the folders it finished, keeps each scan for five minutes, and starts one `du` when two people ask for the same folder at once. **Scan again** starts a new one. A user that isn't root can't read some folders, so Bield runs `du` with `sudo -n` when the user can use sudo without a password, and otherwise says how many folders it couldn't read, which count as empty.
+
+`bield disk <device>` and `bield disk usage <device> [path]` do the same [from the command line](cli.md).
+
 ## Stopping what runs
 
 The **Running now** list on a machine's page and the full list behind it have a menu on each row, for admins, to stop what's using the machine:

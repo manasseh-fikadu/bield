@@ -29,6 +29,7 @@ A machine's page has:
 - A line for each open alert, which you can acknowledge or snooze there.
 - **History**, with charts for 1 hour to 90 days: CPU and memory, network, and the round-trip time. Point at the first to see what was running then, and click for all of it.
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
+- **Disks**: each file system and how full it is, with [SSH access](ssh.md#disks). Admins open one to see which folders fill it.
 - Its **Tailscale** details: addresses, tags, the route (with a link to **Peer relay** when it's through DERP) and endpoint, the home relay, the key's expiry, and how much traffic has passed. Tags are set in Tailscale, not in Bield, and viewers see them too.
 - Your note on it, the **System** details the agent reports, and the cards for [SSH access](ssh.md), [VS Code](vscode.md) and the agent.
 

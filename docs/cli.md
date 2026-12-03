@@ -45,6 +45,8 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield checks add` | Add a check on a URL, a TCP port or a host name | admin |
 | `bield docker ps`, `images`, `volumes`, `networks` `[device]` | Docker on one device, or on every device that has it | viewer |
 | `bield docker start`, `stop`, `restart <device> <container>` | Control a container | admin |
+| `bield disk <device>` | A device's [file systems](ssh.md#disks), how full they are and their inodes | viewer |
+| `bield disk usage <device> [path]` | The folders in a folder by size, on its file system, from `/` down. `--fresh` scans again | admin |
 | `bield services stop`, `restart <device> <unit>` | [Stop or restart](ssh.md#stopping-what-runs) a systemd service over SSH. `--user` names whose user service it is | admin |
 | `bield processes stop <device> <pid>` | [Stop a process](ssh.md#stopping-what-runs) from the device's latest sample with SIGTERM, or SIGKILL with `--force` | admin |
 | `bield docker logs <device> <container>` | A container's logs. `--follow` keeps going | admin |

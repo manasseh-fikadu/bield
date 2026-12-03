@@ -12,6 +12,7 @@ func init() {
 		checkCommands(),
 		dockerCommands(),
 		controlCommands(),
+		diskCommands(),
 		fileCommands(),
 		editorCommands(),
 		desktopCommands(),

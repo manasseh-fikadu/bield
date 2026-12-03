@@ -1064,6 +1064,58 @@ type UsageProc struct {
 	Protected bool `json:"protected,omitempty"`
 }
 
+// DiskOverview is the response to GET /api/devices/{id}/disk: the file
+// systems on a device that hold a disk's files, from df over SSH.
+type DiskOverview struct {
+	FileSystems []DiskFileSystem `json:"fileSystems"`
+	FetchedAt   time.Time        `json:"fetchedAt"`
+}
+
+// DiskFileSystem is a mounted file system. Sizes are in bytes.
+type DiskFileSystem struct {
+	Mount  string `json:"mount"`
+	Device string `json:"device"`
+	// Type is "" where the device doesn't say, such as ext4 or apfs.
+	Type string `json:"type"`
+	Size uint64 `json:"size"`
+	Used uint64 `json:"used"`
+	Free uint64 `json:"free"`
+	// Inodes and InodesUsed are 0 for a file system without a fixed number
+	// of them, such as btrfs.
+	Inodes     uint64 `json:"inodes"`
+	InodesUsed uint64 `json:"inodesUsed"`
+}
+
+// DiskFolder is the response to GET /api/devices/{id}/disk/usage?path=: the
+// folders in a folder by size on disk, from du over SSH, on the folder's
+// file system only. Sizes are in bytes.
+type DiskFolder struct {
+	Path string `json:"path"`
+	// Size is the whole folder, and Files what's in it that isn't in a
+	// folder of its own. Both are 0 if Partial.
+	Size    uint64      `json:"size"`
+	Files   uint64      `json:"files"`
+	Folders []DiskEntry `json:"folders"`
+	// Unreadable is how many folders du couldn't read, since the SSH user
+	// isn't root and can't use sudo without a password.
+	Unreadable int `json:"unreadable"`
+	// Partial says du ran out of time, so Folders are the ones it finished.
+	Partial bool `json:"partial"`
+	// Sudo says du ran with sudo.
+	Sudo bool `json:"sudo"`
+	// ScannedAt is when the scan started. Bield keeps a scan for a few
+	// minutes, so it can be older than the request.
+	ScannedAt time.Time `json:"scannedAt"`
+	// Took is how long du ran, in milliseconds.
+	Took int64 `json:"took"`
+}
+
+// DiskEntry is a folder in a DiskFolder.
+type DiskEntry struct {
+	Name string `json:"name"`
+	Size uint64 `json:"size"`
+}
+
 // ServiceAction is the body of POST /api/devices/{id}/services/stop and
 // /restart, which run systemctl stop or restart over SSH.
 type ServiceAction struct {

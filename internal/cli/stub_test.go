@@ -68,6 +68,21 @@ func newStub(t *testing.T) *stub {
 		s.mu.Unlock()
 		return body
 	}
+	mux.HandleFunc("GET /api/devices/nas1/disk", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, api.DiskOverview{FileSystems: []api.DiskFileSystem{
+			{Mount: "/", Type: "ext4", Size: 100 << 30, Used: 95 << 30, Free: 5 << 30, Inodes: 1000, InodesUsed: 100},
+			{Mount: "/srv", Type: "btrfs", Size: 1 << 40, Used: 1 << 30, Free: 1<<40 - 1<<30},
+		}})
+	})
+	mux.HandleFunc("GET /api/devices/nas1/disk/usage", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.requests = append(s.requests, "GET disk/usage?"+r.URL.RawQuery)
+		s.mu.Unlock()
+		reply(w, api.DiskFolder{
+			Path: r.URL.Query().Get("path"), Size: 10 << 30, Files: 1 << 30, Unreadable: 3,
+			Folders: []api.DiskEntry{{Name: "lib", Size: 8 << 30}, {Name: "log", Size: 1 << 30}},
+		})
+	})
 	mux.HandleFunc("POST /api/devices/nas1/services/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var in api.ServiceAction
 		_ = json.Unmarshal(record(r), &in)
@@ -351,6 +366,26 @@ func TestControl(t *testing.T) {
 		`POST /api/devices/nas1/processes/4242/stop {"force":true}`,
 		"POST /api/devices/nas1/docker/containers/aaaabbbbcccc/stop ua=bield-cli/9.9.9 csrf=1",
 	}
+	if got := s.saw(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+func TestDisk(t *testing.T) {
+	t.Parallel()
+	s := newStub(t)
+	r := s.run(t, "", "disk", "nas")
+	r.want(t, 0, "95%", "")
+	if !strings.Contains(r.stdout, "/srv") || !strings.Contains(r.stdout, "btrfs") {
+		t.Errorf("disk = %q, want / and /srv", r.stdout)
+	}
+	r = s.run(t, "", "disk", "usage", "nas", "/var", "--fresh")
+	r.want(t, 0, "lib", "couldn't read 3 folders")
+	if !strings.Contains(r.stdout, "(files in /var)") {
+		t.Errorf("disk usage = %q, want the files in /var too", r.stdout)
+	}
+	s.run(t, "", "disk", "usage", "nas").want(t, 0, "lib", "")
+	want := []string{"GET disk/usage?fresh=1&path=%2Fvar", "GET disk/usage?path=%2F"}
 	if got := s.saw(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests = %q, want %q", got, want)
 	}

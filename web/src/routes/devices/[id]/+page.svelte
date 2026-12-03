@@ -19,6 +19,7 @@
 	import DeviceHistory from '#lib/devices/DeviceHistory.svelte';
 	import DeviceSettingsDialog from '#lib/devices/DeviceSettingsDialog.svelte';
 	import DesktopCard from '#lib/devices/DesktopCard.svelte';
+	import DiskCard from '#lib/devices/DiskCard.svelte';
 	import EditorCard from '#lib/devices/EditorCard.svelte';
 	import RunningNow from '#lib/devices/RunningNow.svelte';
 	import { sshReady } from '#lib/devices/control.js';
@@ -392,6 +393,7 @@
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
+	<DiskCard {device} />
 
 	<div class="grid items-start gap-4 border-t border-line p-4 sm:p-6 lg:grid-cols-2">
 		<Card title="System">

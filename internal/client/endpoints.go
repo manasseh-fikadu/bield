@@ -193,6 +193,21 @@ func (c *Client) DockerAction(ctx context.Context, device, cid, action string, a
 	return r, c.do(ctx, http.MethodPost, containerPath(device, cid, "/"+action), nil, in, &r)
 }
 
+// Disk lists a device's file systems.
+func (c *Client) Disk(ctx context.Context, device string) (o api.DiskOverview, err error) {
+	return o, c.do(ctx, http.MethodGet, devicePath(device, "/disk"), nil, nil, &o)
+}
+
+// DiskUsage sizes the folders in a folder on a device. fresh scans again
+// instead of taking a scan Bield kept.
+func (c *Client) DiskUsage(ctx context.Context, device, path string, fresh bool) (f api.DiskFolder, err error) {
+	q := url.Values{"path": {path}}
+	if fresh {
+		q.Set("fresh", "1")
+	}
+	return f, c.do(ctx, http.MethodGet, devicePath(device, "/disk/usage"), q, nil, &f)
+}
+
 // ServiceAction stops or restarts a systemd service on a device.
 func (c *Client) ServiceAction(ctx context.Context, device, action string, a api.ServiceAction) (r api.ServiceActionResult, err error) {
 	switch action {

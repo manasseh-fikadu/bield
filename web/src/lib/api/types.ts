@@ -1553,6 +1553,78 @@ export interface UsageProc {
   protected?: boolean;
 }
 /**
+ * DiskOverview is the response to GET /api/devices/{id}/disk: the file
+ * systems on a device that hold a disk's files, from df over SSH.
+ */
+export interface DiskOverview {
+  fileSystems: DiskFileSystem[];
+  fetchedAt: string /* RFC 3339 */;
+}
+/**
+ * DiskFileSystem is a mounted file system. Sizes are in bytes.
+ */
+export interface DiskFileSystem {
+  mount: string;
+  device: string;
+  /**
+   * Type is "" where the device doesn't say, such as ext4 or apfs.
+   */
+  type: string;
+  size: number /* uint64 */;
+  used: number /* uint64 */;
+  free: number /* uint64 */;
+  /**
+   * Inodes and InodesUsed are 0 for a file system without a fixed number
+   * of them, such as btrfs.
+   */
+  inodes: number /* uint64 */;
+  inodesUsed: number /* uint64 */;
+}
+/**
+ * DiskFolder is the response to GET /api/devices/{id}/disk/usage?path=: the
+ * folders in a folder by size on disk, from du over SSH, on the folder's
+ * file system only. Sizes are in bytes.
+ */
+export interface DiskFolder {
+  path: string;
+  /**
+   * Size is the whole folder, and Files what's in it that isn't in a
+   * folder of its own. Both are 0 if Partial.
+   */
+  size: number /* uint64 */;
+  files: number /* uint64 */;
+  folders: DiskEntry[];
+  /**
+   * Unreadable is how many folders du couldn't read, since the SSH user
+   * isn't root and can't use sudo without a password.
+   */
+  unreadable: number /* int */;
+  /**
+   * Partial says du ran out of time, so Folders are the ones it finished.
+   */
+  partial: boolean;
+  /**
+   * Sudo says du ran with sudo.
+   */
+  sudo: boolean;
+  /**
+   * ScannedAt is when the scan started. Bield keeps a scan for a few
+   * minutes, so it can be older than the request.
+   */
+  scannedAt: string /* RFC 3339 */;
+  /**
+   * Took is how long du ran, in milliseconds.
+   */
+  took: number /* int64 */;
+}
+/**
+ * DiskEntry is a folder in a DiskFolder.
+ */
+export interface DiskEntry {
+  name: string;
+  size: number /* uint64 */;
+}
+/**
  * ServiceAction is the body of POST /api/devices/{id}/services/stop and
  * /restart, which run systemctl stop or restart over SSH.
  */
