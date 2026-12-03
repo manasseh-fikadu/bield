@@ -79,3 +79,6 @@ const RelayedAfter = relayedAfter
 // NewRelay suggests a peer relay from a snapshot's devices and the control
 // server's URL, "" for Tailscale's.
 var NewRelay = newRelay
+
+// ContainerProtected is containerProtected.
+func ContainerProtected(name, image string) bool { return containerProtected(name, image) }

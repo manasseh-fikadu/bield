@@ -195,14 +195,23 @@ export const eventKindLabels: Record<EventKind, string> = {
 	terminal: 'Terminals',
 	files: 'Files',
 	notification: 'Notifications',
-	editor: 'VS Code'
+	editor: 'VS Code',
+	desktop: 'Desktops',
+	process: 'Services and processes'
 };
 
 /**
  * The kinds of event only admins see: who has a role, SSH access, terminals,
- * files and VS Code.
+ * files, VS Code and desktops.
  */
-export const adminEventKinds: EventKind[] = ['access', 'ssh', 'terminal', 'files', 'editor'];
+export const adminEventKinds: EventKind[] = [
+	'access',
+	'ssh',
+	'terminal',
+	'files',
+	'editor',
+	'desktop'
+];
 
 /**
  * Who did an event and how, such as "by alice@example.com with the token

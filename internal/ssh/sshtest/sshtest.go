@@ -16,6 +16,7 @@ import (
 	"net"
 	"os/exec"
 	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -35,6 +36,7 @@ type Server struct {
 	authorized [][]byte
 	handler    Handler
 	sockets    map[string]func(net.Conn)
+	ports      map[string]func(net.Conn)
 	// sftp is the folder SFTP starts in, or "" while the server offers none.
 	sftp   string
 	refuse bool
@@ -94,6 +96,7 @@ func New() *Server {
 	return &Server{
 		hostKey: newSigner(),
 		sockets: map[string]func(net.Conn){},
+		ports:   map[string]func(net.Conn){},
 		conns:   map[net.Conn]struct{}{},
 		handler: func(e *Exec) int {
 			_, _ = io.WriteString(e.Stderr, "sshtest: no handler\n")
@@ -175,6 +178,20 @@ func (s *Server) HandleSocket(path string, h func(net.Conn)) {
 		return
 	}
 	s.sockets[path] = h
+}
+
+// HandlePort makes h serve each connection a client opens to addr, a host
+// and port as the client names them, such as 127.0.0.1:5900, as OpenSSH's
+// direct-tcpip does. A client can't open an address that has no handler, and
+// a nil h takes it away.
+func (s *Server) HandlePort(addr string, h func(net.Conn)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h == nil {
+		delete(s.ports, addr)
+		return
+	}
+	s.ports[addr] = h
 }
 
 // ServeSFTP makes the server offer SFTP, on the real file system, starting in
@@ -412,24 +429,45 @@ func (s *Server) serve(conn net.Conn) {
 			s.mu.Lock()
 			h := s.sockets[msg.SocketPath]
 			s.mu.Unlock()
-			if h == nil {
-				_ = nc.Reject(gossh.ConnectionFailed, "open failed")
+			s.forward(&wg, nc, h)
+		case "direct-tcpip":
+			var msg struct {
+				Host       string
+				Port       uint32
+				OriginHost string
+				OriginPort uint32
+			}
+			if err := gossh.Unmarshal(nc.ExtraData(), &msg); err != nil {
+				_ = nc.Reject(gossh.ConnectionFailed, "bad request")
 				continue
 			}
-			ch, reqs, err := nc.Accept()
-			if err != nil {
-				continue
-			}
-			go gossh.DiscardRequests(reqs)
-			wg.Go(func() {
-				c := &chanConn{Channel: ch}
-				defer func() { _ = c.Close() }()
-				h(c)
-			})
+			s.mu.Lock()
+			h := s.ports[net.JoinHostPort(msg.Host, strconv.FormatUint(uint64(msg.Port), 10))]
+			s.mu.Unlock()
+			s.forward(&wg, nc, h)
 		default:
 			_ = nc.Reject(gossh.UnknownChannelType, "unknown channel type")
 		}
 	}
+}
+
+// forward accepts nc, a channel to a socket or port, if h serves it, and
+// rejects it if not.
+func (s *Server) forward(wg *sync.WaitGroup, nc gossh.NewChannel, h func(net.Conn)) {
+	if h == nil {
+		_ = nc.Reject(gossh.ConnectionFailed, "open failed")
+		return
+	}
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	go gossh.DiscardRequests(reqs)
+	wg.Go(func() {
+		c := &chanConn{Channel: ch}
+		defer func() { _ = c.Close() }()
+		h(c)
+	})
 }
 
 // tailscaleConfig makes config follow the server's Tailscale SSH policy, the

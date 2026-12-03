@@ -31,15 +31,16 @@
 		device: Device;
 		/** The hub's clock. */
 		now: number;
+		/** What the device said it has, for the page's action row. */
+		editor?: DeviceEditor | null;
 	}
 
-	let { device, now }: Props = $props();
+	let { device, now, editor = $bindable(null) }: Props = $props();
 
 	// A prop's device is a new object with each snapshot, so effects read its
 	// ID, which isn't. Each answer is an SSH round trip to the device.
 	const deviceId = $derived(device.id);
 
-	let editor = $state.raw<DeviceEditor | null>(null);
 	/** Why the first answer for this device didn't come. */
 	let loadError = $state<string | null>(null);
 	let busy = $state<'install' | 'open' | 'confirm' | null>(null);
