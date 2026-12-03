@@ -57,6 +57,11 @@ var demoRefusals = []demoRefusal{
 		"POST /api/devices/{id}/desktop/rdp",
 		"GET /api/devices/{id}/desktop/rdp",
 	}},
+	{"Stopping services and processes is", []string{
+		"POST /api/devices/{id}/services/stop",
+		"POST /api/devices/{id}/services/restart",
+		"POST /api/devices/{id}/processes/{pid}/stop",
+	}},
 	{"Starting, stopping and restarting containers is", []string{
 		"POST /api/devices/{id}/docker/containers/{cid}/start",
 		"POST /api/devices/{id}/docker/containers/{cid}/stop",

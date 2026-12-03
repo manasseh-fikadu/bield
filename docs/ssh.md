@@ -83,6 +83,18 @@ Remote images in Markdown files don't load, since Bield's [content security poli
 
 The Docker page reaches another machine's Docker through the same SSH login, by forwarding its Docker socket. Nothing needs to listen on a port, and you don't have to turn on Docker's TCP API. Bield finds the system socket, a rootless one and Docker Desktop's. The SSH user has to be able to use the socket. For the system Docker, that means being in the `docker` group, which is as good as root on the machine. See [the Docker section of SECURITY.md](../SECURITY.md#files-docker-and-what-bield-reaches-out-to).
 
+## Stopping what runs
+
+The **Running now** list on a machine's page and the full list behind it have a menu on each row, for admins, to stop what's using the machine:
+
+- **Containers**: Stop and Restart, the same as on the Docker page. These go through Docker, so they work wherever the Docker page does.
+- **Services**: Stop and Restart run `systemctl stop` or `systemctl restart` over SSH. A system service needs root, so when the SSH user isn't root Bield runs it with `sudo -n`, and if sudo wants a password Bield says so instead of waiting for one: log in as root, or let the user run `systemctl` with sudo without a password. A user service runs `systemctl --user` as that user: directly if it's the SSH user, and otherwise as root with `--machine user@`, which needs systemd 248 or later.
+- **Processes**: Stop sends SIGTERM. Force stop sends SIGKILL. The menu offers it once Stop has been sent, for a process that ignores SIGTERM, and it asks again first. Bield only signals a process it saw in the machine's latest sample, and first checks that the PID still has the name it had and was already running then, so a PID that was given to another process since isn't signalled. A process of another user takes root or `sudo -n`, as for services.
+
+Bield runs as a user of its own with no capabilities, so this goes over SSH even on the machine Bield runs on, as [Terminal and Files](#the-machine-bield-runs-on) do. On a machine without SSH access, the actions show disabled, with a link to set it up.
+
+Bield refuses to stop or restart itself, `tailscaled`, `sshd` and a container that runs Bield or Tailscale unless you confirm that too, since any of them can cut Bield off from the machine. It never stops PID 1. Everything it does is in the activity log, with the machine, what it stopped and who did it. `bield services stop`, `bield services restart` and `bield processes stop` do the same [from the command line](cli.md), with `--allow-protected` for the second yes.
+
 ## VS Code
 
 With SSH access, Bield can also install code-server on the machine and open it as VS Code in your browser, on a port of its own. See [VS Code in the browser](vscode.md).

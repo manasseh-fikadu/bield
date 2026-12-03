@@ -1040,6 +1040,9 @@ type UsageGroup struct {
 	Procs int `json:"procs"`
 	// Top names the group's busiest processes.
 	Top []string `json:"top"`
+	// Protected marks Bield itself, tailscaled and sshd, which Bield only
+	// stops or restarts when an admin confirms it twice.
+	Protected bool `json:"protected,omitempty"`
 }
 
 // UsageProc is one process.
@@ -1056,6 +1059,46 @@ type UsageProc struct {
 	Mem uint64  `json:"mem"`
 	// Group is the key of the group the process is in.
 	Group string `json:"group"`
+	// Protected is as in UsageGroup, and also marks PID 1, which Bield
+	// never stops.
+	Protected bool `json:"protected,omitempty"`
+}
+
+// ServiceAction is the body of POST /api/devices/{id}/services/stop and
+// /restart, which run systemctl stop or restart over SSH.
+type ServiceAction struct {
+	// Unit is the service, such as "nginx" or "nginx.service".
+	Unit string `json:"unit"`
+	// User is whose user service it is, or "" for a system service.
+	User string `json:"user,omitempty"`
+	// AllowProtected is an admin's second yes to stopping or restarting
+	// Bield, tailscaled or sshd, which Bield refuses without it.
+	AllowProtected bool `json:"allowProtected,omitempty"`
+}
+
+// ServiceActionResult is the response to a ServiceAction.
+type ServiceActionResult struct {
+	// Unit is the unit's full name, such as "nginx.service".
+	Unit string `json:"unit"`
+	User string `json:"user,omitempty"`
+}
+
+// ProcessStop is the body of POST /api/devices/{id}/processes/{pid}/stop,
+// which may be empty. Bield only stops a process it saw in the device's
+// latest sample, once it has checked the PID is still that process.
+type ProcessStop struct {
+	// Force sends SIGKILL instead of SIGTERM.
+	Force bool `json:"force,omitempty"`
+	// AllowProtected is as in ServiceAction.
+	AllowProtected bool `json:"allowProtected,omitempty"`
+}
+
+// ProcessStopResult is the response to a ProcessStop.
+type ProcessStopResult struct {
+	PID  int    `json:"pid"`
+	Name string `json:"name"`
+	// Signal is the signal Bield sent: "TERM" or "KILL".
+	Signal string `json:"signal"`
 }
 
 // UsageTotal sums up every process on a device.
@@ -1497,6 +1540,9 @@ const (
 	// installed x11vnc or a virtual desktop for, opened or closed, or a
 	// virtual desktop an admin started, stopped or removed.
 	EventKindDesktop EventKind = "desktop"
+	// EventKindProcess is a service an admin stopped or restarted, or a
+	// process they stopped, from what's running on a device.
+	EventKindProcess EventKind = "process"
 )
 
 // EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
@@ -2112,6 +2158,9 @@ type DockerContainerRow struct {
 	Ports   []ContainerPort `json:"ports"`
 	// Networks are the names of the networks it is on.
 	Networks []string `json:"networks"`
+	// Protected marks a container that runs Bield or Tailscale, which Bield
+	// only stops or restarts when an admin confirms it twice.
+	Protected bool `json:"protected,omitempty"`
 	// Mounts is how many mounts it has.
 	Mounts int `json:"mounts"`
 	// MemLimitSet reports whether it has a memory limit of its own. If it
@@ -2401,6 +2450,15 @@ type DockerActionResult struct {
 	// Changed is false if the container already was as asked, such as a
 	// started one that was told to start.
 	Changed bool `json:"changed"`
+}
+
+// DockerActionOptions is the body of POST
+// /api/devices/{id}/docker/containers/{id}/stop and restart, which may be
+// empty.
+type DockerActionOptions struct {
+	// AllowProtected is as in ServiceAction, for a container that runs
+	// Bield or Tailscale.
+	AllowProtected bool `json:"allowProtected,omitempty"`
 }
 
 // The events of GET /api/devices/{id}/docker/containers/{id}/logs, which is

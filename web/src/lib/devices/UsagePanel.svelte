@@ -1,7 +1,8 @@
 <!--
 	What's using a device's CPU and memory, by service or by process: live,
 	or in a past minute that the history below it, or the device's history,
-	picked. Command lines are only shown to admins.
+	picked. Command lines are only shown to admins, and so are the menus that
+	stop or restart a row.
 -->
 <script lang="ts">
 	import History from '@lucide/svelte/icons/history';
@@ -9,7 +10,15 @@
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
 	import { getDeviceUsage, getUsageHistory } from '#lib/api/client.js';
-	import type { Device, DeviceUsage, UsageGroup, UsageHistory, UsageProc } from '#lib/api/types.js';
+	import type {
+		Device,
+		DeviceUsage,
+		DockerContainerRow,
+		UsageGroup,
+		UsageHistory,
+		UsageProc
+	} from '#lib/api/types.js';
+	import { getDockerContainers } from '#lib/docker/api.js';
 	import { ago, bytes, plural } from '#lib/format.js';
 	import type { HistoryRange } from '#lib/history.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -18,6 +27,15 @@
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import { cpuText, groupName, kindLabel, kindTone, moment, type UsageMetric } from '#lib/usage.js';
+	import ControlDialog from './ControlDialog.svelte';
+	import ControlMenu from './ControlMenu.svelte';
+	import {
+		groupTarget,
+		procTarget,
+		sshReady,
+		type ControlTarget,
+		type PendingControl
+	} from './control.js';
 	import UsageTrends from './UsageTrends.svelte';
 
 	interface Props {
@@ -53,10 +71,16 @@
 	let expanded = $state<number | null>(null);
 	let now = $state(Date.now());
 	let top: HTMLElement | undefined = $state();
+	let containers = $state.raw<DockerContainerRow[]>([]);
+	let pending = $state<PendingControl | null>(null);
+	/** Goes up after an action, to load what changed. */
+	let reload = $state(0);
 
 	// Every snapshot passes in a new `device`, so the effects below read only
 	// its ID, and don't start again on each one.
 	const deviceId = $derived(device.id);
+	const admin = $derived(isAdmin(page.data.me));
+	const docker = $derived(device.docker);
 
 	function message(err: unknown): string {
 		return err instanceof Error ? err.message : String(err);
@@ -70,6 +94,7 @@
 		}
 		const id = deviceId;
 		const when = at;
+		void reload;
 		let current = true;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		data = null;
@@ -128,6 +153,29 @@
 		};
 	});
 
+	// Containers are named by their short ID in a sample, and Docker's list
+	// has what an admin needs to stop one.
+	$effect(() => {
+		if (!open || !admin || !docker) {
+			return;
+		}
+		const id = deviceId;
+		void reload;
+		let current = true;
+		getDockerContainers(id)
+			.then((list) => {
+				if (current) {
+					containers = list.containers;
+				}
+			})
+			.catch(() => {
+				// Container rows have no menu then.
+			});
+		return () => {
+			current = false;
+		};
+	});
+
 	$effect(() => {
 		if (!open) {
 			return;
@@ -167,8 +215,13 @@
 		top?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
-	const grid =
-		'grid grid-cols-[minmax(0,1fr)_56px_72px] gap-x-3 sm:grid-cols-[minmax(0,1fr)_72px_88px]';
+	const grid = $derived(
+		admin
+			? 'grid grid-cols-[minmax(0,1fr)_56px_72px_28px] gap-x-3 sm:grid-cols-[minmax(0,1fr)_72px_88px_28px]'
+			: 'grid grid-cols-[minmax(0,1fr)_56px_72px] gap-x-3 sm:grid-cols-[minmax(0,1fr)_72px_88px]'
+	);
+	const ssh = $derived(sshReady(device.ssh));
+	const sshUser = $derived(device.ssh?.user ?? '');
 	const barColor: Record<UsageMetric, string> = { cpu: 'bg-blue-fg', mem: 'bg-purple-fg' };
 </script>
 
@@ -228,22 +281,41 @@
 			</div>
 		</div>
 		{@render values(g.cpu, g.mem)}
+		{#if admin}
+			{@render menu(groupTarget(g, sample?.procs ?? [], containers, sshUser))}
+		{/if}
 	</div>
+{/snippet}
+
+{#snippet menu(target: ControlTarget | null)}
+	<span class="-my-1 flex justify-end">
+		{#if target && at === null}
+			<ControlMenu
+				{deviceId}
+				{target}
+				{ssh}
+				onpick={(p) => (pending = p)}
+				onsetup={() => (open = false)}
+			/>
+		{/if}
+	</span>
 {/snippet}
 
 {#snippet proc(p: UsageProc)}
 	{@const whole = expanded === p.pid}
-	<button
-		type="button"
-		onclick={() => (expanded = whole ? null : p.pid)}
-		aria-expanded={p.cmd ? whole : undefined}
+	<div
 		class={[
 			grid,
-			'w-full items-start border-b border-line px-3 py-2 text-left transition-colors last:border-0 hover:bg-raised',
+			'items-start border-b border-line px-3 py-2 transition-colors last:border-0 hover:bg-raised',
 			p[metric] === 0 && 'opacity-55'
 		]}
 	>
-		<span class="min-w-0">
+		<button
+			type="button"
+			onclick={() => (expanded = whole ? null : p.pid)}
+			aria-expanded={p.cmd ? whole : undefined}
+			class="min-w-0 text-left"
+		>
 			<span class="flex min-w-0 items-baseline gap-2">
 				<span class="max-w-[60%] shrink-0 truncate text-[13px] font-medium text-fg">{p.name}</span>
 				<span class="shrink-0 num text-[11px] text-fg-faint">{p.pid}</span>
@@ -263,9 +335,12 @@
 					{p.cmd}
 				</span>
 			{/if}
-		</span>
+		</button>
 		{@render values(p.cpu, p.mem)}
-	</button>
+		{#if admin}
+			{@render menu(procTarget(p))}
+		{/if}
+	</div>
 {/snippet}
 
 <Dialog
@@ -367,6 +442,7 @@
 				<span>{view === 'groups' ? 'Service' : 'Process'}</span>
 				{@render sortBy('cpu', 'CPU')}
 				{@render sortBy('mem', 'Memory')}
+				{#if admin}<span class="sr-only">Actions</span>{/if}
 			</div>
 			{#if view === 'groups'}
 				{#each groups.slice(0, shown) as g (g.key)}
@@ -400,4 +476,8 @@
 	{/if}
 
 	<UsageTrends {history} {metric} bind:range onSelect={pick} />
+
+	{#if admin}
+		<ControlDialog {deviceId} deviceName={device.name} bind:pending ondone={() => reload++} />
+	{/if}
 </Dialog>

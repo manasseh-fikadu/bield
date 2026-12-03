@@ -1516,6 +1516,11 @@ export interface UsageGroup {
    * Top names the group's busiest processes.
    */
   top: string[];
+  /**
+   * Protected marks Bield itself, tailscaled and sshd, which Bield only
+   * stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
 }
 /**
  * UsageProc is one process.
@@ -1541,6 +1546,66 @@ export interface UsageProc {
    * Group is the key of the group the process is in.
    */
   group: string;
+  /**
+   * Protected is as in UsageGroup, and also marks PID 1, which Bield
+   * never stops.
+   */
+  protected?: boolean;
+}
+/**
+ * ServiceAction is the body of POST /api/devices/{id}/services/stop and
+ * /restart, which run systemctl stop or restart over SSH.
+ */
+export interface ServiceAction {
+  /**
+   * Unit is the service, such as "nginx" or "nginx.service".
+   */
+  unit: string;
+  /**
+   * User is whose user service it is, or "" for a system service.
+   */
+  user?: string;
+  /**
+   * AllowProtected is an admin's second yes to stopping or restarting
+   * Bield, tailscaled or sshd, which Bield refuses without it.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ServiceActionResult is the response to a ServiceAction.
+ */
+export interface ServiceActionResult {
+  /**
+   * Unit is the unit's full name, such as "nginx.service".
+   */
+  unit: string;
+  user?: string;
+}
+/**
+ * ProcessStop is the body of POST /api/devices/{id}/processes/{pid}/stop,
+ * which may be empty. Bield only stops a process it saw in the device's
+ * latest sample, once it has checked the PID is still that process.
+ */
+export interface ProcessStop {
+  /**
+   * Force sends SIGKILL instead of SIGTERM.
+   */
+  force?: boolean;
+  /**
+   * AllowProtected is as in ServiceAction.
+   */
+  allowProtected?: boolean;
+}
+/**
+ * ProcessStopResult is the response to a ProcessStop.
+ */
+export interface ProcessStopResult {
+  pid: number /* int */;
+  name: string;
+  /**
+   * Signal is the signal Bield sent: "TERM" or "KILL".
+   */
+  signal: string;
 }
 /**
  * UsageTotal sums up every process on a device.
@@ -2177,9 +2242,14 @@ export const EventKindEditor = "editor";
  */
 export const EventKindDesktop = "desktop";
 /**
+ * EventKindProcess is a service an admin stopped or restarted, or a
+ * process they stopped, from what's running on a device.
+ */
+export const EventKindProcess = "process";
+/**
  * The kinds of Event.
  */
-export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop;
+export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop | typeof EventKindProcess;
 /**
  * EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
  * events, newest first. Before and After are event IDs.
@@ -3030,6 +3100,11 @@ export interface DockerContainerRow {
    */
   networks: string[];
   /**
+   * Protected marks a container that runs Bield or Tailscale, which Bield
+   * only stops or restarts when an admin confirms it twice.
+   */
+  protected?: boolean;
+  /**
    * Mounts is how many mounts it has.
    */
   mounts: number /* int */;
@@ -3400,6 +3475,18 @@ export interface DockerActionResult {
    * started one that was told to start.
    */
   changed: boolean;
+}
+/**
+ * DockerActionOptions is the body of POST
+ * /api/devices/{id}/docker/containers/{id}/stop and restart, which may be
+ * empty.
+ */
+export interface DockerActionOptions {
+  /**
+   * AllowProtected is as in ServiceAction, for a container that runs
+   * Bield or Tailscale.
+   */
+  allowProtected?: boolean;
 }
 /**
  * DockerLogStart is the first event of a container's logs.

@@ -4,6 +4,14 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- Stop or restart what's using a machine from **Running now** and the full list behind it: containers through Docker, systemd services with `systemctl` over SSH (with `sudo -n` when the SSH user isn't root), and processes with SIGTERM, then SIGKILL if that isn't enough. Bield checks a PID is still the process it saw before it signals it, asks twice before stopping itself, `tailscaled` or `sshd`, never stops PID 1, and keeps each action in the activity log. `bield services stop|restart` and `bield processes stop` do it from the command line and as MCP tools. See [Stopping what runs](docs/ssh.md#stopping-what-runs) ([#112](https://github.com/manasseh-fikadu/bield/issues/112)).
+
+### Fixed
+
+- Containers in **Running now** now show whether they're healthy and how long they've been up. The list looked them up by name, but a sample names them by their short ID.
+
 ## 0.8.0 - 2026-12-03
 
 This release opens a machine's desktop in the browser: Linux on X11 or Wayland, a Mac, or a virtual desktop on a server with no screen, all over the SSH access Bield already has. The agent doesn't change. Bield adds a table for the machines whose desktop is turned on when it starts, which needs no action from you.

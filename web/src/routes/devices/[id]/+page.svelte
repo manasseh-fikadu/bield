@@ -21,6 +21,7 @@
 	import DesktopCard from '#lib/devices/DesktopCard.svelte';
 	import EditorCard from '#lib/devices/EditorCard.svelte';
 	import RunningNow from '#lib/devices/RunningNow.svelte';
+	import { sshReady } from '#lib/devices/control.js';
 	import ServicesCard from '#lib/devices/ServicesCard.svelte';
 	import SSHCard from '#lib/devices/SSHCard.svelte';
 	import TagChips from '#lib/devices/TagChips.svelte';
@@ -382,6 +383,9 @@
 	{#if device.measuredBy}
 		<RunningNow
 			deviceId={device.id}
+			deviceName={device.name}
+			ssh={sshReady(device.ssh)}
+			sshUser={device.ssh?.user ?? ''}
 			docker={device.docker}
 			{units}
 			{now}

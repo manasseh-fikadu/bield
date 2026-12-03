@@ -11,6 +11,7 @@ func init() {
 		eventCommands(),
 		checkCommands(),
 		dockerCommands(),
+		controlCommands(),
 		fileCommands(),
 		editorCommands(),
 		desktopCommands(),

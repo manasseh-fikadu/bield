@@ -32,7 +32,7 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield devices` | The devices and how they're doing. `--status`, `--kind`, `--tag` and `--path` (direct, derp or peer-relay) pick some | viewer |
 | `bield devices show <device>` | Everything Bield knows about one | viewer |
 | `bield devices history <device>` | CPU, memory, network and latency over `--range` 1h, 6h, 24h or 7d | viewer |
-| `bield devices usage <device>` | What uses a device's CPU and memory now | viewer |
+| `bield devices usage <device>` | What uses a device's CPU and memory now. `--processes` lists the biggest processes and their PIDs instead | viewer |
 | `bield devices set <device>` | Change a device's name, kind, notes, alerts or thresholds | admin |
 | `bield relay` | Suggest a [peer relay](https://tailscale.com/kb/1591/peer-relays) for the devices Bield reaches through DERP, with the command to run on it and the grant for the policy file. `--via <device>` picks another machine, and `--port` the UDP port (40000) | viewer |
 | `bield alerts` | The alerts that are open. `--resolved` lists the ones that cleared, `--follow` keeps going | viewer |
@@ -45,6 +45,8 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield checks add` | Add a check on a URL, a TCP port or a host name | admin |
 | `bield docker ps`, `images`, `volumes`, `networks` `[device]` | Docker on one device, or on every device that has it | viewer |
 | `bield docker start`, `stop`, `restart <device> <container>` | Control a container | admin |
+| `bield services stop`, `restart <device> <unit>` | [Stop or restart](ssh.md#stopping-what-runs) a systemd service over SSH. `--user` names whose user service it is | admin |
+| `bield processes stop <device> <pid>` | [Stop a process](ssh.md#stopping-what-runs) from the device's latest sample with SIGTERM, or SIGKILL with `--force` | admin |
 | `bield docker logs <device> <container>` | A container's logs. `--follow` keeps going | admin |
 | `bield files ls`, `cat`, `get`, `put`, `write` | List, read, download, upload and replace files on a device | admin |
 | `bield editor <device>` | Whether [VS Code](vscode.md) is installed and running on a device, and its address | admin |
@@ -120,8 +122,8 @@ fix what it finds.
 - Read before you change: `bield devices show <device>`, `bield alerts show <id>`,
   `bield docker logs <device> <container> -n 200`.
 - Ask me before anything that changes a machine: `docker stop`, `docker restart`,
-  `files write`, `settings set`, `access ...`. They need `--yes`; don't add it
-  until I've said yes.
+  `services stop`, `processes stop`, `files write`, `settings set`, `access ...`.
+  They need `--yes`; don't add it until I've said yes.
 - `bield alerts ack <id>` and `bield alerts note <id> <text>` are fine to run on
   your own.
 - Exit code 4 means you aren't allowed. Don't look for a way around it; tell me.
