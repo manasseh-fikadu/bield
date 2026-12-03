@@ -371,8 +371,9 @@
 				{:else}
 					<p>
 						Run VS Code on this device in your browser, as
-						<span class="font-mono text-fg">{device.ssh?.user ?? 'the user Bield logs in as'}</span
-						>.
+						<span class="font-mono text-fg">
+							{device.ssh?.user ?? 'the user Bield logs in as'}
+						</span>.
 					</p>
 					<p class="text-[12px] text-fg-subtle">
 						Downloads code-server {editor.latest} from GitHub on the device{sizes}.

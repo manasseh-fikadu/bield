@@ -159,8 +159,9 @@
 						<a
 							href={resolve(item.href)}
 							class="hidden shrink-0 text-fg-faint transition-colors hover:text-fg-muted sm:inline"
-							>{item.label}</a
 						>
+							{item.label}
+						</a>
 						<span class="hidden text-fg-faint sm:inline" aria-hidden="true">/</span>
 						<span class="truncate font-medium text-fg" aria-current="page">{detail}</span>
 					{:else}
@@ -179,8 +180,10 @@
 					<span class="hidden flex-1 text-left sm:inline">Search</span>
 					<span
 						class="hidden rounded-[4px] bg-raised px-1.25 py-0.5 font-mono text-[11px] leading-3.5 sm:inline"
-						aria-hidden="true">{modKey === '⌘' ? '⌘K' : 'Ctrl K'}</span
+						aria-hidden="true"
 					>
+						{modKey === '⌘' ? '⌘K' : 'Ctrl K'}
+					</span>
 				</button>
 			</header>
 		</div>
@@ -206,9 +209,9 @@
 			<div class={[!flush && 'mx-auto max-w-[1400px]']}>
 				{#if forbidden}
 					<EmptyState title="Only admins can open {title}" icon={LockKeyhole}>
-						An admin can make you one with <code class="font-mono text-fg-muted"
-							>bield admin add</code
-						>.
+						An admin can make you one with <code class="font-mono text-fg-muted">
+							bield admin add
+						</code>.
 					</EmptyState>
 				{:else if demoOff}
 					<DemoOff what={demoOff} />

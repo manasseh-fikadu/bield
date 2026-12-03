@@ -18,6 +18,8 @@
 		href="https://github.com/manasseh-fikadu/bield"
 		class="text-fg underline decoration-line-heavy underline-offset-2 hover:decoration-fg"
 		target="_blank"
-		rel="noreferrer">Run Bield on your own tailnet</a
+		rel="noreferrer"
 	>
+		Run Bield on your own tailnet
+	</a>
 </p>

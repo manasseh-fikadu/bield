@@ -115,8 +115,9 @@
 							<a
 								href={resolve('/devices/[id]', { id: candidates[0].device.id })}
 								class="text-fg underline decoration-line-heavy underline-offset-4"
-								>{candidates[0].device.name}</a
-							>.
+							>
+								{candidates[0].device.name}
+							</a>.
 						{/if}
 					</p>
 				{:else}
@@ -194,8 +195,9 @@
 												target="_blank"
 												rel="noreferrer"
 												class="text-fg underline decoration-line-heavy underline-offset-4"
-												>Access controls</a
 											>
+												Access controls
+											</a>
 											and add this to <code class="font-mono text-[12px]">"grants"</code>. It lets
 											the devices on DERP use the relay.
 										</p>
@@ -209,8 +211,10 @@
 										<span class="font-medium text-fg">3.</span> Within a minute or two, the
 										<a
 											href={resolve('/devices')}
-											class="text-fg underline decoration-line-heavy underline-offset-4">Devices</a
-										> page should show them on a peer relay.
+											class="text-fg underline decoration-line-heavy underline-offset-4"
+										>
+											Devices
+										</a> page should show them on a peer relay.
 									</li>
 								</ol>
 							{/if}
@@ -241,8 +245,9 @@
 						target="_blank"
 						rel="noreferrer"
 						class="text-fg underline decoration-line-heavy underline-offset-4"
-						>guide to peer relays</a
-					> has the rest.
+					>
+						guide to peer relays
+					</a> has the rest.
 				</p>
 			</div>
 		</Card>

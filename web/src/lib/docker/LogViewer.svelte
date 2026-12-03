@@ -393,9 +393,9 @@
 							>
 								Show {Math.min(wrapStep, hiddenEarlier).toLocaleString()} earlier lines
 							</button>
-							<span
-								>({hiddenEarlier.toLocaleString()} not drawn. Turn Wrap off to scroll through all.)</span
-							>
+							<span>
+								({hiddenEarlier.toLocaleString()} not drawn. Turn Wrap off to scroll through all.)
+							</span>
 						</div>
 					{/if}
 					{#each drawn as entry (entry.n)}

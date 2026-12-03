@@ -136,8 +136,10 @@
 								: i < index
 									? 'border-line-strong text-fg-muted'
 									: 'border-line text-fg-faint'
-						]}>{i + 1}</span
+						]}
 					>
+						{i + 1}
+					</span>
 					{s.label}
 				</button>
 			</li>

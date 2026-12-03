@@ -41,9 +41,9 @@
 				</span>
 			</span>
 			<span class="flex shrink-0 items-baseline gap-4 pl-4 sm:pl-0">
-				<span class="w-14 text-right font-mono text-[12px] text-fg-muted"
-					>{compactTokens(s.tokens.total)}</span
-				>
+				<span class="w-14 text-right font-mono text-[12px] text-fg-muted">
+					{compactTokens(s.tokens.total)}
+				</span>
 				<span class="w-16 text-right font-mono text-[13px] text-fg">{dollars(s.cost)}</span>
 				<span class="flex w-16 justify-end text-[12px] text-fg-faint">
 					{#if s.active}

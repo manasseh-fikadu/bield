@@ -795,9 +795,9 @@
 {#snippet bulkMenu(items: FileEntry[])}
 	<MenuLabel>{items.length} items</MenuLabel>
 	<MenuItem icon={Download} onSelect={() => download(items)}>Download as .tar.gz</MenuItem>
-	<MenuItem icon={FolderInput} onSelect={() => (dialog = { kind: 'move', items })}
-		>Move to…</MenuItem
-	>
+	<MenuItem icon={FolderInput} onSelect={() => (dialog = { kind: 'move', items })}>
+		Move to…
+	</MenuItem>
 	<MenuItem icon={Copy} onSelect={() => (dialog = { kind: 'copy', items })}>Copy to…</MenuItem>
 	<MenuSeparator />
 	<MenuItem danger icon={Trash2} onSelect={() => (dialog = { kind: 'delete', items })}>
@@ -1014,9 +1014,9 @@
 					class="flex items-center gap-2 border-b border-line bg-raised/60 px-3 py-1.5 text-[12px] text-fg-subtle"
 				>
 					<span class="min-w-0 flex-1 truncate">
-						{plural(search.result.entries.length, 'match', 'matches')} for “<span class="text-fg"
-							>{search.query}</span
-						>” in {tildify(search.root, home)}
+						{plural(search.result.entries.length, 'match', 'matches')} for “<span class="text-fg">
+							{search.query}
+						</span>” in {tildify(search.root, home)}
 						{#if search.result.truncated}· showing the first ones{/if}
 					</span>
 					<button type="button" onclick={closeSearch} class="shrink-0 text-fg-muted hover:text-fg">

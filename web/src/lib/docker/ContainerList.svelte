@@ -128,13 +128,14 @@
 										<span class="truncate font-mono text-[12px] leading-4 text-fg-muted">
 											{g.project}
 										</span>
-										<span class="shrink-0 text-[12px] leading-4 text-fg-faint">Compose project</span
-										>
+										<span class="shrink-0 text-[12px] leading-4 text-fg-faint">
+											Compose project
+										</span>
 									{:else}
 										<span class="text-[12px] leading-4 text-fg-muted">Standalone</span>
-										<span class="shrink-0 text-[12px] leading-4 text-fg-faint"
-											>Not in a project</span
-										>
+										<span class="shrink-0 text-[12px] leading-4 text-fg-faint">
+											Not in a project
+										</span>
 									{/if}
 								</span>
 							</th>

@@ -241,8 +241,8 @@
 				href="{resolve('/activity')}?kind=notification"
 				class="text-fg-muted underline hover:text-fg"
 			>
-				activity log</a
-			>.
+				activity log
+			</a>.
 		</p>
 	{/if}
 </Card>

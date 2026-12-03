@@ -173,13 +173,15 @@
 					<a
 						href={resolve('/devices/[id]', { id: enrolled.id })}
 						class="font-medium underline decoration-line-heavy underline-offset-4"
-						>{enrolled.name}</a
-					> is reporting.
+					>
+						{enrolled.name}
+					</a> is reporting.
 				</span>
 			{:else if enrolled}
 				{@render spinner()}
-				<span class="text-fg-muted">{enrolled.name} enrolled. Waiting for its first heartbeat…</span
-				>
+				<span class="text-fg-muted">
+					{enrolled.name} enrolled. Waiting for its first heartbeat…
+				</span>
 			{:else if expired}
 				<span class="text-fg-muted">This command expired.</span>
 				<Button size="xs" onclick={start}>Make a new command</Button>

@@ -193,9 +193,10 @@
 							<span class="font-mono text-[12px]">{tokenHintLabel(t.hint)}</span>
 							· Made by {t.createdBy} on {shortDate(t.createdAt)}
 							·
-							<span title={dateTime(t.expiresAt)}
-								>{t.expired ? 'Expired' : 'Expires'} {shortDate(t.expiresAt)}</span
-							>
+							<span title={dateTime(t.expiresAt)}>
+								{t.expired ? 'Expired' : 'Expires'}
+								{shortDate(t.expiresAt)}
+							</span>
 						</p>
 						{#if t.revokedAt}
 							<p class="text-[12.5px] text-fg-subtle">
@@ -211,8 +212,10 @@
 									{#if t.lastUsedDeviceId}
 										<a
 											href={resolve('/devices/[id]', { id: t.lastUsedDeviceId })}
-											class="text-fg-muted hover:text-fg hover:underline">{t.lastUsedFrom}</a
+											class="text-fg-muted hover:text-fg hover:underline"
 										>
+											{t.lastUsedFrom}
+										</a>
 									{:else}
 										{t.lastUsedFrom}
 									{/if}
@@ -236,8 +239,8 @@
 		<p class="border-t border-line px-4 py-2.5 text-[12.5px] text-fg-subtle">
 			Who made and revoked tokens is in the
 			<a href="{resolve('/activity')}?kind=access" class="text-fg-muted underline hover:text-fg">
-				activity log</a
-			>, and so is each change a token made, under its maker's name.
+				activity log
+			</a>, and so is each change a token made, under its maker's name.
 		</p>
 	{/if}
 </Card>

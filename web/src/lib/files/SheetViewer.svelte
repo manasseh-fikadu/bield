@@ -263,8 +263,10 @@
 											onclick={select}
 											onfocusin={select}
 											onkeydown={onKeydown}
-											class={cellClass(row[c])}>{row[c]?.text}</td
+											class={cellClass(row[c])}
 										>
+											{row[c]?.text}
+										</td>
 									{/if}
 								{/each}
 							</tr>

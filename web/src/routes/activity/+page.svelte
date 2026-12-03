@@ -187,8 +187,10 @@
 										·
 										<a
 											href={resolve('/devices/[id]', { id: e.deviceId })}
-											class="text-fg-subtle hover:text-fg hover:underline">{device}</a
+											class="text-fg-subtle hover:text-fg hover:underline"
 										>
+											{device}
+										</a>
 									{/if}
 									{#if e.actor}
 										· {eventActor(e)}

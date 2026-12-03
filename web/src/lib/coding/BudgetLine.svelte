@@ -36,7 +36,8 @@
 		<a
 			href="{resolve('/settings')}?tab=alerts"
 			class="text-fg-faint underline decoration-line-heavy underline-offset-4 hover:text-fg"
-			>Change</a
 		>
+			Change
+		</a>
 	</AdminOnly>
 </div>

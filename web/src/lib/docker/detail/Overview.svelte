@@ -144,8 +144,8 @@
 				<DataRow label="Image" copy={d.image}>{d.image}</DataRow>
 				<DataRow label="Image ID" copy={d.imageId}>
 					{shortId(d.imageId)}{#if d.imageSize != null}<span class="text-fg-subtle">
-							· {bytes(d.imageSize)}</span
-						>{/if}
+							· {bytes(d.imageSize)}
+						</span>{/if}
 				</DataRow>
 				{#if d.imageDigest}
 					<DataRow label="Digest" copy={d.imageDigest}>
@@ -187,16 +187,17 @@
 				{#if d.state.pid}
 					<DataRow label="Host PID">{d.state.pid}</DataRow>
 				{/if}
-				<DataRow label="Restart policy">{restartPolicyLabel(d.restartPolicy, d.autoRemove)}</DataRow
-				>
+				<DataRow label="Restart policy">
+					{restartPolicyLabel(d.restartPolicy, d.autoRemove)}
+				</DataRow>
 			</dl>
 		</Card>
 		<PortsCard ports={d.ports} />
 		<Card title="Resources">
 			<dl>
-				<DataRow label="Memory limit"
-					>{d.resources.memory ? bytes(d.resources.memory) : 'none'}</DataRow
-				>
+				<DataRow label="Memory limit">
+					{d.resources.memory ? bytes(d.resources.memory) : 'none'}
+				</DataRow>
 				{#if d.resources.memoryReservation}
 					<DataRow label="Reservation">{bytes(d.resources.memoryReservation)}</DataRow>
 				{/if}

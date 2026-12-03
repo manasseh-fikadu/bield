@@ -102,8 +102,9 @@
 				<span>Group</span>
 				<span class="text-right">Average</span>
 				<span class="text-right">Peak</span>
-				<span class="hidden text-right sm:block">{metric === 'cpu' ? 'Avg memory' : 'Avg CPU'}</span
-				>
+				<span class="hidden text-right sm:block">
+					{metric === 'cpu' ? 'Avg memory' : 'Avg CPU'}
+				</span>
 			</div>
 			{#each consumers as c (c.key)}
 				<div class={[cols, 'items-center border-b border-line px-3 py-2 last:border-0']}>

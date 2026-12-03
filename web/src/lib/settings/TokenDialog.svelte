@@ -115,8 +115,10 @@
 			>
 				<code
 					class="min-w-0 flex-1 overflow-x-auto font-mono text-[12.5px] whitespace-nowrap text-fg select-all"
-					aria-label="The token">{made.secret}</code
+					aria-label="The token"
 				>
+					{made.secret}
+				</code>
 				<CopyButton value={made.secret} label="Copy the token" />
 			</div>
 			<div class="space-y-2">
@@ -133,9 +135,9 @@
 				<CodeLine command={envCommand} />
 				<p class="text-[12px] text-fg-subtle">
 					Programs that call the API send it as
-					<code class="font-mono text-[11.5px] text-fg-muted"
-						>Authorization: Bearer &lt;token&gt;</code
-					>.
+					<code class="font-mono text-[11.5px] text-fg-muted">
+						Authorization: Bearer &lt;token&gt;
+					</code>.
 				</p>
 			</div>
 		</div>

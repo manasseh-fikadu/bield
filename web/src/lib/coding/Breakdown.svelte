@@ -131,8 +131,10 @@
 										class={[
 											'min-w-0 break-words text-fg',
 											shown === 'model' && 'font-mono text-[12.5px]'
-										]}>{r.name}</span
+										]}
 									>
+										{r.name}
+									</span>
 									{#if r.hint}
 										<span class="shrink-0 text-[12px] text-fg-faint">{r.hint}</span>
 									{/if}
@@ -154,15 +156,15 @@
 							{#if metric === 'cost'}
 								<td class="{td} text-right font-mono text-fg">{dollars(r.cost)}</td>
 								<td class="{td} text-right font-mono text-fg-muted">{share(r.cost, whole)}</td>
-								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell"
-									>{compactTokens(r.tokens)}</td
-								>
+								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell">
+									{compactTokens(r.tokens)}
+								</td>
 							{:else}
 								<td class="{td} text-right font-mono text-fg">{compactTokens(r.tokens)}</td>
 								<td class="{td} text-right font-mono text-fg-muted">{share(r.tokens, whole)}</td>
-								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell"
-									>{dollars(r.cost)}</td
-								>
+								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell">
+									{dollars(r.cost)}
+								</td>
 							{/if}
 						</tr>
 					{/each}

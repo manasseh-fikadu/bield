@@ -338,13 +338,17 @@
 			<span
 				class="absolute font-mono text-[11px] leading-3.5 whitespace-nowrap text-fg-faint"
 				style:left="{layout.internetLabel.x}px"
-				style:top="{layout.internetLabel.y}px">uplink</span
+				style:top="{layout.internetLabel.y}px"
 			>
+				uplink
+			</span>
 			<span
 				class="absolute font-mono text-[11px] leading-3.5 whitespace-nowrap text-fg-faint"
 				style:left="{layout.relayLabel.x}px"
-				style:top="{layout.relayLabel.y}px">{relayLabel}</span
+				style:top="{layout.relayLabel.y}px"
 			>
+				{relayLabel}
+			</span>
 			{#each layout.drops as drop (drop.id)}
 				{@const d = byId.get(drop.id)}
 				{#if d}

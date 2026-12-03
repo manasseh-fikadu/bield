@@ -42,9 +42,9 @@
 	<a href={resolve('/')} class="flex h-10 shrink-0 items-center gap-2.5 rounded-md px-2.5">
 		<Logo class="size-5 shrink-0 text-fg" />
 		<span class="min-w-0">
-			<span class="block truncate text-[14px] leading-4.5 font-semibold tracking-[-0.01em] text-fg"
-				>{live.name}</span
-			>
+			<span class="block truncate text-[14px] leading-4.5 font-semibold tracking-[-0.01em] text-fg">
+				{live.name}
+			</span>
 			{#if domain}
 				<span class="block truncate font-mono text-[11px] leading-3.5 text-fg-faint">{domain}</span>
 			{/if}

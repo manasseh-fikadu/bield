@@ -89,8 +89,10 @@
 					{#if device.ssh?.state === 'host-key-changed'}
 						Bield won't log in until an admin trusts the new key, on <a
 							href="{resolve('/devices/[id]', { id: device.id })}#ssh"
-							class="text-fg underline underline-offset-4">its page</a
-						>.
+							class="text-fg underline underline-offset-4"
+						>
+							its page
+						</a>.
 					{:else}
 						Files open again once it's back on the tailnet.
 					{/if}

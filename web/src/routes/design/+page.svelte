@@ -215,8 +215,10 @@
 						onclick={() => {
 							dialogOpen = false;
 							toast('Device updated');
-						}}>Save</Button
+						}}
 					>
+						Save
+					</Button>
 				{/snippet}
 			</Dialog>
 			<Menu align="start">

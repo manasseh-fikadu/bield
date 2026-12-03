@@ -52,8 +52,9 @@
 			<span class="mt-0.5 block truncate">{me.login}</span>
 		{/if}
 		{#if me?.device}
-			<span class="mt-0.5 block truncate font-mono text-[11px] text-fg-faint">from {me.device}</span
-			>
+			<span class="mt-0.5 block truncate font-mono text-[11px] text-fg-faint">
+				from {me.device}
+			</span>
 		{/if}
 	</MenuLabel>
 	<MenuSeparator />

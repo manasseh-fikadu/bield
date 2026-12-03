@@ -333,8 +333,10 @@
 						class="mt-3"
 						variant="primary"
 						icon={plusIcon}
-						onclick={() => open(device.id, { plain: !tmux })}>Open a terminal</Button
+						onclick={() => open(device.id, { plain: !tmux })}
 					>
+						Open a terminal
+					</Button>
 				</EmptyState>
 			{:else}
 				<EmptyState
@@ -346,8 +348,10 @@
 					{#if device.ssh?.state === 'host-key-changed'}
 						Bield won't log in until an admin trusts the new key, on <a
 							href="{resolve('/devices/[id]', { id: device.id })}#ssh"
-							class="text-fg underline underline-offset-4">its page</a
-						>.
+							class="text-fg underline underline-offset-4"
+						>
+							its page
+						</a>.
 					{:else}
 						Terminals open again once it's back on the tailnet.
 					{/if}
@@ -501,8 +505,10 @@
 									open(deviceId, { session: s.name });
 									sessionsOpen = false;
 								}
-							}}>Attach</Button
+							}}
 						>
+							Attach
+						</Button>
 						<Button size="xs" variant="ghost" onclick={() => (ending = s.name)}>End</Button>
 					{/if}
 				</li>

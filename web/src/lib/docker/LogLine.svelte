@@ -52,9 +52,9 @@
 	>
 		{#each pieces as p, i (i)}
 			{#if p.mark}
-				<mark class="rounded-[2px] bg-amber/35 text-inherit" style={p.css || undefined}
-					>{p.text}</mark
-				>
+				<mark class="rounded-[2px] bg-amber/35 text-inherit" style={p.css || undefined}>
+					{p.text}
+				</mark>
 			{:else if p.css}
 				<span style={p.css}>{p.text}</span>
 			{:else}
@@ -63,8 +63,8 @@
 		{/each}
 		{#if entry.cut > 0}
 			<span class="text-fg-faint select-none">
-				… and {entry.cut.toLocaleString()} more characters</span
-			>
+				… and {entry.cut.toLocaleString()} more characters
+			</span>
 		{/if}
 	</span>
 </div>

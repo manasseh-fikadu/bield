@@ -68,9 +68,9 @@
 	{@const inodes = fs.inodes > 0 ? usedPercent(fs.inodesUsed, fs.inodes) : null}
 	<span class="min-w-0">
 		<span class="flex min-w-0 items-baseline gap-2">
-			<span class="truncate font-mono text-[13px] leading-5 text-fg" title={fs.mount}
-				>{fs.mount}</span
-			>
+			<span class="truncate font-mono text-[13px] leading-5 text-fg" title={fs.mount}>
+				{fs.mount}
+			</span>
 			<span class="shrink-0 text-[12px] leading-5 text-fg-faint">{fs.type}</span>
 		</span>
 		<Meter value={used} class="mt-1.5" />

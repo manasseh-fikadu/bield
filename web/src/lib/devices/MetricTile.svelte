@@ -36,8 +36,9 @@
 			>
 				<span
 					class="hidden opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 sm:inline"
-					>What's using it</span
 				>
+					What's using it
+				</span>
 				<ChevronRight class="size-3.5" />
 			</span>
 		{/if}

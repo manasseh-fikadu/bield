@@ -134,8 +134,9 @@
 						<a
 							href={resolve('/devices')}
 							class="mt-2 block text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
-							>See the devices</a
 						>
+							See the devices
+						</a>
 					{/snippet}
 				</AdminOnly>
 			</EmptyState>

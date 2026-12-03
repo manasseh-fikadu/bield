@@ -276,8 +276,8 @@
 			{@render bar(g[metric])}
 			<div class="mt-1 truncate text-[11.5px] text-fg-subtle">
 				{plural(g.procs, 'process', 'processes')}{#if g.top.length}<span class="text-fg-faint">
-						· {g.top.join(', ')}</span
-					>{/if}
+						· {g.top.join(', ')}
+					</span>{/if}
 			</div>
 		</div>
 		{@render values(g.cpu, g.mem)}

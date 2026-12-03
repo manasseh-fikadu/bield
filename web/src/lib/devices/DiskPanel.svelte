@@ -208,9 +208,9 @@
 					<span class="text-right num text-[12.5px] text-fg">
 						{bytes(f.size)}
 						{#if shown.size > 0}
-							<span class="block text-[11px] text-fg-faint"
-								>{percent(usedPercent(f.size, shown.size))}</span
-							>
+							<span class="block text-[11px] text-fg-faint">
+								{percent(usedPercent(f.size, shown.size))}
+							</span>
 						{/if}
 					</span>
 					<a

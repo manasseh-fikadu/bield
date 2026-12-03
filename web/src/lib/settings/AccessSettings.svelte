@@ -433,9 +433,9 @@
 
 	<Card title="Tailscale" description="How Bield joins your tailnet.">
 		<dl>
-			<DataRow label="Mode"
-				>{view.tailscale === TailscaleModeEmbedded ? 'Embedded' : 'Host'}</DataRow
-			>
+			<DataRow label="Mode">
+				{view.tailscale === TailscaleModeEmbedded ? 'Embedded' : 'Host'}
+			</DataRow>
 		</dl>
 		<p class="px-4 py-3 text-[13px] text-fg-subtle">
 			{view.tailscale === TailscaleModeEmbedded

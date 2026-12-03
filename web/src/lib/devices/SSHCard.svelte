@@ -192,12 +192,13 @@
 				/>
 			</Field>
 		{/if}
-		<Button type="submit" variant="primary" size="md" class="h-9" loading={busy === 'save'}
-			>{submit}</Button
-		>
+		<Button type="submit" variant="primary" size="md" class="h-9" loading={busy === 'save'}>
+			{submit}
+		</Button>
 		{#if editing}
-			<Button size="md" class="h-9" variant="ghost" onclick={() => (editing = false)}>Cancel</Button
-			>
+			<Button size="md" class="h-9" variant="ghost" onclick={() => (editing = false)}>
+				Cancel
+			</Button>
 		{/if}
 	</form>
 	{#if portError}
@@ -340,9 +341,9 @@
 							<dd class="inline text-fg">{ssh.offeredKey}</dd>
 						</div>
 					</dl>
-					<Button size="xs" disabled={!ssh.offeredKey} onclick={() => ask('trust')}
-						>Trust the new key</Button
-					>
+					<Button size="xs" disabled={!ssh.offeredKey} onclick={() => ask('trust')}>
+						Trust the new key
+					</Button>
 				</div>
 			{/if}
 			{#if ssh.state === 'failing' && ssh.policy}
@@ -461,8 +462,9 @@
 			</p>
 			<p>
 				Compare it with the machine's own, which
-				<code class="font-mono text-[12px] text-fg">ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub</code
-				>
+				<code class="font-mono text-[12px] text-fg">
+					ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub
+				</code>
 				lists there. If the machine offers another key by the time you confirm, Bield refuses and shows
 				you the new one.
 			</p>

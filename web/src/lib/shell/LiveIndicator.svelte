@@ -24,8 +24,8 @@
 	></span>
 	<!-- Only the state is announced: the time next to it changes with every snapshot. -->
 	<span class="hidden md:inline">
-		<span class={[live.connection === 'reconnecting' && 'text-amber']} role="status"
-			>{labels[live.connection]}</span
-		>{#if live.receivedAt > 0}, updated {timeOfDay(live.receivedAt)}{/if}
+		<span class={[live.connection === 'reconnecting' && 'text-amber']} role="status">
+			{labels[live.connection]}
+		</span>{#if live.receivedAt > 0}, updated {timeOfDay(live.receivedAt)}{/if}
 	</span>
 </div>

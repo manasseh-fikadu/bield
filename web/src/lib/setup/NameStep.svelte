@@ -78,8 +78,9 @@
 				<a
 					href="{resolve('/settings')}?tab=access"
 					class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
-					>Settings</a
-				>.
+				>
+					Settings
+				</a>.
 			</p>
 		{:catch err}
 			<p class="p-4 text-[13px] text-red-fg">

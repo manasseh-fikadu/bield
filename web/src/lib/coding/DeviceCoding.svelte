@@ -159,8 +159,10 @@
 			<button
 				type="button"
 				class="text-fg underline underline-offset-4"
-				onclick={() => poll.reload()}>Try again</button
+				onclick={() => poll.reload()}
 			>
+				Try again
+			</button>
 		</p>
 	{:else if !enabled}
 		<div class="space-y-2 px-4 py-4 text-[13px] leading-5 text-fg-muted">
@@ -182,8 +184,10 @@
 					{:else if !device.agent}
 						Install it from the <a
 							href={resolve('/devices/agents')}
-							class="text-fg underline decoration-line-heavy underline-offset-4">Agents</a
-						> page first.
+							class="text-fg underline decoration-line-heavy underline-offset-4"
+						>
+							Agents
+						</a> page first.
 					{/if}
 				</p>
 				{#snippet fallback()}
@@ -214,8 +218,10 @@
 				{/if}
 				<a
 					href={resolve('/devices/agents')}
-					class="text-fg underline decoration-line-heavy underline-offset-4">Agents</a
-				> page.
+					class="text-fg underline decoration-line-heavy underline-offset-4"
+				>
+					Agents
+				</a> page.
 			</p>
 		{/if}
 		{#if summary && hasNotes}
@@ -279,8 +285,9 @@
 				<a
 					href={resolve('/devices/coding')}
 					class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
-					>AI usage on every device</a
 				>
+					AI usage on every device
+				</a>
 			</p>
 		{:else if !builtIn || reported}
 			<p class="px-4 py-4 text-[13px] leading-5 text-fg-muted">

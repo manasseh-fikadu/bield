@@ -115,8 +115,10 @@
 {#snippet agentsLink(text = 'Agents')}
 	<a
 		href={resolve('/devices/agents')}
-		class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg">{text}</a
+		class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
 	>
+		{text}
+	</a>
 {/snippet}
 
 {#snippet stat(label: string, value: string, sub?: string, tone = 'text-fg', onclick?: () => void)}
@@ -181,8 +183,9 @@
 				filled
 			/>
 			<span class="text-[13px] leading-5 font-medium text-fg">{a.title.replace(/\.?$/, '.')}</span>
-			<span class="min-w-0 flex-1 basis-60 text-[13px] leading-5 text-fg-muted">{alertLine(a)}</span
-			>
+			<span class="min-w-0 flex-1 basis-60 text-[13px] leading-5 text-fg-muted">
+				{alertLine(a)}
+			</span>
 			<AlertActions alert={a} plain />
 		</div>
 	{:else}
@@ -191,9 +194,9 @@
 				<StatusDot status={device.status} quiet={!device.online} />
 				<span class="text-[13px] leading-5 font-medium text-fg">{device.statusReason}</span>
 				{#if !device.online && device.lastSeen}
-					<span class="text-[13px] leading-5 text-fg-muted"
-						>Last seen {ago(device.lastSeen, now)}.</span
-					>
+					<span class="text-[13px] leading-5 text-fg-muted">
+						Last seen {ago(device.lastSeen, now)}.
+					</span>
 				{/if}
 			</div>
 		{/if}
@@ -332,9 +335,9 @@
 			<div class="flex flex-col gap-2.25 px-4 py-3.5">
 				<h2 class="pb-0.75 text-[13px] leading-5 font-medium text-fg">Tailscale</h2>
 				<dl class="contents">
-					<DataRow flat label="Tailnet IP" copy={tailnetIP(device)}
-						>{tailnetIP(device) ?? '—'}</DataRow
-					>
+					<DataRow flat label="Tailnet IP" copy={tailnetIP(device)}>
+						{tailnetIP(device) ?? '—'}
+					</DataRow>
 					{#if ipv6(device) && ipv6(device) !== tailnetIP(device)}
 						<DataRow flat label="IPv6" copy={ipv6(device)}>{ipv6(device)}</DataRow>
 					{/if}
@@ -351,8 +354,9 @@
 							<a
 								href={resolve('/devices/relay')}
 								class="underline decoration-line-heavy underline-offset-4 hover:text-fg"
-								>try a peer relay</a
 							>
+								try a peer relay
+							</a>
 						{/if}
 					</DataRow>
 					{#if device.path.endpoint}
@@ -369,8 +373,9 @@
 						<DataRow flat label="RTT">
 							{device.path.unanswered ? 'no reply' : latency(device.path.rttMs)}
 						</DataRow>
-						<DataRow flat label="Traffic">↓{bytes(device.rxBytes)} ↑{bytes(device.txBytes)}</DataRow
-						>
+						<DataRow flat label="Traffic">
+							↓{bytes(device.rxBytes)} ↑{bytes(device.txBytes)}
+						</DataRow>
 					{/if}
 					{#if device.exitNode}
 						<DataRow flat label="Exit node">Bield's traffic</DataRow>
@@ -471,8 +476,10 @@
 	<EmptyState title="No device here" icon={Monitor}>
 		It may have left the tailnet. <a
 			href={resolve('/devices')}
-			class="text-fg underline underline-offset-4">See every device</a
-		>.
+			class="text-fg underline underline-offset-4"
+		>
+			See every device
+		</a>.
 	</EmptyState>
 {:else}
 	<div class="space-y-6 p-4 sm:p-6">

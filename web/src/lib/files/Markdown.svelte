@@ -49,8 +49,9 @@
 		{#if node.type === 'text'}
 			{node.text}
 		{:else if node.type === 'code'}
-			<code class="rounded bg-hover px-1.5 py-0.5 font-mono text-[0.86em] text-fg">{node.text}</code
-			>
+			<code class="rounded bg-hover px-1.5 py-0.5 font-mono text-[0.86em] text-fg">
+				{node.text}
+			</code>
 		{:else if node.type === 'image'}
 			{#if node.src}
 				<img
@@ -70,8 +71,10 @@
 					href={node.href}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="text-blue-fg underline-offset-2 hover:underline">{@render spans(node.children)}</a
+					class="text-blue-fg underline-offset-2 hover:underline"
 				>
+					{@render spans(node.children)}
+				</a>
 			{:else}
 				<span class="text-blue-fg">{@render spans(node.children)}</span>
 			{/if}

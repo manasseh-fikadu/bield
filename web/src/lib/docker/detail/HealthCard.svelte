@@ -59,9 +59,9 @@
 				{#if command}
 					<div class="flex items-start gap-1">
 						<code class="min-w-0 flex-1 font-mono text-[12.5px] break-all text-fg">{command}</code>
-						<span class="-my-1 -mr-2 shrink-0"
-							><CopyButton value={command} label="Copy command" /></span
-						>
+						<span class="-my-1 -mr-2 shrink-0">
+							<CopyButton value={command} label="Copy command" />
+						</span>
 					</div>
 				{/if}
 				{#if facts.length > 0}

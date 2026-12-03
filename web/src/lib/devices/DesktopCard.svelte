@@ -240,9 +240,9 @@
 				{#if desktop.state === 'unavailable'}
 					<p class="flex items-start gap-2 text-fg-subtle">
 						<CircleAlert class="mt-0.5 size-3.5 shrink-0" />
-						<span class="min-w-0 break-words"
-							>{desktop.reason ?? "This device's desktop can't open."}</span
-						>
+						<span class="min-w-0 break-words">
+							{desktop.reason ?? "This device's desktop can't open."}
+						</span>
 					</p>
 				{:else if desktop.state === 'not-installed' && virtual}
 					<p>
@@ -293,9 +293,9 @@
 						{#if virtual.running}
 							<Button onclick={() => (stopOpen = true)}>Stop</Button>
 						{/if}
-						<Button variant="ghost" onclick={() => ((removed = null), (removeOpen = true))}
-							>Remove</Button
-						>
+						<Button variant="ghost" onclick={() => ((removed = null), (removeOpen = true))}>
+							Remove
+						</Button>
 					</div>
 				{/if}
 				{#if desktop.server === 'GNOME Remote Desktop' && desktop.state === 'ready'}
@@ -327,9 +327,9 @@
 >
 	{#snippet footer()}
 		<Button variant="ghost" onclick={() => (confirmOff = false)}>Cancel</Button>
-		<Button variant="danger" loading={busy === 'toggle'} onclick={() => apply(false)}
-			>Turn off</Button
-		>
+		<Button variant="danger" loading={busy === 'toggle'} onclick={() => apply(false)}>
+			Turn off
+		</Button>
 	{/snippet}
 	<p class="text-[13px] text-fg-muted">
 		Admins can't open it again until someone turns it back on.

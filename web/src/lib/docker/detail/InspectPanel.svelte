@@ -144,8 +144,9 @@
 			{:else}
 				<code
 					class="block w-max min-w-full p-4 font-mono text-[12px] leading-[1.6] whitespace-pre text-fg-muted"
-					>{#each tokens as t, i (i)}<span class={kindClass[t.kind]}>{t.text}</span>{/each}</code
 				>
+					{#each tokens as t, i (i)}<span class={kindClass[t.kind]}>{t.text}</span>{/each}
+				</code>
 			{/if}
 		</div>
 	{/if}

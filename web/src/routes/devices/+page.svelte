@@ -152,8 +152,10 @@
 	Bield measures the machine it runs on. Install the
 	<a
 		href={resolve('/devices/agents')}
-		class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg">agent</a
-	> on the others to see their CPU, memory and disk.
+		class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
+	>
+		agent
+	</a> on the others to see their CPU, memory and disk.
 </p>
 {#if onDERP}
 	<p class="mt-2 text-[13px] text-fg-subtle">
@@ -162,8 +164,9 @@
 		<a
 			href={resolve('/devices/relay')}
 			class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
-			>peer relay</a
 		>
+			peer relay
+		</a>
 		might make {onDERP === 1 ? 'it' : 'them'} faster.
 	</p>
 {/if}
