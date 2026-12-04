@@ -292,6 +292,22 @@ export const overscan = 12;
 /** How many lines to draw at most when lines wrap, whose heights can't be known. */
 export const wrapWindow = 2_000;
 
+/** How many characters "… and 1,234 more characters" after a cut line takes, at most. */
+const cutNoteChars = 32;
+
+/**
+ * How many characters wide the widest of the lines is, with the note after a
+ * cut one. Lines that don't wrap are as wide as this, so the box keeps its
+ * width while rows come and go from the ones drawn.
+ */
+export function widestLine(lines: readonly LogEntry[]): number {
+	let widest = 0;
+	for (const e of lines) {
+		widest = Math.max(widest, e.p.length + (e.cut > 0 ? cutNoteChars : 0));
+	}
+	return widest;
+}
+
 /** The rows to draw when the box is scrolled to `scrollTop` and `viewport` pixels tall. */
 export function scrollRange(
 	scrollTop: number,

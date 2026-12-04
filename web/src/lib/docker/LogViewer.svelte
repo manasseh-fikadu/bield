@@ -34,6 +34,7 @@
 		sinceOptions,
 		tailOptions,
 		tailRange,
+		widestLine,
 		wrapWindow,
 		type LogEntry
 	} from './logs.js';
@@ -59,8 +60,6 @@
 
 	/** How many more lines a click on "earlier lines" draws when lines wrap. */
 	const wrapStep = 1_000;
-	/** How far from the end a scroll may stop and still be following. */
-	const followSlack = 40;
 	/** The space above and below the lines, in pixels. */
 	const gap = 8;
 
@@ -94,6 +93,12 @@
 	const wantStdout = $derived(tty || stdout);
 	const wantStderr = $derived(tty || stderr);
 
+	// A prop is read through its parent's expression, such as `row.name` of a row that a poll
+	// replaces every few seconds. The stream would start over with each new row, so it follows
+	// these, which only change when the value does.
+	const streamDevice = $derived(deviceId);
+	const streamContainer = $derived(container);
+
 	// A new stream for another container, or for other choices.
 	$effect(() => {
 		const query: StreamQuery = {
@@ -102,8 +107,8 @@
 			stdout: wantStdout,
 			stderr: wantStderr
 		};
-		const device = deviceId;
-		const name = container;
+		const device = streamDevice;
+		const name = streamContainer;
 		follow = true;
 		frozen = null;
 		wrapCap = wrapWindow;
@@ -150,6 +155,21 @@
 	const drawn = $derived(
 		wrap.value ? rows.slice(rows.length - Math.min(rows.length, wrapCap)) : rows.slice(start, end)
 	);
+	const showTimes = $derived(embedded || timestamps.value);
+	/**
+	 * How wide unwrapped lines are, from the widest of all of them rather than of the rows drawn,
+	 * which would change the width, and lose the place of a reader scrolled sideways, as rows go by.
+	 */
+	const linesWidth = $derived.by(() => {
+		if (wrap.value) {
+			return undefined;
+		}
+		// What a row has besides its text: w-14 or pl-4, "14:05:09.007" with pr-3, pr-3, and the
+		// space LogLine's markup leaves after the text.
+		const chars = widestLine(rows) + 1 + (showTimes ? 12 : 0);
+		const rem = (embedded ? 1 : 3.5) + (showTimes ? 0.75 : 0) + 0.75;
+		return `max(100%, calc(${chars}ch + ${rem}rem))`;
+	});
 	/** Lines that arrived while the view was frozen. */
 	const fresh = $derived(frozen ? stream.received - frozenAt : 0);
 
@@ -158,6 +178,8 @@
 			follow = false;
 			frozen = stream.lines;
 			frozenAt = stream.received;
+			// The scroll that made this may not have been seen yet, and the rows to draw come from it.
+			scrollTop = scroller?.scrollTop ?? scrollTop;
 		}
 	}
 
@@ -181,16 +203,37 @@
 			return;
 		}
 		scrollTop = el.scrollTop;
-		if (follow && Math.abs(el.scrollTop - lastAuto) < 2) {
-			// This is the scroll to the end that the effect above made.
-			return;
-		}
 		const away = el.scrollHeight - el.scrollTop - el.clientHeight;
-		if (follow && away > followSlack) {
-			pause();
-		} else if (!follow && away < 2) {
+		if (follow) {
+			// Lines arrive every few dozen milliseconds and each batch scrolls to the end, so a
+			// slow scroll never gets far from it. Any move up that this component didn't make
+			// is the reader's. The browser moves it up too when the lines get shorter, but that
+			// leaves it at the end.
+			if (el.scrollTop < lastAuto - 1 && away > 1) {
+				pause();
+			}
+		} else if (away < 2) {
 			// Back at the end: follow again.
 			resumeFollow();
+		}
+	}
+
+	// A wheel or a key says the reader is going up before the scroll it makes is seen, which
+	// may be after the next lines have scrolled back to the end.
+	function onwheel(e: WheelEvent) {
+		if (e.deltaY < 0 && !e.ctrlKey && scroller && scroller.scrollTop > 0) {
+			pause();
+		}
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		const up =
+			e.key === 'ArrowUp' ||
+			e.key === 'PageUp' ||
+			e.key === 'Home' ||
+			(e.key === ' ' && e.shiftKey);
+		if (up && scroller && scroller.scrollTop > 0) {
+			pause();
 		}
 	}
 
@@ -361,12 +404,14 @@
 
 	<div class={['relative', embedded && 'min-h-0 flex-1']}>
 		<!-- A box that scrolls has to take the keyboard, and a log is read with it. -->
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 		<div
 			bind:this={scroller}
 			bind:clientHeight={viewport}
 			bind:clientWidth={boxWidth}
 			{onscroll}
+			{onwheel}
+			{onkeydown}
 			role="log"
 			aria-label="Logs of {container}"
 			aria-live="off"
@@ -411,6 +456,7 @@
 			{:else}
 				<div
 					class="w-max min-w-full"
+					style:min-width={linesWidth}
 					style:padding-top="{gap + start * rowHeight}px"
 					style:padding-bottom="{gap + Math.max(0, rows.length - end) * rowHeight}px"
 				>

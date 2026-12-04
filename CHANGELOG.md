@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Fixed
+
+- A container's logs beside the Docker list no longer start over every five seconds, flashing "Loading logs…" each time. Scrolling up through a busy log now stops following at once, instead of being pulled back to the end by each new line, and with Wrap off the lines keep their width, so a long line read sideways doesn't jump back to the left edge ([#137](https://github.com/manasseh-fikadu/bield/issues/137)).
+
 ## 0.8.1 - 2026-12-03
 
 This release lets admins stop or restart what's using a machine, and shows what fills its disks, over the SSH access Bield already has. The agent and the database are unchanged.

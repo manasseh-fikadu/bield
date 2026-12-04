@@ -18,6 +18,7 @@ import {
 	tailRange,
 	takeRepeat,
 	timeKey,
+	widestLine,
 	type LogEntry
 } from './logs.js';
 
@@ -443,6 +444,23 @@ describe('logTime', () => {
 
 	test('a time that makes no sense is shown as it is', () => {
 		expect(logTime('soon')).toBe('soon');
+	});
+});
+
+describe('widestLine', () => {
+	test('is the longest text, without escape codes', () => {
+		expect(widestLine(entries('ab', '\x1b[31mabcd\x1b[0m', 'abc'))).toBe(4);
+	});
+
+	test('counts the note after a cut line', () => {
+		const cut = makeEntry(1, line('x'.repeat(maxLineChars + 10)));
+		expect(widestLine([cut])).toBeGreaterThan(
+			maxLineChars + ' … and 10 more characters'.length - 1
+		);
+	});
+
+	test('no lines are no width', () => {
+		expect(widestLine([])).toBe(0);
 	});
 });
 
