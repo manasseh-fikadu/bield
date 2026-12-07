@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.5.0"
+AGENT_VERSION="1.5.1"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -1125,8 +1125,16 @@ for d in sys.argv[2:]:
     for path in walk(d):
         sid = os.path.basename(path)[:-3]
         try:
-            c = sqlite3.connect("file:" + urllib.parse.quote(path) + "?mode=ro", uri=True, timeout=2)
-            tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = ?", ("table",))}
+            uri = "file:" + urllib.parse.quote(path) + "?mode=ro"
+            try:
+                c = sqlite3.connect(uri, uri=True, timeout=2)
+                tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = ?", ("table",))}
+            except sqlite3.OperationalError:
+                # A read-only connection can not open a WAL database whose -wal and -shm files are
+                # missing, as Antigravity leaves them. immutable=1 reads it without them, but would
+                # miss a write in the -wal file, so it is only the fallback.
+                c = sqlite3.connect(uri + "&immutable=1", uri=True, timeout=2)
+                tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = ?", ("table",))}
             fallback = int(os.stat(path).st_mtime * 1000)
             gens = []
             if "gen_metadata" in tables:

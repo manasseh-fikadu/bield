@@ -13,6 +13,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - In host mode, the network map no longer reports no internet uplink or home relay when the Headscale DERP/STUN server runs on the same machine, for example in Docker, Bield runs without elevated network privileges and no exit node is in use.
 - A container's logs beside the Docker list no longer start over every five seconds, flashing "Loading logs…" each time. Scrolling up through a busy log now stops following at once, instead of being pulled back to the end by each new line, and with Wrap off the lines keep their width, so a long line read sideways doesn't jump back to the left edge ([#137](https://github.com/manasseh-fikadu/bield/issues/137)).
 - The filters above the activity log keep each label on one line. "VS Code" no longer wraps and "Services and processes" is no longer cut off; when they don't fit, the row scrolls sideways ([#145](https://github.com/manasseh-fikadu/bield/issues/145)).
+- Antigravity's usage is read on macOS, with agent 1.5.1. The machine's card said the agent couldn't read Antigravity's files, since the Python that comes with macOS can't open its conversations read-only when they have no `-wal` and `-shm` files next to them ([#139](https://github.com/manasseh-fikadu/bield/issues/139)).
 
 ## 0.8.1 - 2026-12-03
 

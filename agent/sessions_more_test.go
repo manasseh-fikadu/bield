@@ -133,6 +133,7 @@ def usage(i, o, cw, cr, r, rid, model=0): return (num(1, model) if model else b"
 a, b = sys.argv[1], sys.argv[2]
 os.makedirs(a); os.makedirs(b)
 c = sqlite3.connect(a + "/conv-1.db")
+c.execute("PRAGMA journal_mode = wal")
 c.executescript("CREATE TABLE gen_metadata (idx INTEGER, data BLOB); CREATE TABLE steps (idx INTEGER, metadata BLOB); CREATE TABLE trajectory_metadata_blob (data BLOB);")
 gen = raw(1, raw(4, usage(100, 40, 5, 20, 10, "response-1")) + text(19, "Gemini 3 Pro") + raw(9, raw(4, num(1, secs(17, 5)))))
 c.execute("INSERT INTO gen_metadata VALUES (0, ?)", (gen,))
@@ -144,12 +145,17 @@ c.execute("INSERT INTO steps VALUES (1, NULL)")
 c.execute("INSERT INTO steps VALUES (2, ?)", (raw(9, usage(50, 5, 0, 0, 0, "response-2", 1026)),))
 c.execute("INSERT INTO trajectory_metadata_blob VALUES (?)", (raw(2, num(1, secs(18, 30))),))
 c.commit(); c.close()
+# Antigravity's databases are in WAL mode, and macOS's SQLite keeps the -wal and -shm files after
+# closing, which a conversation often doesn't have, as when it was copied.
+for x in ("-wal", "-shm"):
+    if os.path.exists(a + "/conv-1.db" + x): os.remove(a + "/conv-1.db" + x)
 shutil.copy(a + "/conv-1.db", b + "/conv-1-copy.db")
 open(a + "/broken.db", "w").write("not a database")
 `
 
 // Antigravity's conversations, read with python3: a response in a step and in its generation, or
-// in a copy of the conversation, counts once. A database that can't be read leaves the rest counted.
+// in a copy of the conversation, counts once. A WAL database without its -wal and -shm files is
+// read, and a database that can't be read leaves the rest counted.
 func TestSessions_antigravity(t *testing.T) {
 	requireShell(t)
 	home := t.TempDir()
