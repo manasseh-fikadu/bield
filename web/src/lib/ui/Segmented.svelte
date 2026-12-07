@@ -34,7 +34,7 @@
 		<RadioGroup.Item
 			value={o.value}
 			aria-label={option ? o.label : undefined}
-			class="flex h-full items-center rounded-[4px] px-2.25 text-[12px] leading-4 text-fg-muted transition-colors hover:text-fg data-[state=checked]:bg-hover data-[state=checked]:font-medium data-[state=checked]:text-fg"
+			class="flex h-full items-center rounded-[4px] px-2.25 text-[12px] leading-4 whitespace-nowrap text-fg-muted transition-colors hover:text-fg data-[state=checked]:bg-hover data-[state=checked]:font-medium data-[state=checked]:text-fg"
 		>
 			{#if option}
 				{@render option(o)}

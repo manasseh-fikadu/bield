@@ -12,6 +12,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - In host mode, the network map no longer reports no internet uplink or home relay when the Headscale DERP/STUN server runs on the same machine, for example in Docker, Bield runs without elevated network privileges and no exit node is in use.
 - A container's logs beside the Docker list no longer start over every five seconds, flashing "Loading logs…" each time. Scrolling up through a busy log now stops following at once, instead of being pulled back to the end by each new line, and with Wrap off the lines keep their width, so a long line read sideways doesn't jump back to the left edge ([#137](https://github.com/manasseh-fikadu/bield/issues/137)).
+- The filters above the activity log keep each label on one line. "VS Code" no longer wraps and "Services and processes" is no longer cut off; when they don't fit, the row scrolls sideways ([#145](https://github.com/manasseh-fikadu/bield/issues/145)).
 
 ## 0.8.1 - 2026-12-03
 
