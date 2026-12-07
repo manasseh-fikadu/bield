@@ -1045,15 +1045,31 @@ for q in sys.argv[2:]:
 # Antigravity keeps each conversation in SQLite, with what a request used in protobuf, which only
 # Python reads here. It prints the usage lines of the awk programs (R and M) for every database
 # under the directories it is given. A backup or a copy of a conversation holds the same responses,
-# so a response counts once, by its ID. Field numbers and models as in T3 Code (MIT).
+# so a response counts once, by its ID. A request that has only a model number takes the name that
+# other requests give that number, then the one in MODELS. Field numbers, models and the names they
+# are priced under as in T3 Code (MIT).
 # shellcheck disable=SC2016
-AG_PY='import os, sqlite3, sys, time, urllib.parse
+AG_PY='import os, re, sqlite3, sys, time, urllib.parse
 cutoff = int(sys.argv[1])
 MODELS = {246: "gemini-2.5-pro", 312: "gemini-2.5-flash", 313: "gemini-2.5-flash-thinking", 329: "gemini-2.5-flash-thinking",
   330: "gemini-2.5-flash-lite", 281: "claude-sonnet-4", 282: "claude-sonnet-4", 290: "claude-opus-4", 291: "claude-opus-4",
-  333: "claude-sonnet-4-5", 334: "claude-sonnet-4-5", 340: "claude-haiku-4-5", 341: "claude-haiku-4-5", 1026: "claude-opus-4-6",
-  1035: "claude-sonnet-4-6", 1016: "gemini-3.1-pro", 1036: "gemini-3.1-pro", 1037: "gemini-3.1-pro",
-  1018: "gemini-3-flash-preview", 1084: "gemini-3-flash-preview", 1047: "gemini-3-flash-preview"}
+  333: "claude-sonnet-4-5", 334: "claude-sonnet-4-5", 340: "claude-haiku-4-5", 341: "claude-haiku-4-5", 342: "gpt-oss-120b-medium",
+  1026: "claude-opus-4-6", 1035: "claude-sonnet-4-6", 1016: "gemini-3.1-pro", 1036: "gemini-3.1-pro", 1037: "gemini-3.1-pro",
+  1018: "gemini-3-flash-preview", 1084: "gemini-3-flash-preview", 1047: "gemini-3-flash-preview", 1020: "gemini-3.5-flash-medium",
+  1021: "gemini-3.1-flash-image", 1050: "gemini-3.1-flash-lite", 1071: "gemini-3.6-flash-high", 1072: "gemini-3.6-flash-medium",
+  1073: "gemini-3.6-flash-low", 1132: "gemini-3.5-flash-high", 1133: "gemini-3.5-flash-high", 1187: "gemini-3.5-flash-extra-low",
+  1196: "gemini-3.6-flash", 1266: "gemini-3.6-flash", 1298: "gemini-3.7-flash-high", 1299: "gemini-3.7-flash-medium",
+  1300: "gemini-3.7-flash-low", 1301: "gemini-3.7-flash-tiered", 1318: "gemini-3.8-flash-high", 1319: "gemini-3.8-flash-medium",
+  1320: "gemini-3.8-flash-low", 1322: "gemini-3.8-flash-tiered", 1402: "claude-opus-5-5", 1417: "gemini-4-argon",
+  1418: "gemini-4-argon", 1419: "gemini-4-argon", 1427: "gemini-4-carbon", 1437: "gemini-4-carbon", 1525: "gemini-4-hydrogen",
+  1526: "gemini-4-hydrogen", 1527: "gemini-4-hydrogen", 1532: "gemini-4-neon", 1533: "gemini-4-neon",
+  1537: "gemini-pro-orchestrator-neon", 1667: "gemini-pro-orchestrator", 1669: "gemini-4-hydrogen-orchestrator",
+  1681: "gemini-pro-orchestrator-argon"}
+RATED = {"gemini-3.7-flash-safety-le": "gemini-3.7-flash", "gemini-pro-orchestrator-neon": "gemini-4-neon",
+  "gemini-pro-orchestrator-argon": "gemini-4-argon", "gemini-pro-orchestrator-g1-pro": "gemini-4-argon",
+  "gemini-pro-orchestrator": "gemini-4-carbon"}
+PLACEHOLDER = re.compile(r"gemini-3-flash-(agent(-[ab])?|[ab])")
+VARIANT = re.compile(r"-(extra-low|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r)$")
 def fields(b):
     out, i = {}, 0
     def varint():
@@ -1091,17 +1107,24 @@ def text(f, k):
 def stamp(f):
     s = num(f, 1)
     return s * 1000 + num(f, 2) // 1000000 if s > 0 else None
-def name(n, i):
-    if n:
-        n = n.lower()
-        if n.endswith(")") and " (" in n: n = n[:n.rindex(" (")]
-        n = n.strip().replace(" ", "-")
-        if n.startswith("claude-"):
-            p = n.split("-")
-            if len(p) >= 3 and p[1][:1].isdigit() and p[2] in ("sonnet", "opus", "haiku"): n = "-".join(["claude", p[2], p[1]] + p[3:])
-            n = n.replace(".", "-")
-        return n
-    return MODELS.get(i, "antigravity-model-%d" % i if i > 0 else "")
+def name(n):
+    n = re.sub(r"\s+", "-", re.sub(r"\s*\(([^)]*)\)\s*$", r"-\1", n.lower()))
+    if n.startswith("claude-"):
+        n = re.sub(r"^claude-(\d+(\.\d+)?)-(sonnet|opus|haiku)", r"claude-\3-\1", n).replace(".", "-")
+    return n
+def concrete(m):
+    return bool(re.match(r"(gemini-\d|claude-(sonnet|opus|haiku)-\d|gpt-)", m)) and not PLACEHOLDER.fullmatch(m)
+# Effort and routing variants are priced as their model.
+def rated(m):
+    if PLACEHOLDER.fullmatch(m): return "gemini-3.5-flash"
+    if m in RATED: return RATED[m]
+    m = VARIANT.sub("", m)
+    return "gemini-3-flash-preview" if m == "gemini-3-flash" else m
+learned = {}
+def learn(i, m):
+    if i <= 0 or not concrete(m): return
+    if i not in learned: learned[i] = m
+    elif learned[i] is not None and learned[i] != m and rated(learned[i]) != rated(m): learned[i] = None
 def meta(b, step):
     root = fields(b)
     data = root if step else sub(root, 1)
@@ -1112,10 +1135,13 @@ def meta(b, step):
         if isinstance(r, bytes):
             ru = raw(fields(r), 2)
             if ru is not None: us.append(fields(ru))
-    model = name(text(m, 12 if step else 19) or text(m, 8 if step else 21), num(m, 1 if step else 3))
+    names = [name(text(m, k)) for k in ((12, 8) if step else (19, 21))]
+    model = next((n for n in names if concrete(n)), "") or next((n for n in names if n and not re.match(r"model[_-]", n)), "")
+    mid = num(m, 1 if step else 3) or (num(us[0], 1) if u is not None else 0)
     ts = (stamp(sub(data, 8)) or stamp(sub(data, 1))) if step else stamp(sub(sub(data, 9), 4))
-    return model, ts, us
-seen, rows, sess, bad = set(), {}, {}, 0
+    learn(mid, model)
+    return model, mid, ts, us
+seen, rows, sess, convs, bad = set(), {}, {}, [], 0
 def walk(d):
     for root, dirs, files in os.walk(d):
         dirs.sort()
@@ -1150,29 +1176,37 @@ for d in sys.argv[2:]:
         except Exception:
             bad += 1
             continue
-        gm = {i: m for i, (m, _, _) in gens}
+        gm = {i: e for i, e in gens}
+        reqs = []
         for src, entries in (("step", steps), ("gen", gens)):
-            for n, (idx, (model, ts, usages)) in enumerate(entries):
-                for k, u in enumerate(usages):
+            for idx, (model, mid, ts, usages) in entries:
+                g = gm.get(idx) if src == "step" else None
+                for u in usages:
                     out = max(num(u, 3), num(u, 9) + num(u, 10))
                     t = (num(u, 2), num(u, 5), num(u, 4), out, min(out, num(u, 9)))
                     if sum(t[:4]) == 0: continue
+                    # A retry can use another model than its step or generation.
+                    i = num(u, 1) or mid
+                    m = model if model and i in (0, mid) else (g[0] if g and i in (0, g[1]) else "")
                     ids = ["%d:%s" % (j, text(u, j)) for j in (11, 12, 7) if text(u, j)]
-                    if any(i in seen for i in ids): continue
-                    seen.update(ids)
-                    ms = ts or traj or fallback
-                    if ms < cutoff: continue
-                    m = MODELS.get(num(u, 1)) or model or (gm.get(idx, "") if src == "step" else "") or name("", num(u, 1)) or "antigravity-unknown"
-                    for x in ("-low", "-medium", "-high"):
-                        if m.endswith(x): m = m[: -len(x)]
-                    h = time.strftime("%Y-%m-%dT%H", time.gmtime(ms // 1000))
-                    key = (sid, m, h)
-                    r = rows.setdefault(key, [0] * 6)
-                    for j in range(5): r[j] += t[j]
-                    r[5] += 1
-                    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms // 1000))
-                    f, l = sess.get(sid, (at, at))
-                    sess[sid] = (min(f, at), max(l, at))
+                    reqs.append((m, i, ts or traj or fallback, t, ids))
+        convs.append((sid, reqs))
+for sid, reqs in convs:
+    for m, i, ms, t, ids in reqs:
+        if any(x in seen for x in ids): continue
+        seen.update(ids)
+        if ms < cutoff: continue
+        # A number given two models priced differently is not named by either, nor by MODELS.
+        l = learned.get(i, "")
+        m = (m if concrete(m) else "") or l or ("" if l is None else MODELS.get(i, "")) or m or ("antigravity-model-%d" % i if i > 0 else "antigravity-unknown")
+        m = rated(m)
+        h = time.strftime("%Y-%m-%dT%H", time.gmtime(ms // 1000))
+        r = rows.setdefault((sid, m, h), [0] * 6)
+        for j in range(5): r[j] += t[j]
+        r[5] += 1
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms // 1000))
+        f, last = sess.get(sid, (at, at))
+        sess[sid] = (min(f, at), max(last, at))
 for (sid, m, h), r in sorted(rows.items()):
     print("R\tantigravity\t%s\t%s\tstandard\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t0" % (sid, m, h, *r))
 for sid, (f, l) in sorted(sess.items()):

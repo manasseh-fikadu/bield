@@ -114,10 +114,8 @@ func TestSessions_opencodeJSON(t *testing.T) {
 	}
 }
 
-// pythonAntigravity makes Antigravity conversations the way T3 Code's tests do: SQLite with the
-// metadata of each request in protobuf, encoded by hand. The second argument gets a copy of the
-// first conversation, as a backup would.
-const pythonAntigravity = `
+// pythonProtobuf encodes Antigravity's request metadata by hand, as T3 Code's tests do.
+const pythonProtobuf = `
 import calendar, os, shutil, sqlite3, sys
 def varint(v):
     out = bytearray()
@@ -130,6 +128,11 @@ def raw(f, b): return varint(f * 8 + 2) + varint(len(b)) + b
 def text(f, s): return raw(f, s.encode())
 def secs(h, m=0): return calendar.timegm((2026, 11, 6, h, m, 0))
 def usage(i, o, cw, cr, r, rid, model=0): return (num(1, model) if model else b"") + num(2, i) + num(3, o) + num(4, cw) + num(5, cr) + num(9, r) + text(11, rid)
+`
+
+// pythonAntigravity makes Antigravity conversations: SQLite with the metadata of each request in
+// protobuf. The second argument gets a copy of the first conversation, as a backup would.
+const pythonAntigravity = pythonProtobuf + `
 a, b = sys.argv[1], sys.argv[2]
 os.makedirs(a); os.makedirs(b)
 c = sqlite3.connect(a + "/conv-1.db")
@@ -187,6 +190,50 @@ func TestSessions_antigravity(t *testing.T) {
 			t.Errorf("tools = %+v, rows = %d, want antigravity needs-python and no rows", p.Tools, len(p.Usage))
 		}
 	})
+}
+
+// pythonAntigravityModels makes conversations whose requests name their model in different ways.
+// conv-b names model 9001 and gives model 1402 two other names; conv-a has only the numbers.
+const pythonAntigravityModels = pythonProtobuf + `
+d = sys.argv[1]
+os.makedirs(d)
+def conv(name, gens=(), steps=()):
+    c = sqlite3.connect(d + "/" + name + ".db")
+    c.executescript("CREATE TABLE gen_metadata (idx INTEGER, data BLOB); CREATE TABLE steps (idx INTEGER, metadata BLOB);")
+    c.executemany("INSERT INTO gen_metadata VALUES (?, ?)", enumerate(gens))
+    c.executemany("INSERT INTO steps VALUES (?, ?)", enumerate(steps))
+    c.commit(); c.close()
+def gen(model, name="", u=b""):
+    return raw(1, (raw(4, u) if u else b"") + (text(19, name) if name else b"") + num(3, model) + raw(9, raw(4, num(1, secs(19)))))
+def step(u): return raw(9, u) + raw(8, num(1, secs(19)))
+conv("conv-a", steps=[step(usage(20, 2, 0, 0, 0, "a-1", 9001)), step(usage(40, 4, 0, 0, 0, "a-2", 1318)),
+    step(usage(5, 5, 0, 0, 0, "a-3", 9002)), step(usage(7, 7, 0, 0, 0, "a-4", 1402))])
+conv("conv-b", gens=[gen(9001, "Gemini 4 Hydrogen (Thinking)", usage(10, 1, 0, 0, 0, "b-1")), gen(1402, "Gemini 4 Argon"),
+    gen(1402, "Gemini 4 Carbon"), gen(1318, "model_placeholder_m42", usage(60, 6, 0, 0, 0, "b-2"))])
+`
+
+// A request with only a model number takes the name another conversation gives that number, then
+// the one the agent knows, and a variant is priced as its model. A placeholder name isn't a model,
+// and a number with two models priced differently stays a number.
+func TestSessions_antigravityModels(t *testing.T) {
+	requireShell(t)
+	home := t.TempDir()
+	runPython(t, pythonAntigravityModels, filepath.Join(home, ".gemini", "antigravity-cli", "conversations"))
+	want := map[string]usageRow{
+		"antigravity|conv-a|gemini-4-hydrogen|standard|2026-11-06T19":      {In: 20, Out: 2, N: 1},
+		"antigravity|conv-a|gemini-3.8-flash|standard|2026-11-06T19":       {In: 40, Out: 4, N: 1},
+		"antigravity|conv-a|antigravity-model-9002|standard|2026-11-06T19": {In: 5, Out: 5, N: 1},
+		"antigravity|conv-a|antigravity-model-1402|standard|2026-11-06T19": {In: 7, Out: 7, N: 1},
+		"antigravity|conv-b|gemini-4-hydrogen|standard|2026-11-06T19":      {In: 10, Out: 1, N: 1},
+		"antigravity|conv-b|gemini-3.8-flash|standard|2026-11-06T19":       {In: 60, Out: 6, N: 1},
+	}
+	p, _ := printReport(t, agentEnv(home, t.TempDir()))
+	if got := rows(p); !reflect.DeepEqual(got, want) {
+		t.Errorf("rows = %+v\nwant %+v", got, want)
+	}
+	if len(p.Tools) != 1 || p.Tools[0] != (toolRow{"antigravity", "ok"}) {
+		t.Errorf("tools = %+v", p.Tools)
+	}
 }
 
 // A reply that a forked sub-agent copies from its parent after the parent was read counts once,
