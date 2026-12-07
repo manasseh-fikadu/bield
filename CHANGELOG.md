@@ -4,9 +4,13 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.8.2 - 2026-12-07
+
+This release fixes the network map in host mode when Headscale's DERP/STUN server runs on the same machine, and container logs that kept reloading. The agent and the database are unchanged.
+
 ### Fixed
 
-- In host mode, the network map no longer reports no internet uplink or home relay when the Headscale DERP/STUN server runs on the same machine, for example in Docker, Bield runs without elevated network privileges and no exit node is in use.
+- In host mode, the network map now shows the machine's internet uplink and home relay when Headscale's DERP/STUN server runs on the same machine, including behind Docker's published ports. Bield can't mark its sockets, so Tailscale's netcheck bound its probes to the external interface, where replies from a server on the same machine never arrived. Without an exit node, the probes now take the machine's normal routes. With one, they stay on the external interface, so they still measure this machine's own uplink ([#141](https://github.com/manasseh-fikadu/bield/pull/141), thanks [@NKRACKER](https://github.com/NKRACKER)).
 - A container's logs beside the Docker list no longer start over every five seconds, flashing "Loading logs…" each time. Scrolling up through a busy log now stops following at once, instead of being pulled back to the end by each new line, and with Wrap off the lines keep their width, so a long line read sideways doesn't jump back to the left edge ([#137](https://github.com/manasseh-fikadu/bield/issues/137)).
 
 ## 0.8.1 - 2026-12-03
