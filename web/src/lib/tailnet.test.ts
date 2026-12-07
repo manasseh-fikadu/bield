@@ -31,6 +31,7 @@ function device(path: Path, online = true, ips = ['100.64.0.2', 'fd7a:115c:a1e0:
 			displayName: '',
 			alertOffline: true,
 			alertRelayed: false,
+			alertPings: true,
 			thresholds: {},
 			notes: ''
 		}

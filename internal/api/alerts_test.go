@@ -607,6 +607,60 @@ func TestSnapshot_keyExpiryAdvice(t *testing.T) {
 	}
 }
 
+// A device that misses pings alerts unless its switch is off, which phones
+// and tablets have by default. One that doesn't alert still says why on its
+// own, without needing attention.
+func TestSnapshot_pingAlerts(t *testing.T) {
+	t.Parallel()
+	st := checksStore(t)
+	now := time.Now()
+	status := &tailnet.Status{
+		State: tailnet.StateRunning,
+		Self:  tailnet.Device{ID: "bield", HostName: "bield", Online: true},
+		Peers: []tailnet.Device{
+			{ID: "server", HostName: "server", OS: "linux", Online: true},
+			{ID: "laptop", HostName: "laptop", OS: "macOS", Online: true},
+			{ID: "phone", HostName: "phone", OS: "android", Online: true},
+			{ID: "tablet", HostName: "tablet", OS: "iOS", Online: true},
+		},
+	}
+	pings := map[string]tailnet.PingRecord{}
+	var stored []store.Ping
+	for _, p := range status.Peers {
+		stored = append(stored, store.Ping{DeviceID: p.ID, At: now.Add(-2 * time.Minute)}, store.Ping{DeviceID: p.ID, At: now.Add(-time.Minute)})
+		pings[p.ID] = tailnet.PingRecord{At: now.Add(-time.Minute), Err: tailnet.ErrNoReply, Misses: 2}
+	}
+	if err := st.AddPings(t.Context(), stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDeviceSettings(t.Context(), "laptop", store.DeviceSettings{AlertPings: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDeviceSettings(t.Context(), "tablet", store.DeviceSettings{AlertPings: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	feed := api.NewFeed(api.FeedOptions{
+		Tailnet: func() tailnet.Snapshot { return tailnet.Snapshot{Status: status, StatusAt: now, Pings: pings} },
+		Checks:  loadedRunner(t, st, testTailnet()),
+		Alerts:  alerts.NewEngine(st, nil),
+		Store:   st,
+	})
+	snap := feed.Latest()
+
+	want := []string{"warning: server doesn't answer pings", "warning: tablet doesn't answer pings"}
+	if got := alertSummary(snap.Alerts); !slices.Equal(got, want) {
+		t.Errorf("alerts = %q, want %q", got, want)
+	}
+	for id, want := range map[string]api.Status{
+		"server": api.StatusAttention, "laptop": api.StatusOnline, "phone": api.StatusOnline, "tablet": api.StatusAttention,
+	} {
+		d := findDevice(t, snap, id)
+		if d.Status != want || d.StatusReason != "Not answering pings" {
+			t.Errorf("%s's status = %s %q, want %s, not answering pings", id, d.Status, d.StatusReason, want)
+		}
+	}
+}
+
 // A change made with the command line is marked in the activity log: an
 // alert's ack and note, which the alerts engine logs without the request, and
 // a container action. The same change from the web app isn't.

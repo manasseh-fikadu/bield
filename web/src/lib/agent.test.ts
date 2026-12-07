@@ -33,6 +33,7 @@ function device(
 			displayName: '',
 			alertOffline: true,
 			alertRelayed: false,
+			alertPings: true,
 			thresholds: {},
 			notes: ''
 		}

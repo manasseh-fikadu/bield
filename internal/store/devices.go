@@ -22,6 +22,9 @@ type DeviceSettings struct {
 	// AlertRelayed says whether to alert when the device falls from a direct
 	// path to a relay, or is nil for the default.
 	AlertRelayed *bool
+	// AlertPings says whether to alert when the device is online but doesn't
+	// answer Bield's pings, or is nil for the default.
+	AlertPings *bool
 	// Thresholds replace the settings' for this device.
 	Thresholds ThresholdOverrides
 	Notes      string
@@ -56,7 +59,7 @@ func (o ThresholdOverrides) Or(other ThresholdOverrides) ThresholdOverrides {
 // device ID.
 func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT device_id, display_name, kind, alert_offline, alert_relayed, notes,
+		`SELECT device_id, display_name, kind, alert_offline, alert_relayed, alert_pings, notes,
 			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes FROM device_settings`)
 	if err != nil {
 		return nil, fmt.Errorf("read device settings: %w", err)
@@ -69,13 +72,14 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 			ds       DeviceSettings
 			alert    sql.NullBool
 			relayed  sql.NullBool
+			pings    sql.NullBool
 			diskW    sql.NullFloat64
 			diskC    sql.NullFloat64
 			memory   sql.NullFloat64
 			cpu      sql.NullFloat64
 			offlineM sql.NullInt64
 		)
-		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM); err != nil {
+		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM); err != nil {
 			return nil, fmt.Errorf("read device settings: %w", err)
 		}
 		if alert.Valid {
@@ -83,6 +87,9 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 		}
 		if relayed.Valid {
 			ds.AlertRelayed = &relayed.Bool
+		}
+		if pings.Valid {
+			ds.AlertPings = &pings.Bool
 		}
 		ds.Thresholds = ThresholdOverrides{
 			DiskWarn: floatPtr(diskW), DiskCritical: floatPtr(diskC), MemoryWarn: floatPtr(memory), CPUWarn: floatPtr(cpu),
@@ -106,16 +113,17 @@ func (s *Store) SetDeviceSettings(ctx context.Context, deviceID string, ds Devic
 		_, err = s.db.ExecContext(ctx, "DELETE FROM device_settings WHERE device_id = ?", deviceID)
 	} else {
 		_, err = s.db.ExecContext(ctx, `
-			INSERT INTO device_settings (device_id, display_name, kind, alert_offline, alert_relayed, notes,
-				disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO device_settings (device_id, display_name, kind, alert_offline, alert_relayed, alert_pings,
+				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (device_id) DO UPDATE SET display_name = excluded.display_name,
 				kind = excluded.kind, alert_offline = excluded.alert_offline,
-				alert_relayed = excluded.alert_relayed, notes = excluded.notes,
+				alert_relayed = excluded.alert_relayed, alert_pings = excluded.alert_pings, notes = excluded.notes,
 				disk_warn = excluded.disk_warn, disk_critical = excluded.disk_critical,
 				memory_warn = excluded.memory_warn, cpu_warn = excluded.cpu_warn,
 				offline_minutes = excluded.offline_minutes`,
-			deviceID, ds.DisplayName, ds.Kind, nullBool(ds.AlertOffline), nullBool(ds.AlertRelayed), ds.Notes,
+			deviceID, ds.DisplayName, ds.Kind, nullBool(ds.AlertOffline), nullBool(ds.AlertRelayed),
+			nullBool(ds.AlertPings), ds.Notes,
 			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes))
 	}
 	if err != nil {

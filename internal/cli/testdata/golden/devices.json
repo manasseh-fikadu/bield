@@ -23,6 +23,7 @@
       "displayName": "",
       "alertOffline": true,
       "alertRelayed": true,
+      "alertPings": true,
       "thresholds": {},
       "notes": ""
     },
@@ -55,6 +56,7 @@
       "displayName": "",
       "alertOffline": true,
       "alertRelayed": true,
+      "alertPings": true,
       "thresholds": {},
       "notes": ""
     },
@@ -84,6 +86,7 @@
       "displayName": "",
       "alertOffline": true,
       "alertRelayed": false,
+      "alertPings": true,
       "thresholds": {},
       "notes": ""
     },
@@ -112,6 +115,7 @@
       "displayName": "",
       "alertOffline": false,
       "alertRelayed": false,
+      "alertPings": false,
       "thresholds": {},
       "notes": ""
     },
@@ -140,6 +144,7 @@
       "displayName": "",
       "alertOffline": false,
       "alertRelayed": false,
+      "alertPings": false,
       "thresholds": {},
       "notes": ""
     },

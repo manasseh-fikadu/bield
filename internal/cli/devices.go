@@ -48,6 +48,7 @@ func deviceCommands() []*Command {
 				{Name: "notes", Arg: "text", Usage: "notes about the device"},
 				{Name: "alert-offline", Arg: "true|false", Usage: "raise an alert when it goes offline"},
 				{Name: "alert-relayed", Arg: "true|false", Usage: "raise an alert when it was direct and Bield reaches it through a relay; on for servers by default"},
+				{Name: "alert-pings", Arg: "true|false", Usage: "raise an alert when it's online but misses pings; off for phones and tablets by default"},
 				{Name: "disk-warn", Arg: "percent", Usage: "disk warning threshold"},
 				{Name: "disk-critical", Arg: "percent", Usage: "disk critical threshold"},
 				{Name: "memory-warn", Arg: "percent", Usage: "memory warning threshold"},
@@ -382,7 +383,7 @@ func runDeviceSet(c *Call) error {
 	}
 	in := api.SetDeviceSettings{
 		DisplayName: d.Settings.DisplayName, Kind: d.Settings.Kind, Notes: d.Settings.Notes,
-		AlertOffline: &d.Settings.AlertOffline, Thresholds: d.Settings.Thresholds,
+		AlertOffline: &d.Settings.AlertOffline, AlertPings: &d.Settings.AlertPings, Thresholds: d.Settings.Thresholds,
 	}
 	// The relay alert is on by default for servers only. One that is the
 	// default for the device's kind now is left out, so that a new kind
@@ -400,7 +401,9 @@ func runDeviceSet(c *Call) error {
 	if c.Given("notes") {
 		in.Notes, changed = c.Str("notes"), changed+1
 	}
-	for name, dst := range map[string]**bool{"alert-offline": &in.AlertOffline, "alert-relayed": &in.AlertRelayed} {
+	for name, dst := range map[string]**bool{
+		"alert-offline": &in.AlertOffline, "alert-relayed": &in.AlertRelayed, "alert-pings": &in.AlertPings,
+	} {
 		if !c.Given(name) {
 			continue
 		}

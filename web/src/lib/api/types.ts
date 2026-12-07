@@ -1267,6 +1267,12 @@ export interface DeviceSettings {
    */
   alertRelayed: boolean;
   /**
+   * AlertPings says whether to raise an alert when the device is online but
+   * misses Bield's pings. It's on by default, except for phones and
+   * tablets, which stop answering while they sleep.
+   */
+  alertPings: boolean;
+  /**
    * Thresholds are the thresholds an admin set for this device in place of
    * the settings'.
    */
@@ -1310,6 +1316,10 @@ export interface SetDeviceSettings {
    * else.
    */
   alertRelayed?: boolean;
+  /**
+   * AlertPings is on if it's left out, except for phones and tablets.
+   */
+  alertPings?: boolean;
   /**
    * Thresholds are the device's own, and none if it's left out.
    */

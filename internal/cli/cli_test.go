@@ -219,7 +219,8 @@ func TestRun_devices(t *testing.T) {
 }
 
 // devices set changes only what it's given. The relay alert, which is on by
-// default for servers only, follows a new kind unless an admin set it.
+// default for servers only, follows a new kind unless an admin set it, and
+// the ping alert stays as an admin set it.
 func TestRun_devicesSet(t *testing.T) {
 	t.Parallel()
 	s := apitest.New(t)
@@ -247,6 +248,21 @@ func TestRun_devicesSet(t *testing.T) {
 	}
 	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--alert-relayed", "maybe").
 		want(t, cli.ExitUsage, "", `--alert-relayed is true or false, not "maybe"`)
+
+	pings := func(device string) bool {
+		t.Helper()
+		var d api.Device
+		r := run(t, s, apitest.LaptopIP, "devices", "show", device, "--json")
+		if err := json.Unmarshal([]byte(r.stdout), &d); err != nil {
+			t.Fatalf("devices show %s --json = %q, %v", device, r.stdout, err)
+		}
+		return d.Settings.AlertPings
+	}
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--alert-pings", "false").want(t, 0, "", "")
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--notes", "Still in the rack").want(t, 0, "", "")
+	if pings("web-1") {
+		t.Error("after --alert-pings false and a new note, web-1's ping alert is on")
+	}
 }
 
 func TestRun_alertsAndEvents(t *testing.T) {

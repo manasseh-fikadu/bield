@@ -91,6 +91,7 @@ func (h *handler) setDeviceSettings(w http.ResponseWriter, r *http.Request) {
 		Kind:         DeviceKind(ds.Kind),
 		AlertOffline: alertOffline(d, ds),
 		AlertRelayed: alertRelayed(kind, ds),
+		AlertPings:   alertPings(d, ds),
 		Thresholds:   newDeviceThresholds(ds.Thresholds),
 		Notes:        ds.Notes,
 	})
@@ -119,7 +120,7 @@ func (h *handler) kindOf(d tailnet.Device, picked DeviceKind) DeviceKind {
 
 // cleanSettings checks the settings an admin sent for d, which is a device of
 // a kind, and returns them as the store keeps them. Alerting when d goes
-// offline or relayed is only stored if it differs from the default, so the
+// offline, relayed or misses pings is only stored if it differs from the default, so the
 // default can change later. global are the settings' thresholds, which the
 // device's own must fit with.
 func cleanSettings(s SetDeviceSettings, d tailnet.Device, kind DeviceKind, global settings.Thresholds) (store.DeviceSettings, error) {
@@ -147,6 +148,9 @@ func cleanSettings(s SetDeviceSettings, d tailnet.Device, kind DeviceKind, globa
 	}
 	if s.AlertRelayed != nil && *s.AlertRelayed != defaultAlertRelayed(kind) {
 		out.AlertRelayed = s.AlertRelayed
+	}
+	if s.AlertPings != nil && *s.AlertPings != defaultAlertOffline(d) {
+		out.AlertPings = s.AlertPings
 	}
 	return out, nil
 }

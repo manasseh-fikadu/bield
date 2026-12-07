@@ -314,6 +314,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 		Kind:         DeviceKind(in.settings.Kind),
 		AlertOffline: alertOffline(d, in.settings),
 		AlertRelayed: alertRelayed(out.Kind, in.settings),
+		AlertPings:   alertPings(d, in.settings),
 		Thresholds:   newDeviceThresholds(in.settings.Thresholds),
 		Notes:        in.settings.Notes,
 	}
@@ -414,7 +415,7 @@ func deviceStatus(d Device, sustained *float64, t settings.Thresholds, rules set
 			reasons = append(reasons, fmt.Sprintf("Tailscale key expires in %dd", int(math.Ceil(left.Hours()/24))))
 		}
 	}
-	if d.Path.Unanswered {
+	if d.Path.Unanswered && d.Settings.AlertPings {
 		reasons = append(reasons, "Not answering pings")
 	}
 	if d.Agent != nil && d.Agent.Stale && rules.AgentStopped {
@@ -425,6 +426,9 @@ func deviceStatus(d Device, sustained *float64, t settings.Thresholds, rules set
 	}
 
 	p := d.Path
+	if p.Unanswered {
+		return StatusOnline, "Not answering pings"
+	}
 	switch p.Kind {
 	case PathKindSelf:
 		return StatusOnline, "This hub"
@@ -527,6 +531,16 @@ func alertRelayed(kind DeviceKind, ds store.DeviceSettings) bool {
 // networks, and some networks only let relays through.
 func defaultAlertRelayed(kind DeviceKind) bool {
 	return kind == DeviceKindServer
+}
+
+// alertPings reports whether to alert when d is online but misses pings:
+// what an admin set, or else the same as for going offline, since a phone or
+// tablet that sleeps can stay on the tailnet without answering.
+func alertPings(d tailnet.Device, ds store.DeviceSettings) bool {
+	if ds.AlertPings != nil {
+		return *ds.AlertPings
+	}
+	return defaultAlertOffline(d)
 }
 
 // defaultAlertOffline reports whether to alert when d goes offline, if no

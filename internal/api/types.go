@@ -873,6 +873,10 @@ type DeviceSettings struct {
 	// by default for servers only, since other devices move between
 	// networks.
 	AlertRelayed bool `json:"alertRelayed"`
+	// AlertPings says whether to raise an alert when the device is online but
+	// misses Bield's pings. It's on by default, except for phones and
+	// tablets, which stop answering while they sleep.
+	AlertPings bool `json:"alertPings"`
 	// Thresholds are the thresholds an admin set for this device in place of
 	// the settings'.
 	Thresholds DeviceThresholds `json:"thresholds"`
@@ -903,6 +907,8 @@ type SetDeviceSettings struct {
 	// AlertRelayed is on if it's left out for a server, and off for anything
 	// else.
 	AlertRelayed *bool `json:"alertRelayed,omitempty"`
+	// AlertPings is on if it's left out, except for phones and tablets.
+	AlertPings *bool `json:"alertPings,omitempty"`
 	// Thresholds are the device's own, and none if it's left out.
 	Thresholds DeviceThresholds `json:"thresholds,omitzero"`
 	Notes      string           `json:"notes,omitempty"`
