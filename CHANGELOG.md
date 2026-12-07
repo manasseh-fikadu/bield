@@ -4,13 +4,17 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-07
+
+This release lets a device stop alerting when it misses pings, reads Antigravity on macOS, and fixes the network map in host mode, container logs and the activity filters. It comes with agent 1.5.1, which the Agents page offers to update to; the Antigravity fixes need it. Bield adds a column to its database when it starts, which needs no action from you.
+
 ### Added
 
 - A device's settings have an **Alert on missed pings** switch, so a laptop or phone that stays on the tailnet but stops answering while it sleeps doesn't alert. It's off for phones and tablets by default, so they no longer raise "doesn't answer pings" alerts unless an admin turns it on. `bield devices set --alert-pings` sets it from the command line ([#140](https://github.com/manasseh-fikadu/bield/issues/140)).
 
 ### Fixed
 
-- In host mode, the network map no longer reports no internet uplink or home relay when the Headscale DERP/STUN server runs on the same machine, for example in Docker, Bield runs without elevated network privileges and no exit node is in use.
+- In host mode, the network map now shows the machine's internet uplink and home relay when Headscale's DERP/STUN server runs on the same machine, including behind Docker's published ports. Bield can't mark its sockets, so Tailscale's netcheck bound its probes to the external interface, where replies from a server on the same machine never arrived. Without an exit node, the probes now take the machine's normal routes. With one, they stay on the external interface, so they still measure this machine's own uplink ([#141](https://github.com/manasseh-fikadu/bield/pull/141), thanks [@NKRACKER](https://github.com/NKRACKER)).
 - A container's logs beside the Docker list no longer start over every five seconds, flashing "Loading logs…" each time. Scrolling up through a busy log now stops following at once, instead of being pulled back to the end by each new line, and with Wrap off the lines keep their width, so a long line read sideways doesn't jump back to the left edge ([#137](https://github.com/manasseh-fikadu/bield/issues/137)).
 - The filters above the activity log keep each label on one line. "VS Code" no longer wraps and "Services and processes" is no longer cut off; when they don't fit, the row scrolls sideways ([#145](https://github.com/manasseh-fikadu/bield/issues/145)).
 - Antigravity's usage is read on macOS, with agent 1.5.1. The machine's card said the agent couldn't read Antigravity's files, since the Python that comes with macOS can't open its conversations read-only when they have no `-wal` and `-shm` files next to them ([#139](https://github.com/manasseh-fikadu/bield/issues/139)).
