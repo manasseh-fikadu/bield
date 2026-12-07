@@ -87,28 +87,35 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release lets admins stop or restart what's using a machine, and see what fills its disks, from its page. Both go over the SSH access Bield already has.
+    This release lets a device stop alerting when it misses pings, reads Antigravity on macOS, and fixes the network map in host mode, container logs and the activity filters. Thanks to [@NKRACKER](https://github.com/NKRACKER) for the network map fix, their first contribution to Bield.
 
-    - **Stop or restart** a container, a systemd service or a process from **Running now** and the full usage list ([#112](https://github.com/manasseh-fikadu/bield/issues/112)). Services go through `systemctl` over SSH, with `sudo -n` when the SSH user isn't root. Processes get SIGTERM, and SIGKILL if you force it. Bield checks that a PID is still the process it sampled before it signals it, asks twice before it stops itself, `tailscaled` or `sshd`, never stops PID 1, and logs each action in Activity. `bield services stop|restart` and `bield processes stop` do it from the command line and MCP.
-    - **Disks** on a device's page: each file system with how full it is, its free space and its inodes ([#133](https://github.com/manasseh-fikadu/bield/issues/133)). Admins open one to see which folders fill it, one level at a time with `du`, and open a folder in Files. `bield disk` and `bield disk usage` do it from the command line and MCP.
-    - **VS Code and Desktop** are in the row of actions under a device's name, next to Terminal and Files, so you don't scroll past the stats to find them ([#128](https://github.com/manasseh-fikadu/bield/issues/128)).
-    - **Running now** shows containers' health and uptime. It looked containers up by name, but a sample names them by their short ID.
+    - **Alert on missed pings** is a new switch in a device's settings ([#140](https://github.com/manasseh-fikadu/bield/issues/140)). With it off, a laptop or phone that stays on the tailnet but stops answering pings while it sleeps doesn't alert. It's off by default for phones and tablets, so they stop raising "doesn't answer pings" unless an admin turns it on. `bield devices set --alert-pings` sets it from the command line and MCP.
+    - **Antigravity on macOS** is read again ([#139](https://github.com/manasseh-fikadu/bield/issues/139)). The Python that comes with macOS couldn't open its conversations read-only without their `-wal` and `-shm` files, so the machine's card said the files were unreadable. Newer models such as the Gemini 4 models and Claude Opus 5.5 show by name and are priced, instead of `antigravity-model-` and a number. Both need agent 1.5.1.
+    - **The network map in host mode** shows the machine's internet uplink and home relay when Headscale's DERP/STUN server runs on the same machine, including behind Docker's published ports ([#141](https://github.com/manasseh-fikadu/bield/pull/141), by [@NKRACKER](https://github.com/NKRACKER)). Bield can't mark its sockets, so Tailscale's netcheck bound its probes to the external interface, where replies from a server on the same machine never arrived. Without an exit node, the probes now take the machine's normal routes. With one, they stay on the external interface so they still measure this machine's own uplink, and a local server behind Docker can still show as unreachable.
+    - **Container logs** beside the Docker list no longer reload every five seconds ([#137](https://github.com/manasseh-fikadu/bield/issues/137)). Scrolling up through a busy log stops following at once, and with Wrap off a long line read sideways keeps its place.
+    - **The activity filters** keep each label on one line, so "VS Code" doesn't wrap and "Services and processes" isn't cut off. The row scrolls sideways when it doesn't fit ([#145](https://github.com/manasseh-fikadu/bield/issues/145)).
+    - **Model prices** come from LiteLLM's list of 2026-12-07. Gemini 4 Neon is priced now, and Gemini 4 Argon and Carbon go from $2 to $4 per million input tokens and from $10 to $20 per million output tokens.
 
-    The embedded Tailscale node is now 1.106.0, and the image's distroless base is updated. The agent and the database are unchanged, so upgrading needs nothing from you.
+    It comes with agent 1.5.1, which the Agents page offers to update to; the Antigravity fixes need it. Bield adds a column to its database when it starts, which needs no action from you.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - Go tests. The stop scripts run for real in `sh` with fake `systemctl`, `sudo` and `id`, and signal a real `sleep` through both `/proc` and `ps`. The `df` and `du` scripts run for real on Linux, and captured GNU and macOS `df` output parses. The API and CLI run against a fake tailnet and a stub sshd.
+    - Go tests. Four online devices miss two pings, and only the ones whose switch is on alert. `bield devices` output is checked against golden files with the new field.
+    - The Antigravity reader's tests on a Mac with the system Python 3.9.6, against a WAL conversation with no `-wal` or `-shm` file, and against learned, known, placeholder and unknown model numbers.
+    - A test that opens netcheck's probe socket against a stub tailscaled, with and without an exit node, and checks whether it's bound to an interface.
+    - @NKRACKER's reproduction: v0.8.1's netcheck code with Tailscale 1.106.0, as a user with no capabilities, next to a Headscale DERP/STUN server on the same machine. The old sockets found no UDP and no home relay, and the machine's normal routes found both.
+    - The log viewer in the demo with a fake stream of about 150 lines a second: no reconnects across three polls, slow scrolls pause on the first frame, and a position scrolled 2000px sideways holds.
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
-    - The new action row in the demo, in headless Chromium at desktop and phone width, with VS Code's and the desktop's answers stubbed.
 
     ### What has not been run
 
-    - Stopping a service or a process, or scanning a disk, on a real machine over SSH, and either one in a browser.
-    - VS Code and Desktop in the action row against a real device.
-    - What the [v0.8.0 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.8.0) list under "What has not been run".
+    - The missed-ping switch on a real laptop or phone going to sleep.
+    - Updating a real machine to agent 1.5.1 from the Agents page.
+    - The netcheck fix in a full Bield on a live tailnet, with or without an exit node.
+    - The log viewer against a real container, and the activity filters in a browser.
+    - What the [v0.8.1 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.8.1) list under "What has not been run".
 
     Windows and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
