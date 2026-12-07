@@ -33,7 +33,7 @@ func TestStore_DeviceSettings(t *testing.T) {
 		t.Errorf("settings of a new database = %v, want none", got)
 	}
 	yes := true
-	phone := store.DeviceSettings{DisplayName: "Pixel", Kind: "phone", AlertOffline: &no, AlertRelayed: &yes, Notes: "In the drawer"}
+	phone := store.DeviceSettings{DisplayName: "Pixel", Kind: "phone", AlertOffline: &no, AlertRelayed: &yes, AlertPings: &no, Notes: "In the drawer"}
 	set("phone", phone)
 	set("laptop", store.DeviceSettings{DisplayName: "Work laptop"})
 	set("laptop", store.DeviceSettings{Notes: "Replaced"})

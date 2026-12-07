@@ -95,9 +95,11 @@ Whoever logs Bield in to Tailscale, and anyone in `BIELD_ADMINS`. If Bield's nod
 
 Tailscale doesn't report those. Install [the agent](agent.md) on it. Bield measures the machine it runs on by itself, if it's Linux.
 
-### A laptop or phone keeps raising "offline" alerts.
+### A laptop or phone keeps raising "offline" or "doesn't answer pings" alerts.
 
 Turn off **Alert when offline** in the device's settings (it's off for phones and tablets already), or raise the offline threshold for it or for everything, in [Settings](settings.md#alerts). A device is only alerted about once Bield has seen it online.
+
+If it stays online but doesn't answer pings, such as a laptop that sleeps, turn off **Alert on missed pings** in its settings instead (it's off for phones and tablets already), or run `bield devices set <device> --alert-pings false`.
 
 ### The terminal or files page says the machine has no SSH access.
 

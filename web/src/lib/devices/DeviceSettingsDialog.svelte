@@ -46,6 +46,7 @@
 	let name = $derived(settings?.displayName ?? '');
 	let kind: DeviceKind | '' = $derived(settings?.kind ?? '');
 	let alertOffline = $derived(settings?.alertOffline ?? true);
+	let alertPings = $derived(settings?.alertPings ?? true);
 	// A relay alert that isn't the default for the device's kind was set by
 	// an admin, and stays. One that is follows the type picked here.
 	let alertRelayed = $derived(
@@ -85,6 +86,7 @@
 				...(kind ? { kind } : {}),
 				alertOffline,
 				alertRelayed,
+				alertPings,
 				thresholds: thresholdsOf(own),
 				notes
 			});
@@ -139,6 +141,22 @@
 				</span>
 			</label>
 			<Switch id="{id}-relayed" bind:checked={alertRelayed} />
+		</div>
+		<div
+			class="flex items-center justify-between gap-4 rounded-lg border border-line bg-canvas px-3 py-2.5"
+		>
+			<label for="{id}-pings">
+				<span class="block text-[13px] font-medium text-fg">Alert on missed pings</span>
+				<span class="block text-[12px] text-fg-subtle">
+					{#if global}
+						Bield raises an alert when it's online but misses {plural(global.checkFailures, 'ping')} in
+						a row.
+					{:else}
+						Bield raises an alert when it's online but stops answering pings.
+					{/if}
+				</span>
+			</label>
+			<Switch id="{id}-pings" bind:checked={alertPings} />
 		</div>
 		<fieldset class="space-y-3 rounded-lg border border-line bg-canvas px-3 py-3">
 			<legend class="px-1 text-[13px] font-medium text-fg-muted">Alert thresholds</legend>

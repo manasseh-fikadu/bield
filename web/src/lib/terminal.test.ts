@@ -39,6 +39,7 @@ function device(id: string, ssh?: DeviceSSH, { online = true, self = false } = {
 			displayName: '',
 			alertOffline: true,
 			alertRelayed: false,
+			alertPings: true,
 			thresholds: {},
 			notes: ''
 		},

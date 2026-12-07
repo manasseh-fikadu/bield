@@ -137,8 +137,12 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 			Detail: fmt.Sprintf("%s · %d failures in a row · %s", c.StateReason, c.Failures, c.Endpoint),
 		}
 		if c.Kind == CheckKindPing {
+			d, ok := byID[c.DeviceID]
+			if ok && !d.Settings.AlertPings {
+				continue
+			}
 			cond.Severity = alerts.Warning
-			if d, ok := byID[c.DeviceID]; ok {
+			if ok {
 				cond.Title = d.Name + " doesn't answer pings"
 			}
 			cond.Detail = fmt.Sprintf("It's online, but missed the last %d pings from the hub.", c.Failures)

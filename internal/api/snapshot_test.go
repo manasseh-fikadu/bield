@@ -135,12 +135,13 @@ func TestSnapshot_devices(t *testing.T) {
 	}
 
 	// Settings, with the defaults for alerting. An admin made the iMac a
-	// server, which alerts when it's relayed.
+	// server, which alerts when it's relayed. Phones and tablets don't alert
+	// when they go offline or miss pings.
 	for id, want := range map[string]api.DeviceSettings{
-		"imac":  {DisplayName: "Studio", Kind: api.DeviceKindServer, AlertOffline: true, AlertRelayed: true, Notes: "Upstairs"},
+		"imac":  {DisplayName: "Studio", Kind: api.DeviceKindServer, AlertOffline: true, AlertRelayed: true, AlertPings: true, Notes: "Upstairs"},
 		"pixel": {AlertOffline: false},
 		"ipad":  {AlertOffline: false},
-		"mac":   {AlertOffline: true},
+		"mac":   {AlertOffline: true, AlertPings: true},
 	} {
 		if got := findDevice(t, got, id).Settings; got != want {
 			t.Errorf("%s settings = %+v, want %+v", id, got, want)

@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- A device's settings have an **Alert on missed pings** switch, so a laptop or phone that stays on the tailnet but stops answering while it sleeps doesn't alert. It's off for phones and tablets by default, so they no longer raise "doesn't answer pings" alerts unless an admin turns it on. `bield devices set --alert-pings` sets it from the command line ([#140](https://github.com/manasseh-fikadu/bield/issues/140)).
+
 ### Fixed
 
 - In host mode, the network map no longer reports no internet uplink or home relay when the Headscale DERP/STUN server runs on the same machine, for example in Docker, Bield runs without elevated network privileges and no exit node is in use.

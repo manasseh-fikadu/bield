@@ -34,7 +34,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "laptop",
 			body:     `{"displayName":"  Work laptop ","kind":"laptop","alertOffline":false,"notes":"Desk drawer\n\n"}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{DisplayName: "Work laptop", Kind: api.DeviceKindLaptop, AlertOffline: false, Notes: "Desk drawer"},
+			want:     api.DeviceSettings{DisplayName: "Work laptop", Kind: api.DeviceKindLaptop, AlertOffline: false, AlertPings: true, Notes: "Desk drawer"},
 			stored:   store.DeviceSettings{DisplayName: "Work laptop", Kind: "laptop", AlertOffline: new(false), Notes: "Desk drawer"},
 		},
 		{
@@ -43,7 +43,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "laptop",
 			body:     `{"displayName":"","alertOffline":true,"notes":""}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{AlertOffline: true},
+			want:     api.DeviceSettings{AlertOffline: true, AlertPings: true},
 		},
 		{
 			// Leaving alerting out means the default, not off.
@@ -51,7 +51,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "laptop",
 			body:     `{"displayName":"Work laptop"}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{DisplayName: "Work laptop", AlertOffline: true},
+			want:     api.DeviceSettings{DisplayName: "Work laptop", AlertOffline: true, AlertPings: true},
 			stored:   store.DeviceSettings{DisplayName: "Work laptop"},
 		},
 		{
@@ -59,7 +59,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "bield",
 			body:     `{"displayName":"Hub","alertOffline":true,"notes":""}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{DisplayName: "Hub", AlertOffline: true, AlertRelayed: true},
+			want:     api.DeviceSettings{DisplayName: "Hub", AlertOffline: true, AlertRelayed: true, AlertPings: true},
 			stored:   store.DeviceSettings{DisplayName: "Hub"},
 		},
 		{
@@ -69,7 +69,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "laptop",
 			body:     `{"alertRelayed":true}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{AlertOffline: true, AlertRelayed: true},
+			want:     api.DeviceSettings{AlertOffline: true, AlertRelayed: true, AlertPings: true},
 			stored:   store.DeviceSettings{AlertRelayed: new(true)},
 		},
 		{
@@ -79,7 +79,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "laptop",
 			body:     `{"kind":"server","alertRelayed":true}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{Kind: api.DeviceKindServer, AlertOffline: true, AlertRelayed: true},
+			want:     api.DeviceSettings{Kind: api.DeviceKindServer, AlertOffline: true, AlertRelayed: true, AlertPings: true},
 			stored:   store.DeviceSettings{Kind: "server"},
 		},
 		{
@@ -87,8 +87,16 @@ func TestSetDeviceSettings(t *testing.T) {
 			device:   "bield",
 			body:     `{"alertRelayed":false}`,
 			wantCode: http.StatusOK,
-			want:     api.DeviceSettings{AlertOffline: true},
+			want:     api.DeviceSettings{AlertOffline: true, AlertPings: true},
 			stored:   store.DeviceSettings{AlertRelayed: new(false)},
+		},
+		{
+			name:     "ping alert off for a laptop",
+			device:   "laptop",
+			body:     `{"alertPings":false}`,
+			wantCode: http.StatusOK,
+			want:     api.DeviceSettings{AlertOffline: true},
+			stored:   store.DeviceSettings{AlertPings: new(false)},
 		},
 		{name: "unknown device", device: "toaster", body: `{"alertOffline":true}`, wantCode: http.StatusNotFound},
 		{name: "unknown kind", device: "laptop", body: `{"kind":"toaster"}`, wantCode: http.StatusBadRequest},
@@ -122,7 +130,8 @@ func TestSetDeviceSettings(t *testing.T) {
 			stored := all[tt.device]
 			same := func(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 			if stored.DisplayName != tt.stored.DisplayName || stored.Kind != tt.stored.Kind || stored.Notes != tt.stored.Notes ||
-				!same(stored.AlertOffline, tt.stored.AlertOffline) || !same(stored.AlertRelayed, tt.stored.AlertRelayed) {
+				!same(stored.AlertOffline, tt.stored.AlertOffline) || !same(stored.AlertRelayed, tt.stored.AlertRelayed) ||
+				!same(stored.AlertPings, tt.stored.AlertPings) {
 				t.Errorf("stored %+v, want %+v", stored, tt.stored)
 			}
 		})

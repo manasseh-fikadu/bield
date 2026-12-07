@@ -54,6 +54,7 @@ function device(id: string, measuredBy?: MeasuredBy): Device {
 			displayName: '',
 			alertOffline: true,
 			alertRelayed: false,
+			alertPings: true,
 			thresholds: {},
 			notes: ''
 		}
