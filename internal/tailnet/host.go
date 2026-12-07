@@ -12,6 +12,7 @@ import (
 
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
+	"tailscale.com/net/netns"
 )
 
 // Host uses the tailscaled that runs on the machine, through its local
@@ -54,6 +55,24 @@ func NewHost(ctx context.Context, opts HostOptions) (*Host, error) {
 		return nil, fmt.Errorf("connect to Tailscale on this machine: %w", err)
 	}
 	return &Host{lc: lc, port: opts.Port, log: log}, nil
+}
+
+// Connectivity runs the netcheck over the machine's own routes, unless
+// tailscaled uses an exit node.
+//
+// Bield may not set SO_MARK, so netns binds the probes to the default
+// interface. That skips an exit node, which is right: the check is about this
+// machine's uplink. But it also loses replies from a DERP/STUN server on this
+// machine that is reached through NAT, such as a published container port, so
+// without an exit node netns is turned off. The switch is process-wide, and
+// nothing else in host mode uses netns.
+func (h *Host) Connectivity(ctx context.Context) (*Connectivity, error) {
+	st, err := h.lc.StatusWithoutPeers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	netns.SetEnabled(st.ExitNodeStatus != nil)
+	return h.localAPI.Connectivity(ctx)
 }
 
 // Dial connects to addr through the machine's network stack, which routes
