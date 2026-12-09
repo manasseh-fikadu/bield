@@ -4,10 +4,18 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-09
+
+This release tells admins when a newer Bield is out, and lets them install it from Bield on a machine set up with the install script. To get the button, run the install command once more. The agent and the database are unchanged.
+
 ### Added
 
 - Bield tells admins when a newer release is out, with a banner on every page that links to what changed. It asks GitHub twice a day, which **Check for new releases** in the settings turns off ([#152](https://github.com/manasseh-fikadu/bield/issues/152)).
 - On a machine set up with the install script, the banner's **Install** button upgrades Bield in place, and so does `bield upgrade --yes`. The install script now sets up `bield-upgrade`, a root service that installs the latest release when Bield asks, with a backup first, so run the install command once more to get it. Docker and the release archives show how to upgrade instead ([#152](https://github.com/manasseh-fikadu/bield/issues/152)).
+
+### Changed
+
+- Updated the Tailscale library (tailscale.com) to v1.106.2, and the SQLite driver (modernc.org/sqlite) to v1.64.0.
 
 ## 0.9.0 - 2026-12-07
 
