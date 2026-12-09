@@ -44,8 +44,9 @@ rm -rf ~/.config/bield-agent "$HOME/Library/Application Support/bield-agent"
 ### Install script
 
 ```sh
-sudo systemctl disable --now bield
-sudo rm /etc/systemd/system/bield.service /usr/local/bin/bield
+sudo systemctl disable --now bield bield-upgrade.path
+sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-upgrade.{path,service} /usr/local/bin/bield
+sudo rm -rf /usr/local/lib/bield
 sudo systemctl daemon-reload
 ```
 

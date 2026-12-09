@@ -73,7 +73,7 @@ func TestSettings(t *testing.T) {
 	v = patchSettings(t, h, `{"general": {"name": "  Home lab ", "publicUrl": "https://bield.example.com/"},
 		"thresholds": {"diskWarn": 70, "diskCritical": 90, "memoryWarn": 80, "cpuWarn": 75, "cpuWindowMinutes": 15,
 			"offlineMinutes": 30, "keyExpiryDays": 7, "checkFailures": 3}}`)
-	if v.Settings.General != (api.GeneralSettings{Name: "Home lab", PublicURL: "https://bield.example.com"}) {
+	if v.Settings.General != (api.GeneralSettings{Name: "Home lab", PublicURL: "https://bield.example.com", CheckForUpdates: true}) {
 		t.Errorf("general = %+v, want the name trimmed and the URL without its slash", v.Settings.General)
 	}
 	if got := v.Settings.Thresholds; got.CPUWindowMinutes != 15 || got.DiskWarn != 70 || got.CheckFailures != 3 {
@@ -85,7 +85,7 @@ func TestSettings(t *testing.T) {
 		t.Errorf("settings after turning off one rule = %+v, want the other rules and the earlier changes kept", v.Settings)
 	}
 	v = patchSettings(t, h, `{"general": {"name": "Lab"}, "thresholds": {"memoryWarn": 60}}`)
-	if v.Settings.General != (api.GeneralSettings{Name: "Lab", PublicURL: "https://bield.example.com"}) || v.Settings.Thresholds.MemoryWarn != 60 ||
+	if v.Settings.General != (api.GeneralSettings{Name: "Lab", PublicURL: "https://bield.example.com", CheckForUpdates: true}) || v.Settings.Thresholds.MemoryWarn != 60 ||
 		v.Settings.Thresholds.DiskWarn != 70 {
 		t.Errorf("settings after changing two fields = %+v, want the rest kept", v.Settings)
 	}
@@ -95,10 +95,15 @@ func TestSettings(t *testing.T) {
 		t.Error("the setup is done in a new Bield, want it to wait for an admin")
 	}
 	v = patchSettings(t, h, `{"general": {"setupDone": true}}`)
-	if want := (api.GeneralSettings{Name: "Home lab", PublicURL: "https://bield.example.com", SetupDone: true}); v.Settings.General != want {
+	if want := (api.GeneralSettings{Name: "Home lab", PublicURL: "https://bield.example.com", SetupDone: true, CheckForUpdates: true}); v.Settings.General != want {
 		t.Errorf("general after finishing the setup = %+v, want %+v", v.Settings.General, want)
 	}
 	patchSettings(t, h, `{"general": {"setupDone": false}}`)
+	v = patchSettings(t, h, `{"general": {"checkForUpdates": false}}`)
+	if want := (api.GeneralSettings{Name: "Home lab", PublicURL: "https://bield.example.com"}); v.Settings.General != want {
+		t.Errorf("general after turning off the check for releases = %+v, want %+v", v.Settings.General, want)
+	}
+	patchSettings(t, h, `{"general": {"checkForUpdates": true}}`)
 	patchSettings(t, h, `{"general": {"name": "Home lab"}}`)
 	v = patchSettings(t, h, `{"watchedUnits": [" nginx.service", "user:app.service", "nginx.service", ""],
 		"retention": {"activityDays": 90, "historyDays": 14, "checksDays": 30}}`)
@@ -158,6 +163,8 @@ func TestSettings(t *testing.T) {
 		"Changed the alert thresholds: memory 60% → 80% by " + alice,
 		"Finished the first-run setup by " + alice,
 		"Turned the first-run setup back on by " + alice,
+		"Turned off the check for new releases by " + alice,
+		"Turned on the check for new releases by " + alice,
 		"Changed the watched systemd units: started watching nginx.service, user:app.service, stopped watching " +
 			"ssh.service, sshd.service, docker.service, tailscaled.service and 1 more by " + alice,
 		"Changed how long Bield keeps history: activity log 30 days → 90 days, device history 7 days → 14 days, " +

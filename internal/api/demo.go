@@ -18,6 +18,7 @@ type demoRefusal struct {
 // their own role or the demo's SSH setup to the first visitor to click.
 // TestDemoRefusals checks every pattern here is a route.
 var demoRefusals = []demoRefusal{
+	{"Upgrades are", []string{"POST /api/upgrade"}},
 	{"Terminals are", []string{
 		"GET /api/devices/{id}/terminal",
 		"GET /api/devices/{id}/terminal/sessions",

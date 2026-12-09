@@ -5,11 +5,12 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { mutate } from '#lib/api/client.js';
-	import type { CheckResult } from '#lib/api/types.js';
+	import type { CheckResult, HubUpdate } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import Sparkline from '#lib/charts/Sparkline.svelte';
 	import UptimeBars from '#lib/charts/UptimeBars.svelte';
 	import type { Point } from '#lib/charts/path.js';
+	import UpdateBanner from '#lib/shell/UpdateBanner.svelte';
 	import type { Status, Tone } from '#lib/status.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -68,6 +69,20 @@
 			detail: ok ? 'HTTP 200 OK' : 'dial tcp: connect: connection refused'
 		};
 	});
+
+	const release: HubUpdate = {
+		version: 'v0.10.0',
+		url: 'https://github.com/manasseh-fikadu/bield/releases/tag/v0.10.0',
+		install: 'service'
+	};
+	const upgradeAt = new Date(now - 60_000).toISOString();
+	const updates: HubUpdate[] = [
+		release,
+		{ ...release, install: 'docker' },
+		{ ...release, install: 'manual' },
+		{ ...release, requestedAt: upgradeAt },
+		{ ...release, requestedAt: upgradeAt, failed: true }
+	];
 
 	let name = $state('');
 	let kind = $state('');
@@ -324,6 +339,18 @@
 					{ key: 'fast', label: 'Fast', value: 15.08, color: '#f5b544', text: '$15.08' }
 				]}
 			/>
+		</div>
+	</Card>
+
+	<Card
+		title="Update banner"
+		description="A newer release for each way Bield is installed, then an upgrade under way and one that didn't finish. Hiding one hides the first three here until local storage is cleared."
+		class="xl:col-span-2"
+	>
+		<div class="space-y-3 p-4">
+			{#each updates as update, i (i)}
+				<UpdateBanner {update} current="v0.9.0" />
+			{/each}
 		</div>
 	</Card>
 

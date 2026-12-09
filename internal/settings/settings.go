@@ -62,6 +62,9 @@ type General struct {
 	// SetupDone is whether an admin finished or skipped the first-run setup,
 	// which the app shows admins until then.
 	SetupDone bool `json:"setupDone"`
+	// CheckForUpdates is whether Bield asks GitHub twice a day which release
+	// is the latest, to tell admins when there's a newer one.
+	CheckForUpdates bool `json:"checkForUpdates"`
 }
 
 // Thresholds are when a device needs attention, and when an alert opens.
@@ -322,7 +325,7 @@ func (r Retention) Keep() store.Retention {
 // Defaults returns the settings a new hub starts with.
 func Defaults() Settings {
 	return Settings{
-		General: General{Name: "Bield"},
+		General: General{Name: "Bield", CheckForUpdates: true},
 		Thresholds: Thresholds{
 			DiskWarn:         85,
 			DiskCritical:     95,

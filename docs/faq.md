@@ -125,11 +125,12 @@ In the data directory: a SQLite database, the embedded node's identity, and Biel
 
 ### Does Bield send my data anywhere?
 
-Bield has no analytics and doesn't check for updates. What leaves your machine:
+Bield has no analytics. What leaves your machine:
 
 - The embedded node talks to Tailscale (or your Headscale server), like any node. It also uploads its logs to Tailscale unless you set `TS_NO_LOGS_NO_SUPPORT=true`.
 - The three default checks in the group Internet reach `1.1.1.1`, `cloudflare.com` and `google.com`. Delete them on the Checks page to stop that.
 - Notification channels send to the services you set up.
+- Twice a day, Bield asks GitHub which release is the latest, to tell admins when there's a newer one. The request carries nothing about your tailnet. Turn off **Check for new releases** in [Settings](settings.md#general) to stop it.
 
 ### Is it safe to store notification tokens in Bield?
 

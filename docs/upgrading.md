@@ -4,6 +4,22 @@ Bield keeps everything it needs in its data directory: the database, the embedde
 
 ## Upgrading
 
+### From Bield
+
+Bield asks GitHub twice a day which release is the latest. When there's a newer one, admins see a banner at the top of every page, with a link to what changed. `bield status` says so too. **Check for new releases** in [Settings](settings.md#general) turns it off.
+
+On a machine set up with the install script, the banner has an **Install** button, and `bield upgrade --yes` does the same. Bield can't replace itself: it runs as the `bield` user, which can't write to `/usr/local/bin` or restart services. So the install script also sets up `bield-upgrade`, a service that runs as root. When an admin asks, Bield creates an empty file, `upgrade-requested`, in its data directory. `bield-upgrade.path` sees it and starts `bield-upgrade.service`, which deletes it and runs the copy of the install script that came with the installed release, in `/usr/local/lib/bield`. That saves a backup, installs the latest release after checking it against its checksum, and restarts Bield, which takes about a minute. The page reconnects by itself. The request carries nothing, so all Bield can ask for is the latest release, the same one the install command would pick.
+
+If Bield is still on the old version ten minutes later, the banner says the upgrade didn't finish, and the service's log says why:
+
+```sh
+journalctl -u bield-upgrade -n 50
+```
+
+The install script sets this up from v0.9.1, so a machine on an older version needs the install command once more. Bield in Docker or from the release archive shows the banner, with the steps below instead of the button.
+
+### By hand
+
 - **Install script:** run the install command again. It saves a backup before it changes anything, replaces the binary and restarts the service. `BIELD_VERSION=v0.2.0` picks a release, and the latest is the default. If that version is already running, it does nothing.
 - **Docker:** `docker compose pull && docker compose up -d`, after you [save a backup](#backing-up).
 - **Release archive:** stop Bield, replace the binary with the new one, and start it.

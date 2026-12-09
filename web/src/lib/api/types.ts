@@ -311,6 +311,11 @@ export interface GeneralSettings {
    * which the app shows admins until then.
    */
   setupDone: boolean;
+  /**
+   * CheckForUpdates is whether Bield asks GitHub twice a day which release
+   * is the latest, to tell admins when there's a newer one.
+   */
+  checkForUpdates: boolean;
 }
 /**
  * Thresholds are when a device needs attention, and when an alert opens.
@@ -557,6 +562,10 @@ export interface ChangeGeneral {
   name?: string;
   publicUrl?: string;
   setupDone?: boolean;
+  /**
+   * CheckForUpdates turns the check for a newer release on or off.
+   */
+  checkForUpdates?: boolean;
 }
 /**
  * ChangeThresholds changes Thresholds.
@@ -798,7 +807,65 @@ export interface Hub {
    * can't open terminals or files, or change Docker, and the app says so.
    */
   demo: boolean;
+  /**
+   * Update is a newer release of Bield than the one running, if Bield
+   * found one. It's nil if admins turned the check off.
+   */
+  update?: HubUpdate;
 }
+/**
+ * HubUpdate is a newer release of Bield than the one running.
+ */
+export interface HubUpdate {
+  /**
+   * Version is the newer release, such as v0.10.0.
+   */
+  version: string;
+  /**
+   * URL is its release page, which says what changed.
+   */
+  url: string;
+  /**
+   * Install says how an admin installs it.
+   */
+  install: UpdateInstall;
+  /**
+   * RequestedAt is when an admin asked Bield to install it, while Bield
+   * still runs the version it had then. The upgrade service restarts
+   * Bield when it's done.
+   */
+  requestedAt?: string /* RFC 3339 */;
+  /**
+   * Failed reports that the upgrade was asked for long enough ago that
+   * it should have finished. journalctl -u bield-upgrade says why it
+   * didn't.
+   */
+  failed?: boolean;
+}
+/**
+ * UpdateInstall says how a newer release gets installed.
+ */
+/**
+ * UpdateInstallService means Bield was installed with install.sh, whose
+ * upgrade service installs the release when an admin asks with POST
+ * /api/upgrade.
+ */
+export const UpdateInstallService = "service";
+/**
+ * UpdateInstallDocker means Bield runs in Docker, where the new image
+ * has to be pulled.
+ */
+export const UpdateInstallDocker = "docker";
+/**
+ * UpdateInstallManual means the binary has to be replaced by hand, or
+ * install.sh run again on a machine it installed before it could do it
+ * itself.
+ */
+export const UpdateInstallManual = "manual";
+/**
+ * The ways of installing an update.
+ */
+export type UpdateInstall = typeof UpdateInstallService | typeof UpdateInstallDocker | typeof UpdateInstallManual;
 /**
  * A Collector is a job that gathers what Bield knows, such as polling
  * Tailscale for the tailnet's status.
@@ -2329,9 +2396,13 @@ export const EventKindDesktop = "desktop";
  */
 export const EventKindProcess = "process";
 /**
+ * EventKindUpgrade is an upgrade of Bield that an admin asked for.
+ */
+export const EventKindUpgrade = "upgrade";
+/**
  * The kinds of Event.
  */
-export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop | typeof EventKindProcess;
+export type EventKind = typeof EventKindDevice | typeof EventKindAgent | typeof EventKindAlert | typeof EventKindCheck | typeof EventKindContainer | typeof EventKindAccess | typeof EventKindSettings | typeof EventKindSSH | typeof EventKindTerminal | typeof EventKindFiles | typeof EventKindNotification | typeof EventKindEditor | typeof EventKindDesktop | typeof EventKindProcess | typeof EventKindUpgrade;
 /**
  * EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:
  * events, newest first. Before and After are event IDs.

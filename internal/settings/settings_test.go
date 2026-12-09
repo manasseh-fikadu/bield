@@ -296,6 +296,8 @@ func TestChanges(t *testing.T) {
 			[]string{"Changed the public URL"}},
 		{"finishing the setup", func(s *settings.Settings) { s.General.SetupDone = true },
 			[]string{"Finished the first-run setup"}},
+		{"turning off the check for releases", func(s *settings.Settings) { s.General.CheckForUpdates = false },
+			[]string{"Turned off the check for new releases"}},
 		{"thresholds", func(s *settings.Settings) {
 			s.Thresholds.DiskWarn, s.Thresholds.CPUWindowMinutes, s.Thresholds.CheckFailures = 80.5, 1, 3
 		}, []string{"Changed the alert thresholds: disk warning 85% → 80.5%, CPU window 5 minutes → 1 minute, failing checks 2 failures → 3 failures"}},

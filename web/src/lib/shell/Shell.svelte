@@ -5,7 +5,7 @@
 	live stream connected while it's shown.
 -->
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Dialog } from 'bits-ui';
 	import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
 	import MenuIcon from '@lucide/svelte/icons/menu';
@@ -17,6 +17,7 @@
 	import { getMe } from '#lib/api/client.js';
 	import { clock } from '#lib/format.js';
 	import { connect, live } from '#lib/live.svelte.js';
+	import { toast } from '#lib/toast.svelte.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Toaster from '#lib/ui/Toaster.svelte';
 	import { iconButtonClass } from '#lib/ui/button.js';
@@ -26,8 +27,10 @@
 	import LiveIndicator from './LiveIndicator.svelte';
 	import Shortcuts from './Shortcuts.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import UpdateBanner from './UpdateBanner.svelte';
 	import { header } from './header.svelte.js';
 	import { navItemFor } from './nav.js';
+	import { restartedOn } from './update.js';
 
 	interface Props {
 		children: Snippet;
@@ -86,6 +89,25 @@
 		}
 		const timer = setTimeout(() => (unreachable = true), 4000);
 		return () => clearTimeout(timer);
+	});
+
+	/**
+	 * After Bield restarts on another version, as after an upgrade, this tab
+	 * still runs the old version's app until it reloads.
+	 */
+	const hubVersion = $derived(live.snapshot?.hub.version);
+	let seenVersion: string | undefined;
+	$effect(() => {
+		const now = restartedOn(seenVersion, hubVersion);
+		if (now) {
+			untrack(() =>
+				toast(`Bield is now ${now}. Reload the page to use it.`, 'default', {
+					action: { label: 'Reload', run: () => location.reload() },
+					duration: 60_000
+				})
+			);
+		}
+		seenVersion = hubVersion ?? seenVersion;
 	});
 
 	afterNavigate(() => {
@@ -199,6 +221,9 @@
 		{/if}
 		{#if live.demo}
 			<DemoBanner />
+		{/if}
+		{#if live.snapshot && isAdmin(page.data.me)}
+			<UpdateBanner update={live.snapshot.hub.update} current={live.snapshot.hub.version} />
 		{/if}
 		<main
 			class={[

@@ -29,6 +29,13 @@ func Changes(before, after Settings) []string {
 	default:
 		out = append(out, "Turned the first-run setup back on")
 	}
+	switch {
+	case before.General.CheckForUpdates == after.General.CheckForUpdates:
+	case after.General.CheckForUpdates:
+		out = append(out, "Turned on the check for new releases")
+	default:
+		out = append(out, "Turned off the check for new releases")
+	}
 
 	b, a := before.Thresholds, after.Thresholds
 	var th []string

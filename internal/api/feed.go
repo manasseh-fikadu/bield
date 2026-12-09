@@ -18,6 +18,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 	"github.com/manasseh-fikadu/bield/internal/pricing"
+	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -84,6 +85,15 @@ type FeedOptions struct {
 	// Prices says what the models that AI tools use cost, for the alerts of
 	// the AI usage budget. Nil is the list that's built in.
 	Prices *pricing.Table
+	// Releases says whether a newer release of Bield is out. Nil means
+	// Bield doesn't look.
+	Releases *release.Checker
+	// Upgrades asks install.sh's upgrade service to install it. It's nil if
+	// install.sh didn't install Bield.
+	Upgrades *release.Installer
+	// InDocker says Bield runs in a container, whose image has to be pulled
+	// for a newer release.
+	InDocker bool
 	// Logger receives errors. Nil discards them.
 	Logger *slog.Logger
 }
@@ -349,6 +359,7 @@ func (f *Feed) publish(ctx context.Context) *published {
 	}
 
 	snap, machines := newSnapshot(src, now)
+	snap.Hub.Update = f.update(now)
 	if e := f.opts.Alerts; e != nil {
 		if b := src.global.AIBudget; src.global.Rules.AIBudget {
 			src.budget = f.budget.latest(ctx, b, now)

@@ -222,6 +222,9 @@ type GeneralSettings struct {
 	// SetupDone is whether an admin finished or skipped the first-run setup,
 	// which the app shows admins until then.
 	SetupDone bool `json:"setupDone"`
+	// CheckForUpdates is whether Bield asks GitHub twice a day which release
+	// is the latest, to tell admins when there's a newer one.
+	CheckForUpdates bool `json:"checkForUpdates"`
 }
 
 // Thresholds are when a device needs attention, and when an alert opens.
@@ -389,6 +392,8 @@ type ChangeGeneral struct {
 	Name      *string `json:"name,omitempty"`
 	PublicURL *string `json:"publicUrl,omitempty"`
 	SetupDone *bool   `json:"setupDone,omitempty"`
+	// CheckForUpdates turns the check for a newer release on or off.
+	CheckForUpdates *bool `json:"checkForUpdates,omitempty"`
 }
 
 // ChangeThresholds changes Thresholds.
@@ -566,7 +571,46 @@ type Hub struct {
 	// Demo is whether this Bield runs a demo, whose tailnet is made up. It
 	// can't open terminals or files, or change Docker, and the app says so.
 	Demo bool `json:"demo"`
+	// Update is a newer release of Bield than the one running, if Bield
+	// found one. It's nil if admins turned the check off.
+	Update *HubUpdate `json:"update,omitempty"`
 }
+
+// HubUpdate is a newer release of Bield than the one running.
+type HubUpdate struct {
+	// Version is the newer release, such as v0.10.0.
+	Version string `json:"version"`
+	// URL is its release page, which says what changed.
+	URL string `json:"url"`
+	// Install says how an admin installs it.
+	Install UpdateInstall `json:"install"`
+	// RequestedAt is when an admin asked Bield to install it, while Bield
+	// still runs the version it had then. The upgrade service restarts
+	// Bield when it's done.
+	RequestedAt *time.Time `json:"requestedAt,omitempty"`
+	// Failed reports that the upgrade was asked for long enough ago that
+	// it should have finished. journalctl -u bield-upgrade says why it
+	// didn't.
+	Failed bool `json:"failed,omitempty"`
+}
+
+// UpdateInstall says how a newer release gets installed.
+type UpdateInstall string
+
+// The ways of installing an update.
+const (
+	// UpdateInstallService means Bield was installed with install.sh, whose
+	// upgrade service installs the release when an admin asks with POST
+	// /api/upgrade.
+	UpdateInstallService UpdateInstall = "service"
+	// UpdateInstallDocker means Bield runs in Docker, where the new image
+	// has to be pulled.
+	UpdateInstallDocker UpdateInstall = "docker"
+	// UpdateInstallManual means the binary has to be replaced by hand, or
+	// install.sh run again on a machine it installed before it could do it
+	// itself.
+	UpdateInstallManual UpdateInstall = "manual"
+)
 
 // A Collector is a job that gathers what Bield knows, such as polling
 // Tailscale for the tailnet's status.
@@ -1601,6 +1645,8 @@ const (
 	// EventKindProcess is a service an admin stopped or restarted, or a
 	// process they stopped, from what's running on a device.
 	EventKindProcess EventKind = "process"
+	// EventKindUpgrade is an upgrade of Bield that an admin asked for.
+	EventKindUpgrade EventKind = "upgrade"
 )
 
 // EventList is the response to GET /api/events?before=&after=&limit=&kind=&device=:

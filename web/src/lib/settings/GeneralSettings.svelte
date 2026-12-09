@@ -1,4 +1,7 @@
-<!-- The name Bield goes by and the address people and agents reach it at. -->
+<!--
+	The name Bield goes by, the address people and agents reach it at, and
+	whether it looks for new releases.
+-->
 <script lang="ts">
 	import { changeSettings } from '#lib/api/client.js';
 	import type { SettingsView } from '#lib/api/types.js';
@@ -7,6 +10,7 @@
 	import { changedFields, publicUrlProblem } from '#lib/settings.js';
 	import Field from '#lib/ui/Field.svelte';
 	import Input from '#lib/ui/Input.svelte';
+	import Switch from '#lib/ui/Switch.svelte';
 
 	interface Props {
 		view: SettingsView;
@@ -14,6 +18,8 @@
 	}
 
 	let { view, onsaved }: Props = $props();
+
+	const id = $props.id();
 
 	const draft = new Draft(() => view.settings.general);
 	let saving = $state(false);
@@ -40,7 +46,7 @@
 
 <FormCard
 	title="General"
-	description="How Bield presents itself."
+	description="How Bield presents itself, and whether it looks for new releases."
 	dirty={draft.dirty}
 	{saving}
 	{problem}
@@ -64,5 +70,15 @@
 				spellcheck={false}
 			/>
 		</Field>
+		<div class="flex items-center justify-between gap-4 border-t border-line pt-4">
+			<label for="{id}-updates">
+				<span class="block text-[13px] font-medium text-fg">Check for new releases</span>
+				<span class="block text-[12px] text-fg-subtle">
+					Bield asks GitHub twice a day which release is the latest, and tells admins when there's a
+					newer one. Nothing about your tailnet is sent.
+				</span>
+			</label>
+			<Switch id="{id}-updates" bind:checked={draft.value.checkForUpdates} />
+		</div>
 	</div>
 </FormCard>
