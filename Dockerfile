@@ -16,6 +16,7 @@ COPY ${TARGETPLATFORM}/bield /usr/local/bin/bield
 USER 65532:65532
 WORKDIR /data
 ENV BIELD_DATA_DIR=/data
+ENV BIELD_INSTALLED=docker
 VOLUME /data
 
 # Bield only serves the app on the tailnet, so there's nothing to check from

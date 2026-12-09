@@ -299,6 +299,12 @@ func (c *Client) Settings(ctx context.Context) (s api.SettingsView, err error) {
 	return s, c.do(ctx, http.MethodGet, "/api/settings", nil, nil, &s)
 }
 
+// Upgrade asks Bield to install the newer release that's out, with the
+// bield-upgrade service install.sh sets up. Bield restarts when it's done.
+func (c *Client) Upgrade(ctx context.Context) (u api.HubUpdate, err error) {
+	return u, c.do(ctx, http.MethodPost, "/api/upgrade", nil, nil, &u)
+}
+
 // WatchAllCoding turns watching the AI tools on for every machine that has an
 // agent, or off for every machine that's watched, and says how many machines
 // it changed.

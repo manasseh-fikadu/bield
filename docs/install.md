@@ -95,8 +95,9 @@ Membership in the `docker` group is the same as root on the machine, since anyon
 [Uninstalling Bield](uninstalling.md) covers every way of running it, and what Bield leaves on your tailnet and your other machines. For the install script:
 
 ```sh
-sudo systemctl disable --now bield
-sudo rm /etc/systemd/system/bield.service /usr/local/bin/bield
+sudo systemctl disable --now bield bield-upgrade.path
+sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-upgrade.{path,service} /usr/local/bin/bield
+sudo rm -rf /usr/local/lib/bield
 sudo systemctl daemon-reload
 ```
 

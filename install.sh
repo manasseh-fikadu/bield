@@ -7,7 +7,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.sh | sudo bash
 #
 # Run it again to upgrade: it saves a backup first, and the migrations in the
-# new version take care of the database. Settings go in the environment of the
+# new version take care of the database. It also sets up bield-upgrade, a
+# service that runs the copy of this script from the release when an admin asks
+# Bield to install a newer one. Settings go in the environment of the
 # command, and are kept in /etc/bield/bield.env the first time:
 #
 #   BIELD_VERSION     the release to install, such as v0.1.0 (default: the latest)
@@ -26,6 +28,11 @@ DATA_DIR=/var/lib/bield
 ENV_DIR=/etc/bield
 ENV_FILE=$ENV_DIR/bield.env
 UNIT=/etc/systemd/system/bield.service
+LIB_DIR=/usr/local/lib/bield
+UPGRADE_UNIT=/etc/systemd/system/bield-upgrade
+# Bield makes this file to ask for the latest release, and bield-upgrade.path
+# starts bield-upgrade.service when it appears.
+UPGRADE_REQUEST=$DATA_DIR/upgrade-requested
 # How many backups from earlier upgrades to keep.
 KEEP_BACKUPS=5
 
@@ -96,6 +103,11 @@ curl -fsSL --connect-timeout 15 --retry 3 -o "$work/checksums.txt" "$RELEASES_UR
 (cd "$work" && grep -F " $archive" checksums.txt | sha256sum --check --status -) ||
   die "$archive doesn't match its checksum, so it isn't installed"
 tar -xzf "$work/$archive" -C "$work" bield || die "$archive has no bield in it"
+# Releases before v0.9.1 have no install.sh, nor a Bield that can ask for one.
+upgrader=
+if tar -xzf "$work/$archive" -C "$work" install.sh 2>/dev/null; then
+  upgrader=1
+fi
 chmod 755 "$work/bield"
 "$work/bield" version >/dev/null || die "the downloaded bield doesn't run on this machine"
 
@@ -120,6 +132,12 @@ fi
 # Replace the binary in one step, so a crash never leaves half a file.
 install -m 0755 "$work/bield" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
+# The same for the script, which bash may be reading as bield-upgrade runs it.
+if [ -n "$upgrader" ]; then
+  install -d -m 0755 "$LIB_DIR"
+  install -m 0755 "$work/install.sh" "$LIB_DIR/install.sh.new"
+  mv -f "$LIB_DIR/install.sh.new" "$LIB_DIR/install.sh"
+fi
 
 fresh=
 if [ ! -e "$ENV_FILE" ]; then
@@ -157,7 +175,9 @@ Wants=network-online.target
 User=bield
 Group=bield
 Environment=BIELD_DATA_DIR=$DATA_DIR
-EnvironmentFile=-$ENV_FILE
+${upgrader:+Environment=BIELD_INSTALLED=script
+Environment=BIELD_RELEASES_URL=$RELEASES_URL
+}EnvironmentFile=-$ENV_FILE
 ExecStart=$BIN serve
 Restart=on-failure
 RestartSec=5
@@ -183,9 +203,46 @@ LockPersonality=true
 WantedBy=multi-user.target
 EOF
 mv -f "$UNIT.new" "$UNIT"
+
+if [ -n "$upgrader" ]; then
+  cat >"$UPGRADE_UNIT.path.new" <<EOF
+[Unit]
+Description=Upgrade Bield when it asks
+Documentation=https://github.com/manasseh-fikadu/bield/blob/main/docs/upgrading.md
+
+[Path]
+PathExists=$UPGRADE_REQUEST
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  # The request is an empty file, and nothing in this service's environment
+  # comes from Bield, so all Bield can ask for is the latest release, checked
+  # against its checksum like any other install.
+  cat >"$UPGRADE_UNIT.service.new" <<EOF
+[Unit]
+Description=Upgrade Bield to its latest release
+Documentation=https://github.com/manasseh-fikadu/bield/blob/main/docs/upgrading.md
+
+[Service]
+Type=oneshot
+Environment=BIELD_RELEASES_URL=$RELEASES_URL
+ExecStartPre=/bin/rm -f $UPGRADE_REQUEST
+ExecStart=/bin/bash $LIB_DIR/install.sh
+TimeoutStartSec=15min
+EOF
+  mv -f "$UPGRADE_UNIT.path.new" "$UPGRADE_UNIT.path"
+  mv -f "$UPGRADE_UNIT.service.new" "$UPGRADE_UNIT.service"
+elif [ -e "$UPGRADE_UNIT.path" ]; then
+  systemctl disable --now bield-upgrade.path 2>/dev/null || true
+  rm -f "$UPGRADE_UNIT.path" "$UPGRADE_UNIT.service"
+  rm -rf "$LIB_DIR"
+fi
+
 systemctl daemon-reload
 systemctl enable bield
 systemctl restart bield
+[ -z "$upgrader" ] || systemctl enable --now bield-upgrade.path
 
 sleep 3
 if ! systemctl is-active --quiet bield; then

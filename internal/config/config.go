@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/manasseh-fikadu/bield/internal/release"
 )
 
 // The ways Bield can join the tailnet, set with --tailscale.
@@ -21,6 +23,16 @@ const (
 	Embedded = "embedded"
 	// Host uses the Tailscale already running on this machine.
 	Host = "host"
+)
+
+// The ways Bield can be installed, set with --installed, which decide how it
+// offers a newer release.
+const (
+	// InstalledScript means install.sh installed Bield, with the
+	// bield-upgrade service that installs a newer release when Bield asks.
+	InstalledScript = "script"
+	// InstalledDocker means Bield runs from its Docker image.
+	InstalledDocker = "docker"
 )
 
 // Defaults for the settings that have one.
@@ -91,6 +103,12 @@ type Config struct {
 	// DemoDays is how many days of history the demo starts with. It can be a
 	// fraction, such as in a test that has no time to seed a day.
 	DemoDays float64
+	// Installed is how Bield was installed: InstalledScript,
+	// InstalledDocker, or "" for neither.
+	Installed string
+	// ReleasesURL is the page of Bield's releases, where it looks for a
+	// newer one. install.sh downloads from the same place.
+	ReleasesURL string
 }
 
 // Parse reads the serve command's flags from args. A flag that isn't given falls
@@ -134,6 +152,10 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	days, daysErr := envFloat(getenv, "BIELD_DEMO_DAYS", DefaultDemoDays)
 	fs.Float64Var(&cfg.DemoDays, "demo-days", days,
 		"`number` of days of history the demo starts with (env BIELD_DEMO_DAYS)")
+	fs.StringVar(&cfg.Installed, "installed", envOr(getenv, "BIELD_INSTALLED", ""),
+		"`how` Bield was installed: \"script\" by install.sh, whose upgrade service installs newer releases, or \"docker\" (env BIELD_INSTALLED)")
+	fs.StringVar(&cfg.ReleasesURL, "releases-url", envOr(getenv, "BIELD_RELEASES_URL", release.DefaultURL),
+		"`URL` of the page of Bield's releases, to look for a newer one at (env BIELD_RELEASES_URL)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -168,6 +190,14 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 func (cfg Config) validate() error {
 	if err := cfg.validateMode(); err != nil {
 		return err
+	}
+	switch cfg.Installed {
+	case "", InstalledScript, InstalledDocker:
+	default:
+		return fmt.Errorf("--installed is %q, but it has to be %q, %q or empty", cfg.Installed, InstalledScript, InstalledDocker)
+	}
+	if u, err := url.Parse(cfg.ReleasesURL); cfg.ReleasesURL != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+		return fmt.Errorf("releases URL %q isn't an http:// or https:// URL", cfg.ReleasesURL)
 	}
 	if cfg.DevUI != "" {
 		u, err := url.Parse(cfg.DevUI)

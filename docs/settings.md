@@ -10,6 +10,7 @@ Environment variables and flags are a separate thing. They set up how Bield star
 | --- | --- | --- |
 | Name | `Bield` | What this Bield is called. It's in the sidebar and in the title of every page, and notification messages say it. Up to 40 characters on one line, with no space at either end. |
 | Public URL | empty | The address that people and agents reach Bield at, if it differs from Bield's own address on the tailnet, such as a name of your own that points at it. Bield answers to that host as well as to its own names, and writes it into the agent's install command and into the links in notifications. It doesn't change who a caller is: that still comes from the tailnet connection, or an [API token](#api-tokens) the request carries. Only a person can change it, not a token. Empty means Bield's own address on the tailnet. It takes a scheme, a host and maybe a port, such as `https://bield.example.ts.net`, and no path. |
+| Check for new releases | on | Bield asks GitHub twice a day which release is the latest, and shows admins a banner when there's a newer one, with what changed and how to install it. See [Upgrading from Bield](upgrading.md#from-bield). The request says nothing about your tailnet. |
 
 The **First-run setup** card on this tab reopens [the setup](pages.md#first-run-setup).
 

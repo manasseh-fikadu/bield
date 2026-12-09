@@ -60,6 +60,7 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield ai watch`, `ai unwatch` | Turn on watching the [AI tools](coding.md) on every machine that has an agent, or turn it off on every machine. `unwatch` needs `--yes`, since which machines were watched is lost | admin |
 | `bield enroll` | Make an install command for the [agent](agent.md) | admin |
 | `bield settings`, `settings set <name=value>...` | Show or change [the settings](settings.md) | admin |
+| `bield upgrade` | Install the newer release of Bield that's out, on a machine [install.sh](upgrading.md#from-bield) set up. Bield restarts, so it needs `--yes` | admin |
 | `bield access`, `access set`, `remove`, `who-can-view` | Who has a role in Bield | admin |
 | `bield tokens`, `tokens create <name>`, `tokens revoke <token>` | List, make and revoke [API tokens](#api-tokens) | admin, in person |
 

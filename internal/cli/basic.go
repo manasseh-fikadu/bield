@@ -251,6 +251,13 @@ func runStatus(c *Call) error {
 				n, s.Alerts.Critical, s.Alerts.Warning, s.Alerts.Acknowledged, s.Alerts.Snoozed)
 		}
 		v.Field("Alerts", alerts)
+		if u := snap.Hub.Update; u != nil {
+			how := u.URL
+			if u.Install == api.UpdateInstallService && me.Role == api.RoleAdmin {
+				how = "bield upgrade --yes installs it"
+			}
+			v.Field("Update", u.Version+" is out: "+how)
+		}
 	})
 }
 

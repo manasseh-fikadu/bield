@@ -30,6 +30,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 	"github.com/manasseh-fikadu/bield/internal/notify"
+	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -262,8 +263,28 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			return errors.Join(fmt.Errorf("load the editors: %w", err), res.ln.Close(), srvs.stop(ctx))
 		}
 	}
+	releases := release.Demo(buildVersion())
+	var upgrades *release.Installer
+	if world == nil {
+		releases = release.NewChecker(release.Options{
+			Current: buildVersion(),
+			URL:     cfg.ReleasesURL,
+			Enabled: func() bool { return prefs.Get(ctx).General.CheckForUpdates },
+			Client:  &http.Client{Timeout: 30 * time.Second},
+			Logger:  logger,
+		})
+		wg.Go(func() { releases.Run(ctx) })
+		if cfg.Installed == config.InstalledScript {
+			if upgrades, err = release.NewInstaller(cfg.DataDir); err != nil {
+				return errors.Join(fmt.Errorf("clear an old upgrade request: %w", err), res.ln.Close(), srvs.stop(ctx))
+			}
+		}
+	}
 	feedOpts := api.FeedOptions{
 		Version:        buildVersion(),
+		Releases:       releases,
+		Upgrades:       upgrades,
+		InDocker:       cfg.Installed == config.InstalledDocker,
 		Demo:           world != nil,
 		Tailnet:        poller.Snapshot,
 		TailnetChanged: poller.Changes(),

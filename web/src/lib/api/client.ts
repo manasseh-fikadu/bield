@@ -33,6 +33,7 @@ import type {
 	EventList,
 	Health,
 	HealthHistory,
+	HubUpdate,
 	InstalledServices,
 	Me,
 	NewAPIToken,
@@ -476,6 +477,15 @@ export function getSettings(): Promise<SettingsView> {
  */
 export function changeSettings(change: ChangeSettings, success = 'Saved'): Promise<SettingsView> {
 	return mutate('PATCH', 'settings', change, { success });
+}
+
+/**
+ * Asks Bield to install the newer release it found, and answers with it.
+ * Bield saves a backup, installs it and restarts, so the stream drops and
+ * comes back on the new version. Admins only.
+ */
+export function upgrade(): Promise<HubUpdate> {
+	return mutate('POST', 'upgrade');
 }
 
 /** The services on the machine Bield runs on, to pick the ones to watch from. Admins only. */

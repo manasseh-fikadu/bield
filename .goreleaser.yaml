@@ -30,7 +30,8 @@ archives:
     formats: [tar.gz]
     # install.sh builds this name from `uname`, so change them together.
     name_template: "bield_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, README.md]
+    # install.sh is for the bield-upgrade service it sets up.
+    files: [LICENSE, README.md, install.sh]
 
 checksum:
   name_template: checksums.txt

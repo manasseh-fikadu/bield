@@ -294,6 +294,10 @@ func (h *handler) routes(rt *router) {
 	rt.forAdminsInPerson("POST /api/tokens", h.newToken)
 	rt.forAdminsInPerson("DELETE /api/tokens/{id}", h.revokeToken)
 
+	// install.sh's upgrade service installs the latest release as root, and
+	// restarts Bield. It takes nothing from the request.
+	rt.write("POST /api/upgrade", h.upgrade)
+
 	rt.read("GET /api/debug/tailnet", admins, h.debugTailnet)
 
 	rt.anyMethod("/api/", anyone, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

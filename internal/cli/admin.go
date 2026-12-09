@@ -30,6 +30,13 @@ func adminCommands() []*Command {
 			What: "A value is a number, true or false, text, or for watchedUnits a comma-separated list. " +
 				"Example: bield settings set thresholds.diskWarn=85 rules.cpu=false general.name=\"Home lab\"",
 		},
+		{
+			Name: "upgrade", Admin: true, Destructive: true, Run: runUpgrade,
+			NoTool:  "upgrading Bield is for a person, who can read what changed first",
+			Summary: "install the newer release of Bield that's out",
+			What: "The bield-upgrade service that install.sh sets up installs it as root, after a backup, and restarts Bield, " +
+				"so it needs --yes. A Bield in Docker, or run from the release archive, is upgraded by hand (docs/upgrading.md).",
+		},
 		{Name: "access", Admin: true, ReadOnly: true, Run: runAccess, Summary: "show who has a role in Bield, and who else can view it"},
 		{
 			Name: "access set", Args: "<login> <admin|viewer>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: runAccessSet,
@@ -64,6 +71,20 @@ func runEnroll(c *Call) error {
 		// The command alone on stdout, so a script can run it or pass it on.
 		v.Line(code.InstallCommand)
 		c.Notef("Run this on the machine to add. It works on one machine, until %s.", clock(code.ExpiresAt))
+	})
+}
+
+func runUpgrade(c *Call) error {
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	u, err := cl.Upgrade(c.Ctx)
+	if err != nil {
+		return err
+	}
+	return c.Print(u, func(v *View) {
+		v.Printf("Asked Bield to upgrade to %s. It restarts when it's done, and bield status shows the version it runs.\n", u.Version)
 	})
 }
 

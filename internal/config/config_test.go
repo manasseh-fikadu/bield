@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/manasseh-fikadu/bield/internal/config"
+	"github.com/manasseh-fikadu/bield/internal/release"
 )
 
 func TestParse(t *testing.T) {
@@ -23,6 +24,7 @@ func TestParse(t *testing.T) {
 		DemoDevices: config.DefaultDemoDevices,
 		DemoDays:    config.DefaultDemoDays,
 		EditorPorts: config.PortRange{First: 4710, Last: 4799},
+		ReleasesURL: release.DefaultURL,
 	}
 	with := func(change func(*config.Config)) config.Config {
 		cfg := defaults
@@ -57,6 +59,8 @@ func TestParse(t *testing.T) {
 				"BIELD_DEMO_DEVICES": "200",
 				"BIELD_DEMO_DAYS":    "30",
 				"BIELD_EDITOR_PORTS": "9000-9009",
+				"BIELD_INSTALLED":    "script",
+				"BIELD_RELEASES_URL": "https://mirror.example/bield/releases",
 			},
 			want: config.Config{
 				Tailscale:   config.Host,
@@ -72,6 +76,8 @@ func TestParse(t *testing.T) {
 				DemoDevices: 200,
 				DemoDays:    30,
 				EditorPorts: config.PortRange{First: 9000, Last: 9009},
+				Installed:   config.InstalledScript,
+				ReleasesURL: "https://mirror.example/bield/releases",
 			},
 		},
 		{
@@ -89,6 +95,21 @@ func TestParse(t *testing.T) {
 			name: "host mode",
 			args: []string{"--tailscale", "host"},
 			want: with(func(c *config.Config) { c.Tailscale = config.Host }),
+		},
+		{
+			name: "installed from Docker",
+			args: []string{"--installed", "docker"},
+			want: with(func(c *config.Config) { c.Installed = config.InstalledDocker }),
+		},
+		{
+			name:    "installed some other way",
+			args:    []string{"--installed", "apt"},
+			wantErr: true,
+		},
+		{
+			name:    "releases URL isn't a URL",
+			args:    []string{"--releases-url", "github.com/manasseh-fikadu/bield/releases"},
+			wantErr: true,
 		},
 		{
 			name:    "unknown mode",
