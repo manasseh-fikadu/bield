@@ -1028,10 +1028,13 @@ func TestManager_noLoginShell(t *testing.T) {
 		want, wantSFTP string
 	}{
 		{
-			name:     "nologin",
-			say:      "This account is currently not available.\n",
-			want:     `status 1 and said "This account is currently not available."`,
-			wantSFTP: `printed "This account is currently not available." first (error receiving version packet from server: packet too long)`,
+			name: "nologin",
+			say:  "This account is currently not available.\n",
+			want: `status 1 and said "This account is currently not available."`,
+			// Whether the client is still sending its first packet when the
+			// shell exits, or reading the shell's words as the answer, is a
+			// race, so the error from the SFTP package isn't part of it.
+			wantSFTP: `printed "This account is currently not available." first (error `,
 		},
 		{name: "false", want: "status 1 and said nothing", wantSFTP: "SFTP ended before it started, without a word"},
 	} {
