@@ -18,8 +18,8 @@ require (
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
-	modernc.org/sqlite v1.63.0
-	tailscale.com v1.106.0
+	modernc.org/sqlite v1.64.0
+	tailscale.com v1.106.2
 )
 
 require (
