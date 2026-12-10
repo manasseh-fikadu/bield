@@ -30,6 +30,23 @@
 		<script type="module" src="/src/main.ts"></script>
 	</head>
 	<body>
+		<a
+			href="#cloud"
+			class="group block animate-appear border-b border-line bg-sheet px-5 py-3 text-center text-[14px] leading-5.5 text-fg-muted transition-colors hover:text-fg lg:px-20"
+		>
+			<span
+				class="mr-2 inline-block size-1.5 rounded-full bg-lamp align-[2px] shadow-[0_0_8px_1px_rgb(221_231_243/0.6)]"
+				aria-hidden="true"
+			></span>
+			<span class="font-medium text-fg">Bield Cloud is coming.</span>
+			<span class="max-md:hidden"
+				>Outside monitoring, SMS and call alerts, status pages and AI spend across a team.</span
+			>
+			<span
+				class="whitespace-nowrap text-fg underline decoration-track underline-offset-2 transition-colors group-hover:decoration-fg"
+				>Join the waitlist →</span
+			>
+		</a>
 		<div class="mx-auto max-w-[1600px] overflow-clip">
 			<header class="px-5 lg:px-20">
 				<nav class="flex h-19 animate-appear items-center justify-between" aria-label="Main">
@@ -552,55 +569,103 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 									Bield Cloud is on the way.
 								</h2>
 								<p class="text-[17px] leading-6.75 text-fg-muted">
-									Bield stays free and keeps running on your own machines. Bield Cloud will add two
-									paid extras that a hub can’t do for itself. Neither is for sale yet. Pick the one
-									you want, and we’ll email you when it’s ready.
+									Bield stays free, and nothing it does today will move behind a payment. Bield
+									Cloud adds what a hub inside your tailnet can’t do for itself, starting with
+									watching it from the outside.
+								</p>
+								<p class="text-[17px] leading-6.75 text-fg-muted">
+									Nothing is for sale yet. Tell us what you’d use and what you’d pay for. Your
+									answers decide what gets built first, and we’ll email you when it’s ready.
+								</p>
+								<p class="text-[14px] leading-5.5 text-fg-faint">
+									The hub only ever connects out to Bield Cloud. Terminals, files, logs and secrets
+									stay in your tailnet.
 								</p>
 							</div>
 							<form
 								method="post"
 								action="@waitlist"
-								class="flex flex-col gap-5 xl:w-110 xl:shrink-0"
+								class="flex flex-col gap-5 xl:w-120 xl:shrink-0"
 								data-waitlist
 							>
 								<fieldset class="flex flex-col gap-2.5">
 									<legend class="pb-2.5 text-[14px] leading-5.5 text-fg-faint">
-										Which one do you want?
+										What would you use? Pick any.
 									</legend>
 									<label
 										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
 									>
 										<input
-											type="radio"
-											name="plan"
+											type="checkbox"
+											name="plans"
 											value="watch"
-											required
 											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
 										/>
 										<span class="flex flex-col gap-1">
 											<span class="text-[16px] leading-6 font-medium text-fg">Watch</span>
-											<span class="text-[14px] leading-5.5 text-fg-muted">
-												Checks your hub from outside your tailnet, texts or calls you when it stops
-												answering, and hosts status pages.
-											</span>
+											<span class="text-[14px] leading-5.5 text-fg-muted"
+												>Notices when your hub itself goes down, because it stops checking in.
+												Checks your sites, ports and DNS from several regions outside your tailnet.
+												Alerts by email, text or phone call, and passes an alert on when nobody
+												answers. Public status pages on your own domain.</span
+											>
 										</span>
 									</label>
 									<label
 										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
 									>
 										<input
-											type="radio"
-											name="plan"
+											type="checkbox"
+											name="plans"
 											value="team"
-											required
 											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
 										/>
 										<span class="flex flex-col gap-1">
 											<span class="text-[16px] leading-6 font-medium text-fg">Team</span>
-											<span class="text-[14px] leading-5.5 text-fg-muted">
-												Shows what your team spends on AI coding tools, with budgets and a CSV
-												export.
-											</span>
+											<span class="text-[14px] leading-5.5 text-fg-muted"
+												>AI coding spend across every machine your team uses, from Claude Code,
+												Codex, Gemini CLI and the rest, by person, project and tool. Monthly budgets
+												with alerts, a monthly report and CSV export. Only the usage counts leave
+												your tailnet, and only when an admin turns it on.</span
+											>
+										</span>
+									</label>
+									<label
+										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
+									>
+										<input
+											type="checkbox"
+											name="plans"
+											value="agent"
+											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
+										/>
+										<span class="flex flex-col gap-1">
+											<span class="text-[16px] leading-6 font-medium text-fg"
+												>An agent for your machines
+												<span
+													class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
+													>Later</span
+												></span
+											>
+											<span class="text-[14px] leading-5.5 text-fg-muted"
+												>Works on any machine in your tailnet through Bield’s remote desktops, Linux
+												and Mac included. It asks before it acts, records every session, and can
+												start when an alert fires.</span
+											>
+										</span>
+									</label>
+									<label
+										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
+									>
+										<input
+											type="checkbox"
+											name="plans"
+											value="other"
+											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
+										/>
+										<span class="flex flex-col gap-1">
+											<span class="text-[16px] leading-6 font-medium text-fg">Something else</span>
+											<span class="text-[14px] leading-5.5 text-fg-muted">Tell us below.</span>
 										</span>
 									</label>
 								</fieldset>
@@ -617,14 +682,26 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 								</label>
 								<label class="flex flex-col gap-2">
 									<span class="text-[14px] leading-5.5 text-fg-faint"
-										>Anything else? Optional.</span
+										>What would you want it to do? Optional.</span
 									>
 									<textarea
-										name="note"
+										name="wants"
 										rows="3"
-										maxlength="500"
-										placeholder="How many machines, or what you’d use it for"
-										class="resize-none rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
+										maxlength="1000"
+										placeholder="What you’d watch, how many machines, what’s missing today"
+										class="resize-y rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
+									></textarea>
+								</label>
+								<label class="flex flex-col gap-2">
+									<span class="text-[14px] leading-5.5 text-fg-faint"
+										>What would you pay for, and about how much? Optional.</span
+									>
+									<textarea
+										name="pay"
+										rows="3"
+										maxlength="1000"
+										placeholder="Per month, per hub or per person, whatever fits how you’d buy it"
+										class="resize-y rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
 									></textarea>
 								</label>
 								<div class="flex flex-wrap items-center gap-x-4 gap-y-2">

@@ -162,6 +162,12 @@ function waitlist() {
 	form.addEventListener('submit', async (e) => {
 		e.preventDefault();
 		const data = new FormData(form);
+		const plans = data.getAll('plans');
+		if (plans.length === 0) {
+			say('Pick at least one.', true);
+			form.querySelector<HTMLInputElement>('input[name="plans"]')?.focus();
+			return;
+		}
 		button.disabled = true;
 		say('Sending…');
 		try {
@@ -170,8 +176,9 @@ function waitlist() {
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
 					email: data.get('email'),
-					plan: data.get('plan'),
-					note: data.get('note')
+					plans,
+					wants: data.get('wants'),
+					pay: data.get('pay')
 				})
 			});
 			if (res.ok) {
