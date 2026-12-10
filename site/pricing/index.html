@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Pricing · Bield</title>
+		<meta
+			name="description"
+			content="Bield is free. Bield Cloud adds paid plans for what a hub can’t do for itself: watching it from outside, alerts by text and call, status pages and AI spend across a team."
+		/>
+		<link rel="icon" href="/favicon.svg" />
+		<link rel="canonical" href="@site/pricing/" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Bield" />
+		<meta property="og:title" content="Pricing · Bield" />
+		<meta
+			property="og:description"
+			content="Bield is free. Bield Cloud adds paid plans for what a hub can’t do for itself: watching it from outside, alerts by text and call, status pages and AI spend across a team."
+		/>
+		<meta property="og:url" content="@site/pricing/" />
+		<meta property="og:image" content="@site/social.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script type="module" src="/src/page.ts"></script>
+	</head>
+	<body>
+		<div class="mx-auto max-w-[1600px]">
+			<header class="px-5 lg:px-20">
+				<nav class="flex h-19 items-center justify-between" aria-label="Main">
+					<a href="../" class="flex items-center gap-2.5">
+						<svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true">
+							<path
+								d="M2.5 10.5 10 3l7.5 7.5"
+								fill="none"
+								stroke="var(--color-fg)"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+							<circle cx="10" cy="13.5" r="3" fill="var(--color-amber)" />
+						</svg>
+						<span class="text-[17px] leading-5.5 font-semibold tracking-[-0.015em] text-fg"
+							>Bield</span
+						>
+					</a>
+					<div class="flex items-center gap-7 text-[14px] leading-5 text-fg-muted">
+						<a href="../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="./" class="text-fg" aria-current="page">Pricing</a>
+						<a href="../changelog/" class="transition-colors hover:text-fg">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="flex items-center gap-2 transition-colors hover:text-fg"
+						>
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+								<use href="#github" />
+							</svg>
+							<span class="max-sm:sr-only">GitHub</span>
+						</a>
+					</div>
+				</nav>
+			</header>
+
+			<main class="flex flex-col gap-16 px-5 pt-10 pb-20 lg:px-20 xl:gap-24 xl:pt-16">
+				<div class="flex max-w-180 flex-col gap-5.5">
+					<h1
+						class="text-[40px] leading-11 font-medium tracking-[-0.04em] text-fg xl:text-[56px] xl:leading-15"
+					>
+						Pricing
+					</h1>
+					<p class="text-[17px] leading-6.75 text-fg-muted">
+						Bield is free, and nothing it does today will move behind a payment. Bield Cloud adds
+						paid plans for what a hub inside your tailnet can’t do for itself. They aren’t for sale
+						yet. Prices come once the waitlist tells us what’s fair.
+					</p>
+				</div>
+
+				<div class="grid gap-4 lg:grid-cols-3">
+					<section
+						class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
+						aria-labelledby="plan-bield"
+					>
+						<div class="flex flex-col gap-2">
+							<h2
+								id="plan-bield"
+								class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
+							>
+								Bield
+							</h2>
+							<p class="text-[15px] leading-6 text-fg-muted">
+								The hub you run yourself, under the AGPL. No account, no limits.
+							</p>
+						</div>
+						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg">Free</p>
+						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+							<li class="border-t border-line py-2.75">
+								Every machine, with up to 90 days of history
+							</li>
+							<li class="border-t border-line py-2.75">
+								Alerts to ntfy, Telegram, email, Discord, Slack and webhooks
+							</li>
+							<li class="border-t border-line py-2.75">Docker, terminals, files and desktops</li>
+							<li class="border-t border-line py-2.75">A command line and an MCP server</li>
+							<li class="border-t border-line py-2.75">Your tailnet is the login</li>
+						</ul>
+						<a
+							href="../#install"
+							class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
+							>Install Bield</a
+						>
+					</section>
+
+					<section
+						class="flex flex-col gap-6 rounded-[10px] border border-line-strong bg-raised p-6"
+						aria-labelledby="plan-watch"
+					>
+						<div class="flex flex-col gap-2">
+							<h2
+								id="plan-watch"
+								class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
+							>
+								Watch
+							</h2>
+							<p class="text-[15px] leading-6 text-fg-muted">
+								For when the thing that should tell you something’s wrong is what went wrong.
+							</p>
+						</div>
+						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg-faint">
+							Price to come
+						</p>
+						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+							<li class="border-t border-line py-2.75">An alert when your hub stops checking in</li>
+							<li class="border-t border-line py-2.75">
+								Website, port and DNS checks from three or more regions, every minute
+							</li>
+							<li class="border-t border-line py-2.75">Alerts by email, text and phone call</li>
+							<li class="border-t border-line py-2.75">
+								Escalation to the next person when nobody answers
+							</li>
+							<li class="border-t border-line py-2.75">
+								A public status page on your own domain, with 90 days of uptime
+							</li>
+						</ul>
+						<a
+							href="../#cloud"
+							class="flex h-10 press items-center justify-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85"
+							>Join the waitlist</a
+						>
+					</section>
+
+					<section
+						class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
+						aria-labelledby="plan-team"
+					>
+						<div class="flex flex-col gap-2">
+							<h2
+								id="plan-team"
+								class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
+							>
+								Team
+							</h2>
+							<p class="text-[15px] leading-6 text-fg-muted">
+								Everything in Watch for up to three hubs, and what your team spends on AI.
+							</p>
+						</div>
+						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg-faint">
+							Price to come
+						</p>
+						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+							<li class="border-t border-line py-2.75">
+								AI coding spend by person, project and tool, across hubs
+							</li>
+							<li class="border-t border-line py-2.75">Monthly budgets, with alerts</li>
+							<li class="border-t border-line py-2.75">A monthly report and CSV export</li>
+							<li class="border-t border-line py-2.75">The activity log, kept for a year</li>
+							<li class="border-t border-line py-2.75">Single sign-on, when your team needs it</li>
+						</ul>
+						<a
+							href="../#cloud"
+							class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
+							>Join the waitlist</a
+						>
+					</section>
+				</div>
+
+				<section
+					class="flex flex-col gap-3 rounded-[10px] border border-line px-6 py-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
+					aria-labelledby="plan-agent"
+				>
+					<div class="flex flex-col gap-1.5">
+						<h2 id="plan-agent" class="text-[17px] leading-6 font-medium text-fg">
+							An agent for your machines
+							<span
+								class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
+								>Later</span
+							>
+						</h2>
+						<p class="text-[15px] leading-6 text-fg-muted">
+							Works on any machine in your tailnet through Bield’s remote desktops. It asks before
+							it acts, records every session, and can start when an alert fires.
+						</p>
+					</div>
+					<a
+						href="../#cloud"
+						class="shrink-0 text-[14px] leading-5 text-fg underline decoration-track underline-offset-2 transition-colors hover:decoration-fg"
+						>Tell us you’d use it</a
+					>
+				</section>
+
+				<section class="flex flex-col gap-8 xl:flex-row xl:gap-16" aria-labelledby="questions">
+					<h2
+						id="questions"
+						class="text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:w-90 xl:shrink-0 xl:text-[44px] xl:leading-12"
+					>
+						Questions
+					</h2>
+					<dl class="doc flex min-w-0 flex-col xl:max-w-180 xl:flex-1">
+						<dt>Do I need an account to use Bield?</dt>
+						<dd>
+							No. The hub runs on your own machine, your tailnet is the login, and it never needs
+							Bield Cloud. An account is only for the paid plans.
+						</dd>
+						<dt>What leaves my tailnet?</dt>
+						<dd>
+							Only what Bield Cloud needs, and only once you link a hub. That’s a heartbeat from the
+							hub every couple of minutes, the results of checks that Bield Cloud runs from outside,
+							and, on Team and only when an admin turns it on, AI usage counts: tokens, cost, tool,
+							model, person and day. Terminals, files, logs, secrets and what you say to your AI
+							tools never leave. The hub only connects out, so Bield Cloud can’t reach into your
+							tailnet.
+						</dd>
+						<dt>Will anything that’s free now become paid?</dt>
+						<dd>
+							No. Everything Bield does today stays in the free hub, under the AGPL. The paid plans
+							only add what a hub can’t do from inside your tailnet.
+						</dd>
+						<dt>How will payment work?</dt>
+						<dd>
+							Through Paddle, our reseller and Merchant of Record. Paddle takes the payment, works
+							out the sales tax or VAT for your country, sends the invoice, and handles refunds. The
+							<a href="../refunds/">refund policy</a> says how those work.
+						</dd>
+						<dt>When can I buy it?</dt>
+						<dd>
+							Watch comes first, then Team. <a href="../#cloud">Join the waitlist</a> and we’ll
+							email you when the one you picked is ready, with its price.
+						</dd>
+					</dl>
+				</section>
+			</main>
+
+			<footer class="px-5 pb-12 lg:px-20">
+				<div
+					class="flex flex-wrap justify-between gap-x-7 gap-y-3 border-t border-line pt-4.5 text-[14px] leading-5"
+				>
+					<nav class="flex flex-wrap gap-x-7 gap-y-2 text-fg-muted" aria-label="Footer">
+						<a href="./" class="transition-colors hover:text-fg">Pricing</a>
+						<a href="../terms/" class="transition-colors hover:text-fg">Terms</a>
+						<a href="../privacy/" class="transition-colors hover:text-fg">Privacy</a>
+						<a href="../refunds/" class="transition-colors hover:text-fg">Refunds</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md"
+							class="transition-colors hover:text-fg"
+							>Security</a
+						>
+					</nav>
+					<p class="text-fg-faint">
+						Bield Cloud is sold by @seller. Not affiliated with Tailscale Inc. or the Headscale
+						project.
+					</p>
+				</div>
+			</footer>
+		</div>
+
+		<svg class="hidden" aria-hidden="true">
+			<symbol id="github" viewBox="0 0 16 16">
+				<path
+					fill="currentColor"
+					d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+				/>
+			</symbol>
+		</svg>
+	</body>
+</html>

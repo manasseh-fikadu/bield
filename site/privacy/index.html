@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Privacy · Bield</title>
+		<meta
+			name="description"
+			content="What Bield Cloud and this site collect, why, who processes it and how to have it deleted."
+		/>
+		<link rel="icon" href="/favicon.svg" />
+		<link rel="canonical" href="@site/privacy/" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Bield" />
+		<meta property="og:title" content="Privacy · Bield" />
+		<meta
+			property="og:description"
+			content="What Bield Cloud and this site collect, why, who processes it and how to have it deleted."
+		/>
+		<meta property="og:url" content="@site/privacy/" />
+		<meta property="og:image" content="@site/social.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script type="module" src="/src/page.ts"></script>
+	</head>
+	<body>
+		<div class="mx-auto max-w-[1600px]">
+			<header class="px-5 lg:px-20">
+				<nav class="flex h-19 items-center justify-between" aria-label="Main">
+					<a href="../" class="flex items-center gap-2.5">
+						<svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true">
+							<path
+								d="M2.5 10.5 10 3l7.5 7.5"
+								fill="none"
+								stroke="var(--color-fg)"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+							<circle cx="10" cy="13.5" r="3" fill="var(--color-amber)" />
+						</svg>
+						<span class="text-[17px] leading-5.5 font-semibold tracking-[-0.015em] text-fg"
+							>Bield</span
+						>
+					</a>
+					<div class="flex items-center gap-7 text-[14px] leading-5 text-fg-muted">
+						<a href="../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="../pricing/" class="transition-colors hover:text-fg">Pricing</a>
+						<a href="../changelog/" class="transition-colors hover:text-fg">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="flex items-center gap-2 transition-colors hover:text-fg"
+						>
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+								<use href="#github" />
+							</svg>
+							<span class="max-sm:sr-only">GitHub</span>
+						</a>
+					</div>
+				</nav>
+			</header>
+
+			<main
+				class="flex flex-col gap-12 px-5 pt-10 pb-20 lg:px-20 xl:flex-row xl:items-start xl:justify-between xl:gap-16 xl:pt-16"
+			>
+				<div class="flex min-w-0 flex-col gap-5.5 xl:sticky xl:top-10 xl:w-90 xl:shrink-0">
+					<h1
+						class="text-[40px] leading-11 font-medium tracking-[-0.04em] text-fg xl:text-[56px] xl:leading-15"
+					>
+						Privacy
+					</h1>
+					<p class="text-[17px] leading-6.75 text-fg-muted">
+						What Bield Cloud and this site collect, why, who else handles it, and how to see or
+						delete it.
+					</p>
+					<p class="text-[14px] leading-5.5 text-fg-faint">Updated 11 December 2026</p>
+				</div>
+				<article class="doc min-w-0 xl:max-w-180 xl:flex-1">
+					<h2>Who’s responsible</h2>
+					<p>
+						This policy covers Bield Cloud and this website. They’re run by @seller, who decides
+						what’s collected and why. You can reach us at <a href="mailto:@contact">@contact</a>.
+					</p>
+					<p>
+						Bield, the hub you run yourself, doesn’t send us anything. Its data stays on your own
+						machine unless you link it to Bield Cloud.
+					</p>
+
+					<h2>What we collect today</h2>
+					<p>Bield Cloud isn’t open yet. For now, we collect only what the waitlist asks for:</p>
+					<ul>
+						<li>your email address</li>
+						<li>
+							the plans you picked, and what you wrote about what you’d want and would pay for
+						</li>
+						<li>when you joined</li>
+					</ul>
+					<p>
+						To stop the form being abused, we keep a one-way hash of your IP address for an hour,
+						then delete it. We use the waitlist to decide what to build and to email you when a plan
+						you picked is ready. To be taken off it, email us.
+					</p>
+
+					<h2>What we’ll collect once Bield Cloud opens</h2>
+					<ul>
+						<li>
+							<strong>Your account:</strong> your name and email address, and the people you invite.
+						</li>
+						<li>
+							<strong>Linked hubs:</strong> a heartbeat every few minutes with the hub’s ID, its
+							version and the time.
+						</li>
+						<li>
+							<strong>Checks:</strong> the websites, ports and DNS names you ask us to check, and
+							the results.
+						</li>
+						<li>
+							<strong>Alerts:</strong> the email addresses and phone numbers you send alerts to, and
+							a record of what was sent.
+						</li>
+						<li>
+							<strong>AI spend, on Team:</strong> only when an admin turns it on, counts of tokens
+							and cost by tool, model, person and day. Never the prompts, the code or what the tools
+							said.
+						</li>
+						<li>
+							<strong>Billing:</strong> Paddle handles payments. We get your name, email, country
+							and the state of your subscription, but never your card details.
+						</li>
+					</ul>
+					<p>
+						Terminals, files, logs, secrets and anything else on your machines never come to us. The
+						hub only connects out, so Bield Cloud can’t reach into your tailnet.
+					</p>
+
+					<h2>Why we use it</h2>
+					<p>
+						We use your data to run the service you signed up for, to bill you, to keep the service
+						secure, and to answer you when you write to us. We don’t sell it, we don’t use it for
+						advertising, and we don’t put advertising trackers on this site.
+					</p>
+
+					<h2>Who else handles it</h2>
+					<p>
+						These companies run parts of Bield Cloud for us, and only get what their part needs:
+					</p>
+					<ul>
+						<li>
+							<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> runs the waitlist,
+							the checks, the watchdog and the status pages.
+						</li>
+						<li>
+							<a
+								href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
+								>GitHub</a
+							>
+							hosts this website, and sees the address and browser of everyone who visits it.
+						</li>
+						<li>
+							<a href="https://www.hostinger.com/legal/privacy-policy">Hostinger</a> hosts the
+							server that runs the console and its database.
+						</li>
+						<li><a href="https://workos.com/privacy">WorkOS</a> handles signing in.</li>
+						<li>
+							<a href="https://www.paddle.com/legal/privacy">Paddle</a> takes payments, as our
+							reseller.
+						</li>
+						<li><a href="https://resend.com/legal/privacy-policy">Resend</a> sends our emails.</li>
+						<li>
+							<a href="https://www.twilio.com/en-us/legal/privacy">Twilio</a> sends text messages
+							and makes calls, once those are available.
+						</li>
+						<li>
+							<a href="https://sentry.io/privacy/">Sentry</a> records errors in the service, so we
+							can fix them.
+						</li>
+					</ul>
+					<p>
+						Some of them process data outside your country. Where the law asks for it, they do so
+						under standard contractual clauses or an equivalent safeguard.
+					</p>
+
+					<h2>How long we keep it</h2>
+					<ul>
+						<li>
+							Waitlist entries, until Bield Cloud opens and we’ve written to you, or until you ask
+							us to remove you.
+						</li>
+						<li>
+							Account data, for as long as you have an account, and up to 30 days after you close
+							it.
+						</li>
+						<li>Check results and alert history, for 90 days.</li>
+						<li>The activity log on Team, for a year.</li>
+						<li>Billing records, for as long as tax law requires.</li>
+					</ul>
+
+					<h2>Your rights</h2>
+					<p>
+						You can ask us for a copy of your data, to correct it, to delete it, or to stop using it
+						for something. Email <a href="mailto:@contact">@contact</a> and we’ll answer within 30
+						days. If you’re not happy with our answer, you can complain to the data protection
+						authority where you live.
+					</p>
+
+					<h2>Changes</h2>
+					<p>
+						When we change this policy, we’ll update the date at the top. If a change affects what
+						we do with data we already hold, we’ll email the people it affects first.
+					</p>
+				</article>
+			</main>
+
+			<footer class="px-5 pb-12 lg:px-20">
+				<div
+					class="flex flex-wrap justify-between gap-x-7 gap-y-3 border-t border-line pt-4.5 text-[14px] leading-5"
+				>
+					<nav class="flex flex-wrap gap-x-7 gap-y-2 text-fg-muted" aria-label="Footer">
+						<a href="../pricing/" class="transition-colors hover:text-fg">Pricing</a>
+						<a href="../terms/" class="transition-colors hover:text-fg">Terms</a>
+						<a href="./" class="transition-colors hover:text-fg">Privacy</a>
+						<a href="../refunds/" class="transition-colors hover:text-fg">Refunds</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md"
+							class="transition-colors hover:text-fg"
+							>Security</a
+						>
+					</nav>
+					<p class="text-fg-faint">
+						Bield Cloud is sold by @seller. Not affiliated with Tailscale Inc. or the Headscale
+						project.
+					</p>
+				</div>
+			</footer>
+		</div>
+
+		<svg class="hidden" aria-hidden="true">
+			<symbol id="github" viewBox="0 0 16 16">
+				<path
+					fill="currentColor"
+					d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+				/>
+			</symbol>
+		</svg>
+	</body>
+</html>
