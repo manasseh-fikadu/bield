@@ -417,13 +417,21 @@ function install(act: Act) {
 	stagger(act, [...act.content.querySelectorAll('li')], sweep, [0, 1]);
 }
 
+/** The form lights a field at a time, as the line goes by. */
+function cloud(act: Act) {
+	copy(act);
+	dressStop(act);
+	stagger(act, [...act.content.querySelectorAll('legend, form label, form > div')], sweep, [0, 1]);
+}
+
 const sceneOf: Record<string, (act: Act) => void> = {
 	history,
 	docker,
 	shell,
 	alerts,
 	login,
-	install
+	install,
+	cloud
 };
 
 /** The headline drifts back, and the dashboard under it comes flat, as the page starts to move. */

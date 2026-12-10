@@ -91,13 +91,20 @@ function demoPages(): Plugin {
  */
 const siteUrl = (process.env.BIELD_SITE_URL ?? 'http://127.0.0.1:4701/').replace(/\/?$/, '/');
 
-/** Puts the site's address into the page, where it says @site. */
+/**
+ * Where the waitlist form posts: the Worker in the private bield-cloud repo. It only takes posts from
+ * the published site, so `make site` needs BIELD_WAITLIST_URL pointed at `wrangler dev` to try it.
+ */
+const waitlistUrl =
+	process.env.BIELD_WAITLIST_URL ?? 'https://bield-cloud.ds-minasefikadu.workers.dev/waitlist';
+
+/** Puts the site's address into the page, where it says @site, and the waitlist's at @waitlist. */
 function site(): Plugin {
 	return {
 		name: 'bield-site',
 		transformIndexHtml: {
 			order: 'pre',
-			handler: (html) => html.replaceAll('@site/', siteUrl)
+			handler: (html) => html.replaceAll('@site/', siteUrl).replaceAll('@waitlist', waitlistUrl)
 		}
 	};
 }
