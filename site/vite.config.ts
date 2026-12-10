@@ -98,13 +98,25 @@ const siteUrl = (process.env.BIELD_SITE_URL ?? 'http://127.0.0.1:4701/').replace
 const waitlistUrl =
 	process.env.BIELD_WAITLIST_URL ?? 'https://bield-cloud.ds-minasefikadu.workers.dev/waitlist';
 
-/** Puts the site's address into the page, where it says @site, and the waitlist's at @waitlist. */
+/** Who sells Bield Cloud, as the terms, the privacy policy and the footers name them. */
+const seller = 'Tinkerloft';
+const contact = 'hello@tinkerloft.app';
+
+/**
+ * Puts the site's address into the page, where it says @site, the waitlist's at @waitlist, and who
+ * sells Bield Cloud at @seller and @contact.
+ */
 function site(): Plugin {
 	return {
 		name: 'bield-site',
 		transformIndexHtml: {
 			order: 'pre',
-			handler: (html) => html.replaceAll('@site/', siteUrl).replaceAll('@waitlist', waitlistUrl)
+			handler: (html) =>
+				html
+					.replaceAll('@site/', siteUrl)
+					.replaceAll('@waitlist', waitlistUrl)
+					.replaceAll('@seller', seller)
+					.replaceAll('@contact', contact)
 		}
 	};
 }
@@ -118,7 +130,11 @@ export default defineConfig({
 		rollupOptions: {
 			input: {
 				main: resolve(import.meta.dirname, 'index.html'),
-				changelog: resolve(import.meta.dirname, 'changelog/index.html')
+				changelog: resolve(import.meta.dirname, 'changelog/index.html'),
+				pricing: resolve(import.meta.dirname, 'pricing/index.html'),
+				terms: resolve(import.meta.dirname, 'terms/index.html'),
+				privacy: resolve(import.meta.dirname, 'privacy/index.html'),
+				refunds: resolve(import.meta.dirname, 'refunds/index.html')
 			}
 		}
 	},

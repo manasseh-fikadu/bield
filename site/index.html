@@ -68,6 +68,7 @@
 					</a>
 					<div class="flex items-center gap-7 text-[14px] leading-5 text-fg-muted">
 						<a href="docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="pricing/" class="transition-colors hover:text-fg">Pricing</a>
 						<a href="changelog/" class="transition-colors hover:text-fg">Changelog</a>
 						<a
 							href="https://github.com/manasseh-fikadu/bield"
@@ -76,7 +77,7 @@
 							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
 								<use href="#github" />
 							</svg>
-							GitHub
+							<span class="max-sm:sr-only">GitHub</span>
 						</a>
 					</div>
 				</nav>
@@ -717,6 +718,15 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 										data-waitlist-status
 									></div>
 								</div>
+								<p class="text-[13px] leading-5 text-fg-faint">
+									We’ll only email you about Bield Cloud. The
+									<a
+										href="privacy/"
+										class="underline decoration-track underline-offset-2 transition-colors hover:text-fg-muted"
+										>privacy policy</a
+									>
+									says what we keep.
+								</p>
 							</form>
 						</div>
 					</section>
@@ -732,7 +742,7 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 					<div
 						class="flex min-w-0 flex-1 flex-wrap justify-between gap-x-7 gap-y-3 self-start border-t border-line pt-4.5 text-[14px] leading-5 max-lg:mt-16 lg:mt-19"
 					>
-						<nav class="flex gap-7 text-fg-muted" aria-label="Footer">
+						<nav class="flex flex-wrap gap-x-7 gap-y-2 text-fg-muted" aria-label="Footer">
 							<a
 								href="https://github.com/manasseh-fikadu/bield"
 								class="transition-colors hover:text-fg"
@@ -745,6 +755,10 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 								class="transition-colors hover:text-fg"
 								>Security</a
 							>
+							<a href="pricing/" class="transition-colors hover:text-fg">Pricing</a>
+							<a href="terms/" class="transition-colors hover:text-fg">Terms</a>
+							<a href="privacy/" class="transition-colors hover:text-fg">Privacy</a>
+							<a href="refunds/" class="transition-colors hover:text-fg">Refunds</a>
 						</nav>
 						<p class="text-fg-faint">
 							AGPL-3.0. The agent is MIT. Not affiliated with Tailscale Inc. or the Headscale
