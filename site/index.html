@@ -533,6 +533,116 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 							</div>
 						</div>
 					</section>
+
+					<section class="flex gap-10 px-5 lg:px-20" aria-labelledby="cloud">
+						<div class="hidden w-6 shrink-0 flex-col items-center lg:flex" aria-hidden="true">
+							<span
+								class="relative mt-23 size-3 rounded-full border-2 border-track bg-ground transition-[background-color,border-color,box-shadow] duration-200 data-lit:border-lamp data-lit:bg-lamp data-lit:shadow-[0_0_16px_2px_rgb(221_231_243/0.5)] xl:mt-44"
+								data-stop
+							></span>
+						</div>
+						<div
+							class="flex min-w-0 flex-1 scroll-mt-10 flex-col gap-8 pt-20 xl:flex-row xl:justify-between xl:gap-16 xl:pt-40"
+						>
+							<div class="flex min-w-0 flex-col gap-5.5 xl:max-w-125 xl:flex-1">
+								<h2
+									id="cloud"
+									class="scroll-mt-10 text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:text-[44px] xl:leading-12"
+								>
+									Bield Cloud is on the way.
+								</h2>
+								<p class="text-[17px] leading-6.75 text-fg-muted">
+									Bield stays free and keeps running on your own machines. Bield Cloud will add two
+									paid extras that a hub can’t do for itself. Neither is for sale yet. Pick the one
+									you want, and we’ll email you when it’s ready.
+								</p>
+							</div>
+							<form
+								method="post"
+								action="@waitlist"
+								class="flex flex-col gap-5 xl:w-110 xl:shrink-0"
+								data-waitlist
+							>
+								<fieldset class="flex flex-col gap-2.5">
+									<legend class="pb-2.5 text-[14px] leading-5.5 text-fg-faint">
+										Which one do you want?
+									</legend>
+									<label
+										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
+									>
+										<input
+											type="radio"
+											name="plan"
+											value="watch"
+											required
+											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
+										/>
+										<span class="flex flex-col gap-1">
+											<span class="text-[16px] leading-6 font-medium text-fg">Watch</span>
+											<span class="text-[14px] leading-5.5 text-fg-muted">
+												Checks your hub from outside your tailnet, texts or calls you when it stops
+												answering, and hosts status pages.
+											</span>
+										</span>
+									</label>
+									<label
+										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
+									>
+										<input
+											type="radio"
+											name="plan"
+											value="team"
+											required
+											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
+										/>
+										<span class="flex flex-col gap-1">
+											<span class="text-[16px] leading-6 font-medium text-fg">Team</span>
+											<span class="text-[14px] leading-5.5 text-fg-muted">
+												Shows what your team spends on AI coding tools, with budgets and a CSV
+												export.
+											</span>
+										</span>
+									</label>
+								</fieldset>
+								<label class="flex flex-col gap-2">
+									<span class="text-[14px] leading-5.5 text-fg-faint">Email</span>
+									<input
+										type="email"
+										name="email"
+										required
+										maxlength="254"
+										autocomplete="email"
+										class="h-10 rounded-[8px] border border-line-strong bg-sheet px-3.5 text-[15px] text-fg transition-colors placeholder:text-fg-faint hover:border-track"
+									/>
+								</label>
+								<label class="flex flex-col gap-2">
+									<span class="text-[14px] leading-5.5 text-fg-faint"
+										>Anything else? Optional.</span
+									>
+									<textarea
+										name="note"
+										rows="3"
+										maxlength="500"
+										placeholder="How many machines, or what you’d use it for"
+										class="resize-none rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
+									></textarea>
+								</label>
+								<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+									<button
+										type="submit"
+										class="flex h-10 press items-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85 disabled:cursor-wait disabled:opacity-60"
+									>
+										Join the waitlist
+									</button>
+									<div
+										role="status"
+										class="text-[14px] leading-5.5 text-fg-muted data-error:text-amber"
+										data-waitlist-status
+									></div>
+								</div>
+							</form>
+						</div>
+					</section>
 				</main>
 
 				<footer class="flex gap-10 px-5 pb-12 lg:px-20">

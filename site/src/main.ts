@@ -1,6 +1,6 @@
 // What the page needs a script for: the mockups scale to fit, the real dashboard takes over from
-// the first of them, the install commands switch and copy, and everything in motion.ts. The page
-// reads the same without any of it.
+// the first of them, the install commands switch and copy, the waitlist form sends, and everything
+// in motion.ts. The page reads the same without any of it.
 
 import { startMotion } from './motion.js';
 import './style.css';
@@ -147,8 +147,59 @@ function installTabs() {
 	});
 }
 
+/** Sends the waitlist form as JSON, which the Worker wants, and says how it went. */
+function waitlist() {
+	const form = document.querySelector<HTMLFormElement>('[data-waitlist]');
+	const status = form?.querySelector<HTMLElement>('[data-waitlist-status]');
+	const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+	if (!form || !status || !button) {
+		return;
+	}
+	const say = (text: string, error = false) => {
+		status.textContent = text;
+		status.toggleAttribute('data-error', error);
+	};
+	form.addEventListener('submit', async (e) => {
+		e.preventDefault();
+		const data = new FormData(form);
+		button.disabled = true;
+		say('Sending…');
+		try {
+			const res = await fetch(form.action, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					email: data.get('email'),
+					plan: data.get('plan'),
+					note: data.get('note')
+				})
+			});
+			if (res.ok) {
+				form.reset();
+				say('You’re on the list. We’ll email you when it’s ready.');
+			} else if (res.status === 429) {
+				say('Too many tries from here. Try again in an hour.', true);
+			} else {
+				const body = (await res.json().catch(() => null)) as { error?: string } | null;
+				const error = body?.error;
+				say(
+					error
+						? `${error[0].toUpperCase()}${error.slice(1)}.`
+						: 'That didn’t go through. Try again in a minute.',
+					true
+				);
+			}
+		} catch {
+			say('Couldn’t reach the waitlist. Check your connection and try again.', true);
+		} finally {
+			button.disabled = false;
+		}
+	});
+}
+
 fitMockups();
 installTabs();
+waitlist();
 void liveDemo();
 try {
 	startMotion();
