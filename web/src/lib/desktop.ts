@@ -189,3 +189,32 @@ export function rdpURL(location: { protocol: string; host: string }, deviceId: s
 	const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
 	return `${scheme}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/desktop/rdp`;
 }
+
+/**
+ * The WebSocket that carries the Guacamole protocol between
+ * guacamole-common-js and guacd, for a Windows machine's desktop, which POST
+ * /api/devices/{id}/desktop/guacamole opened. guacamole-common-js adds the
+ * token.
+ */
+export function guacURL(location: { protocol: string; host: string }, deviceId: string): string {
+	const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+	return `${scheme}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/desktop/guacamole`;
+}
+
+/** What to say when a Windows desktop failed, from the Guacamole status guacd or the hub gave. */
+export function guacFailure(code: number, message: string | undefined): string {
+	switch (code) {
+		case 0x0301:
+			return 'Windows turned down the name and password. Use the name and password of an account on the machine, not a PIN.';
+		case 0x0303:
+			return message
+				? `Windows turned the account away: ${message}`
+				: 'Windows turned the account away.';
+		case 0x0207:
+		case 0x0208:
+			return message
+				? `Bield couldn't reach Remote Desktop: ${message}`
+				: "Bield couldn't reach Remote Desktop.";
+	}
+	return message || closedMessage(false);
+}

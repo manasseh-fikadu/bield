@@ -12,6 +12,7 @@ func desktopCommands() []*Command {
 	const how = "On Linux, Bield runs x11vnc over SSH on the X11 desktop someone is logged in to, for each admin who opens it in a browser. " +
 		"With no one logged in, as on a server, it runs a virtual desktop there instead, with a terminal and a browser. " +
 		"On a Mac, it connects to Screen Sharing over SSH, and the browser signs in with an account on the Mac. " +
+		"On Windows, it connects to Remote Desktop over the tailnet through guacd, which needs no SSH, and the browser signs in with an account on the machine. " +
 		"An admin turns it on for each device first."
 	return []*Command{
 		{

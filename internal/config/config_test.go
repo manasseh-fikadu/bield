@@ -164,6 +164,16 @@ func TestParse(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "guacd from the environment",
+			env:  map[string]string{"BIELD_GUACD": "127.0.0.1:4822"},
+			want: with(func(c *config.Config) { c.Guacd = "127.0.0.1:4822" }),
+		},
+		{
+			name:    "guacd without a port",
+			args:    []string{"--guacd", "127.0.0.1"},
+			wantErr: true,
+		},
+		{
 			name: "admins flag beats environment",
 			args: []string{"--admins", "carol@example.com"},
 			env:  map[string]string{"BIELD_ADMINS": "alice@example.com"},

@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import {
 	closedMessage,
 	desktopURL,
+	guacFailure,
+	guacURL,
 	keysymFor,
 	keysymsFor,
 	LinkMeter,
@@ -123,4 +125,23 @@ test.each([
 	[false, "The connection dropped, or Bield couldn't open it."]
 ])('closedMessage(%p)', (clean, want) => {
 	expect(closedMessage(clean)).toBe(want);
+});
+
+test("guacURL is the Windows desktop WebSocket, on the page's scheme", () => {
+	expect(guacURL({ protocol: 'https:', host: 'bield.example.ts.net' }, 'pc 1')).toBe(
+		'wss://bield.example.ts.net/api/devices/pc%201/desktop/guacamole'
+	);
+	expect(guacURL({ protocol: 'http:', host: '127.0.0.1:4700' }, 'pc')).toBe(
+		'ws://127.0.0.1:4700/api/devices/pc/desktop/guacamole'
+	);
+});
+
+test.each([
+	[0x0301, 'Authentication failure (invalid credentials?)', 'turned down the name and password'],
+	[0x0303, 'Credentials expired.', 'turned the account away: Credentials expired.'],
+	[0x0207, 'Connection failed (server unreachable?)', "couldn't reach Remote Desktop"],
+	[0x020b, 'An admin turned the desktop off', 'An admin turned the desktop off'],
+	[0x0200, undefined, "Bield couldn't open it"]
+])('guacFailure(%i, %p) says %p', (code, message, want) => {
+	expect(guacFailure(code, message)).toContain(want);
 });

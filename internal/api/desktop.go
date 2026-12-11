@@ -81,11 +81,15 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusOK, out)
 		return
 	}
+	self := h.opts.Snapshot().Status.Self.ID == d.ID
+	if addr, ok := desktop.WindowsAddr(d.OS, d.IPs); ok && !self {
+		h.windowsDesktop(w, r, d, addr, out)
+		return
+	}
 	if h.opts.Desktops == nil {
 		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
 		return
 	}
-	self := h.opts.Snapshot().Status.Self.ID == d.ID
 	if !ssh.Supported(d, self) {
 		out.Reason = "Bield can't log in to this device over SSH, which the desktop needs"
 		h.writeJSON(w, r, http.StatusOK, out)
@@ -163,7 +167,7 @@ func virtualDesktop(v desktop.Virtual) *VirtualDesktop {
 // setDesktop answers PUT /api/devices/{id}/desktop, which turns the device's
 // desktop on or off. Turning it off closes the desktops open on it.
 func (h *handler) setDesktop(w http.ResponseWriter, r *http.Request) {
-	d, accessID, ok := h.desktopDevice(w, r)
+	d, accessID, ok := h.desktopDevice(w, r, true)
 	if !ok {
 		return
 	}
@@ -199,7 +203,7 @@ func (h *handler) setDesktop(w http.ResponseWriter, r *http.Request) {
 // virtual desktop's packages, if no one is logged in to a desktop there. If
 // sudo wants a password there, it answers the command for an admin to run.
 func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := h.desktopDevice(w, r)
+	d, _, ok := h.desktopDevice(w, r, false)
 	if !ok {
 		return
 	}
@@ -254,7 +258,7 @@ func (h *handler) installDesktop(w http.ResponseWriter, r *http.Request) {
 // device's virtual desktop, with every program open on it, and closes the
 // browsers that have it open.
 func (h *handler) stopDesktop(w http.ResponseWriter, r *http.Request) {
-	d, accessID, ok := h.desktopDevice(w, r)
+	d, accessID, ok := h.desktopDevice(w, r, false)
 	if !ok {
 		return
 	}
@@ -286,7 +290,7 @@ func (h *handler) stopDesktop(w http.ResponseWriter, r *http.Request) {
 // password there, it removes the files and answers the command that
 // uninstalls the packages, for an admin to run.
 func (h *handler) removeVirtual(w http.ResponseWriter, r *http.Request) {
-	d, accessID, ok := h.desktopDevice(w, r)
+	d, accessID, ok := h.desktopDevice(w, r, false)
 	if !ok {
 		return
 	}
@@ -335,18 +339,26 @@ func (h *handler) removeVirtual(w http.ResponseWriter, r *http.Request) {
 }
 
 // desktopDevice returns the ID of the device a request is about, and its
-// access ID, or answers the request and returns false.
-func (h *handler) desktopDevice(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+// access ID, or answers the request and returns false. windows lets it be a
+// Windows machine, whose desktop needs no SSH.
+func (h *handler) desktopDevice(w http.ResponseWriter, r *http.Request, windows bool) (string, string, bool) {
 	d, _, ok := h.device(r)
 	if !ok {
 		h.notFound(w, r)
 		return "", "", false
 	}
+	self := h.opts.Snapshot().Status.Self.ID == d.ID
+	if _, ok := desktop.WindowsAddr(d.OS, d.IPs); ok && !self {
+		if !windows {
+			h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: "Bield opens this Windows machine's desktop through Remote Desktop, which has nothing to install or stop"})
+			return "", "", false
+		}
+		return d.ID, d.ID, true
+	}
 	if h.opts.Desktops == nil {
 		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
 		return "", "", false
 	}
-	self := h.opts.Snapshot().Status.Self.ID == d.ID
 	if !ssh.Supported(d, self) {
 		h.sshError(w, r, ssh.ErrUnsupported)
 		return "", "", false
@@ -524,27 +536,54 @@ func desktopFit(q url.Values) desktop.Size {
 	return desktop.Size{Width: w, Height: h}
 }
 
-// bridgeDesktop copies VNC between the browser's nc and the device's ds until
-// one of them closes, no one has used the desktop for desktopIdle, the
-// caller's role changes, an admin turns the desktop off, or Bield stops. It
-// returns why it ended.
+// bridgeDesktop copies VNC or RDP between the browser's nc and the device's
+// ds (see runDesktop), and returns why it ended.
 func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc net.Conn, ds *desktop.Session, sess *desktopSession, c caller) string {
+	input := make(chan struct{}, 1)
+	watcher := ds.Watch(func() { signal(input) })
+	return h.runDesktop(ctx, conn, sess, c, desktopStreams{
+		input:       input,
+		lost:        watcher.Lost,
+		fromBrowser: func(context.Context) { _, _ = io.Copy(io.MultiWriter(ds, watcher), nc) },
+		toBrowser:   func(context.Context) { _, _ = io.Copy(nc, ds) },
+		close:       func(status websocket.StatusCode, reason string) { _ = conn.Close(status, reason) },
+	})
+}
+
+// signal sends on ch unless it holds a signal already.
+func signal(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// desktopStreams carry a desktop between the browser and the device.
+type desktopStreams struct {
+	// input has a signal each time the browser sends a key, the mouse or a
+	// paste, unless lost says it can't tell any more.
+	input <-chan struct{}
+	lost  func() bool
+	// fromBrowser and toBrowser copy each way until their side closes or
+	// ctx ends.
+	fromBrowser, toBrowser func(ctx context.Context)
+	// close closes the browser's WebSocket, saying why.
+	close func(status websocket.StatusCode, reason string)
+}
+
+// runDesktop runs s until one side closes, no one has used the desktop for
+// desktopIdle, the caller's role changes, an admin turns the desktop off, or
+// Bield stops. It returns why it ended.
+func (h *handler) runDesktop(ctx context.Context, conn *websocket.Conn, sess *desktopSession, c caller, s desktopStreams) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	input := make(chan struct{}, 1)
-	watcher := ds.Watch(func() {
-		select {
-		case input <- struct{}{}:
-		default:
-		}
-	})
 	ended := make(chan string, 2)
 	go func() {
-		_, _ = io.Copy(io.MultiWriter(ds, watcher), nc)
+		s.fromBrowser(ctx)
 		ended <- closedByBrowser
 	}()
 	go func() {
-		_, _ = io.Copy(nc, ds)
+		s.toBrowser(ctx)
 		ended <- closedByDevice
 	}()
 	idle := time.NewTimer(desktopIdle)
@@ -557,29 +596,29 @@ func (h *handler) bridgeDesktop(ctx context.Context, conn *websocket.Conn, nc ne
 		select {
 		case why := <-ended:
 			return why
-		case <-input:
+		case <-s.input:
 			idle.Reset(desktopIdle)
 		case <-idle.C:
-			if watcher.Lost() {
+			if s.lost() {
 				// It can't tell input from the rest any more, so the desktop
 				// stays open until it closes some other way.
 				h.log.Debug("stopped watching a desktop for input: the browser sent a message Bield doesn't know", "device", sess.accessID)
 				continue
 			}
-			_ = conn.Close(websocket.StatusNormalClosure, "No one used the desktop for 15 minutes")
+			s.close(websocket.StatusNormalClosure, "No one used the desktop for 15 minutes")
 			return closedIdle
 		case <-roles.C:
 			// If the store can't say, the desktop stays open, and the next
 			// check asks again.
 			if h.callerRoleChanged(ctx, c) {
-				_ = conn.Close(websocket.StatusPolicyViolation, "Your role changed")
+				s.close(websocket.StatusPolicyViolation, "Your role changed")
 				return closedRole
 			}
 		case <-sess.stop:
-			_ = conn.Close(websocket.StatusNormalClosure, closedSaying[sess.why])
+			s.close(websocket.StatusNormalClosure, closedSaying[sess.why])
 			return sess.why
 		case <-h.opts.Stopping:
-			_ = conn.Close(websocket.StatusGoingAway, "Bield is shutting down")
+			s.close(websocket.StatusGoingAway, "Bield is shutting down")
 			return closedStopping
 		case <-ping.C:
 			pctx, done := context.WithTimeout(ctx, terminalPing)

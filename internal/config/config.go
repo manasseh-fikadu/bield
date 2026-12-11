@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -95,6 +96,11 @@ type Config struct {
 	// EditorPorts are the ports of Bield's node that devices' editors are
 	// served on, one each (see package editor).
 	EditorPorts PortRange
+	// Guacd is the address of guacd, Apache Guacamole's proxy, such as
+	// 127.0.0.1:4822, which Bield opens the desktops of Windows machines
+	// through, or "" for none. It has to run on Bield's machine, since it
+	// connects to Remote Desktop through Bield on 127.0.0.1.
+	Guacd string
 	// DemoListen is the local TCP address the demo is served on.
 	DemoListen string
 	// DemoDevices is how many devices the demo's tailnet has, Bield's own
@@ -139,6 +145,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"`URL` of a Vite dev server to proxy the web UI to, for development (env BIELD_DEV_UI)")
 	editorPorts := fs.String("editor-ports", envOr(getenv, "BIELD_EDITOR_PORTS", DefaultEditorPorts),
 		"`range` of ports, such as 4710-4799, to serve each device's VS Code on, one port each (env BIELD_EDITOR_PORTS)")
+	fs.StringVar(&cfg.Guacd, "guacd", envOr(getenv, "BIELD_GUACD", ""),
+		"`address` of guacd on this machine, such as 127.0.0.1:4822, to open Windows machines' desktops through (env BIELD_GUACD)")
 	admins := fs.String("admins", getenv("BIELD_ADMINS"),
 		"comma-separated Tailscale `logins` to make admins while Bield has none (env BIELD_ADMINS)")
 	demo, demoErr := envBool(getenv, "BIELD_DEMO")
@@ -198,6 +206,11 @@ func (cfg Config) validate() error {
 	}
 	if u, err := url.Parse(cfg.ReleasesURL); cfg.ReleasesURL != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
 		return fmt.Errorf("releases URL %q isn't an http:// or https:// URL", cfg.ReleasesURL)
+	}
+	if cfg.Guacd != "" {
+		if _, port, err := net.SplitHostPort(cfg.Guacd); err != nil || port == "" {
+			return fmt.Errorf("guacd %q isn't a host and port, such as 127.0.0.1:4822", cfg.Guacd)
+		}
 	}
 	if cfg.DevUI != "" {
 		u, err := url.Parse(cfg.DevUI)

@@ -13,6 +13,7 @@
 	import type { DesktopProtocol } from '#lib/api/types.js';
 	import { extraKeys, type DesktopQuality, type DesktopStatus } from '#lib/desktop.js';
 	import DesktopView from '#lib/desktop/DesktopView.svelte';
+	import GuacView from '#lib/desktop/GuacView.svelte';
 	import RdpView from '#lib/desktop/RdpView.svelte';
 	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import { live } from '#lib/live.svelte.js';
@@ -34,7 +35,7 @@
 		deviceId ? `${resolve('/devices/[id]', { id: deviceId })}#desktop` : resolve('/devices')
 	);
 
-	let view = $state<DesktopView | RdpView>();
+	let view = $state<DesktopView | RdpView | GuacView>();
 	let status = $state<DesktopStatus>({ state: 'connecting' });
 	/** A Mac signs in to Screen Sharing with one of its accounts. */
 	const mac = $derived(device?.os === 'macOS');
@@ -60,6 +61,10 @@
 	let protocol = $state<DesktopProtocol>();
 	/** What serves the desktop on the device, such as wayvnc. */
 	let server = $state('');
+	/** A Windows machine signs in to Remote Desktop with one of its accounts, through guacd. */
+	const windows = $derived(protocol === 'guacamole');
+	/** Both ask for the name and password each time. */
+	const signsIn = $derived(mac || windows);
 
 	// The device says how its desktop speaks, and what serves it. The Mac
 	// says who is logged in at its screen, the account to sign in as most of
@@ -96,13 +101,13 @@
 		};
 	});
 
-	/** Signs in to the Mac. Bield keeps neither the name nor the password, so reconnecting asks again. */
+	/** Signs in to the Mac or Windows. Bield keeps neither the name nor the password, so reconnecting asks again. */
 	function signIn(e: SubmitEvent) {
 		e.preventDefault();
 		if (!username || !password) {
 			return;
 		}
-		(view as DesktopView | undefined)?.reconnect({ username, password });
+		(view as DesktopView | GuacView | undefined)?.reconnect({ username, password });
 		password = '';
 	}
 
@@ -164,6 +169,8 @@
 	);
 	const open = $derived(status.state === 'open');
 	const rdp = $derived(protocol === 'rdp');
+	/** Only VNC has a quality to choose and a rate to show. */
+	const vnc = $derived(protocol === 'vnc');
 
 	function sendKey(k: { keysym: number; scancode: number }) {
 		view?.key(rdp ? k.scancode : k.keysym);
@@ -177,9 +184,11 @@
 		title={device ? `Desktop of ${device.name}` : 'Desktop'}
 		description={mac
 			? "The Mac's screen, through Screen Sharing over SSH."
-			: virtual
-				? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
-				: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
+			: windows
+				? 'The Windows desktop, through Remote Desktop and guacd over the tailnet.'
+				: virtual
+					? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
+					: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
 	>
 		{#snippet actions()}
 			<a href={devicePage} class="text-[13px] text-fg-muted underline-offset-4 hover:underline">
@@ -206,7 +215,7 @@
 				<span class="mr-auto flex min-w-0 items-center gap-2 px-1 text-[13px] text-fg-muted">
 					<StatusDot status={dot} />
 					<span class="truncate">{device.name}</span>
-					{#if open && !rdp && rate !== undefined}
+					{#if open && vnc && rate !== undefined}
 						<span class="shrink-0 font-mono text-[12px] text-fg-subtle tabular-nums">
 							{rate >= 1_000_000
 								? `${(rate / 1_000_000).toFixed(1)} MB/s`
@@ -214,7 +223,7 @@
 						</span>
 					{/if}
 				</span>
-				{#if !rdp}
+				{#if vnc}
 					<Segmented
 						label="Quality"
 						bind:value={() => quality.value, setQuality}
@@ -258,7 +267,14 @@
 			</div>
 
 			<div class="relative min-h-0 flex-1 bg-canvas">
-				{#if protocol === 'rdp'}
+				{#if protocol === 'guacamole'}
+					<GuacView
+						bind:this={view}
+						deviceId={device.id}
+						scale={fit === 'fit'}
+						onstatus={(s) => (status = s)}
+					/>
+				{:else if protocol === 'rdp'}
 					<RdpView
 						bind:this={view}
 						deviceId={device.id}
@@ -291,13 +307,15 @@
 									></span>
 									{mac
 										? `Connecting to Screen Sharing on ${device.name}…`
-										: virtual
-											? `Opening the virtual desktop on ${device.name}…`
-											: rdp && server
-												? `Opening the desktop of ${device.name} through ${server}…`
-												: `Opening the desktop of ${device.name}…`}
+										: windows
+											? `Signing in to ${device.name} through Remote Desktop…`
+											: virtual
+												? `Opening the virtual desktop on ${device.name}…`
+												: rdp && server
+													? `Opening the desktop of ${device.name} through ${server}…`
+													: `Opening the desktop of ${device.name}…`}
 								</p>
-							{:else if mac}
+							{:else if signsIn}
 								<form class="mx-auto w-full max-w-xs space-y-3 text-left" onsubmit={signIn}>
 									{#if status.message}
 										<p
@@ -310,8 +328,14 @@
 										</p>
 									{/if}
 									<p class="text-[13px] text-fg-muted">
-										Sign in with an account on {device.name}. The Mac checks the password, and Bield
-										doesn't keep it.
+										{#if windows}
+											Sign in with an account on {device.name}: its name, such as alice,
+											DOMAIN\alice or a Microsoft account's email, and its password, not a PIN.
+											Windows checks it, and Bield doesn't keep it.
+										{:else}
+											Sign in with an account on {device.name}. The Mac checks the password, and
+											Bield doesn't keep it.
+										{/if}
 									</p>
 									<Field label="Name">
 										<Input

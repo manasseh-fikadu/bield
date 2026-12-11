@@ -1,6 +1,6 @@
 # Desktops in the browser
 
-Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
+Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. On [Windows](#windows), it's Remote Desktop, through Apache Guacamole's guacd. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
 
 It's for fixing something on a machine from the same page you watch it on. It doesn't do audio, file transfer, more than one monitor, or the login screen.
 
@@ -12,7 +12,7 @@ It's for fixing something on a machine from the same page you watch it on. It do
 - **x11vnc** on the machine. The **Desktop** card offers to install it.
 - **The desktop turned on** for the machine, by an admin. It's off for every machine until someone turns it on.
 
-A Mac needs SSH access, Screen Sharing on, and the desktop turned on; see [Macs](#macs).
+A Mac needs SSH access, Screen Sharing on, and the desktop turned on; see [Macs](#macs). A Windows machine needs no SSH access, but guacd next to Bield; see [Windows](#windows).
 
 ## Install x11vnc
 
@@ -194,13 +194,40 @@ For GNOME and KDE, the browser speaks RDP with [IronRDP](https://github.com/Devo
 
 The browser types characters as the characters your keyboard makes, so the desktop types what you see on your keys whatever its own layout, and sends shortcuts such as Ctrl+C, the arrows and F-keys as keys. **Fast** and **Sharp** don't apply: the RDP server picks how it sends the screen. Idle desktops close after 15 minutes, as VNC ones do.
 
-## Windows and servers
+## Windows
 
-- **Windows:** not yet. Bield can't log in to Windows over SSH, and Windows has RDP, not VNC.
-- **Servers with no screen:** see [Servers: a virtual desktop](#servers-a-virtual-desktop).
+A Windows machine's desktop is its Remote Desktop, which speaks RDP. Bield reaches it over the tailnet, without SSH, through [guacd](https://guacamole.apache.org/doc/gug/guacamole-architecture.html#guacd), the proxy of Apache Guacamole, which runs next to Bield and speaks RDP to the machine. The browser draws what guacd sends with Guacamole's JavaScript client. Bield doesn't install anything on the Windows machine.
+
+What it needs:
+
+- **Windows Pro, Enterprise, Education or Server.** Windows Home can't be a Remote Desktop host.
+- **Remote Desktop on**, in **Settings → System → Remote Desktop**. Turning it on adds a Windows Firewall rule for port 3389. If the card says Remote Desktop isn't answering, check that the rule is on for the network profile of the Tailscale adapter.
+- **An account on the machine with a password.** Sign in with its name, such as `alice`, `DOMAIN\alice` or a Microsoft account's email, and its password, not a PIN. An account set to sign in only with Windows Hello can't sign in over Remote Desktop.
+- **guacd on Bield's machine**, and Bield started with `--guacd 127.0.0.1:4822` (or `BIELD_GUACD`). See below.
+- **The desktop turned on** for the machine, by an admin, as for any other.
+
+Then press **Open desktop** and sign in. Windows checks the name and password. Bield hands them to guacd for that connection and doesn't keep them, so reconnecting asks again. A wrong password goes in the activity log as a warning. While the desktop is open, Windows locks the machine's own screen: Windows 10 and 11 have one session at a time, so whoever was at the screen is disconnected, and finds their programs as they left them when they sign in again.
+
+With **Fit**, the desktop takes the size of the view and follows it when the window changes. **Paste**, **Ctrl+Alt+Del**, the phone keys and touch work as on other desktops. Sound, file transfer and printers are off.
+
+### Running guacd
+
+guacd has to run on the same machine as Bield, in the same network, since it connects to Remote Desktop through Bield on `127.0.0.1` (see [Where it connects](#where-it-connects)). With Docker, on the host's network and bound to loopback, so nothing else can reach it:
+
+```sh
+docker run -d --name guacd --restart unless-stopped --network host guacamole/guacd:1.6.0 -b 127.0.0.1
+```
+
+Then add `--guacd 127.0.0.1:4822` to Bield's command, or `BIELD_GUACD=127.0.0.1:4822` to its environment, and restart it. If Bield itself runs in Docker, run guacd in its network instead, with `--network container:bield` in place of `--network host`. guacd's own image listens on every interface unless it's told otherwise, which is what `-b 127.0.0.1` is for: anyone who can reach guacd can make it connect anywhere.
+
+### Where it connects
+
+Remote Desktop listens on port 3389 of the Windows machine. That's Windows; Bield only connects to it on the machine's tailnet address, from the hub. guacd can't reach the tailnet when Bield runs its own Tailscale node, so for each desktop Bield connects to Remote Desktop itself, listens on a new port on `127.0.0.1`, and tells guacd to connect there. It takes the first connection, within 30 seconds, and stops listening, and passes the bytes between it and Remote Desktop until either side closes. The traffic to the Windows machine is inside WireGuard, which is why guacd doesn't check Remote Desktop's own certificate, which Windows makes itself.
 
 ## Licences
 
 The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), with the zlib code it vendors (pako) under the MIT licence. Its files carry no "Incompatible With Secondary Licenses" notice, so MPL 2.0 lets them be part of a larger work under the AGPL-3.0, as Bield's binary is, while those files themselves stay under the MPL. Their source is in `web/node_modules/@novnc/novnc` after `bun install`, and at <https://github.com/novnc/noVNC>.
 
 IronRDP, which speaks RDP in the browser, is under the MIT licence or the Apache License 2.0. Its WebAssembly build is in `web/src/lib/desktop/ironrdp`, with both licences and the commit it was built from, and `make ironrdp` builds it again in Docker.
+
+guacamole-common-js, Guacamole's JavaScript client for Windows desktops, is under the Apache License 2.0, which the AGPL-3.0 is compatible with. Its build is in `web/src/lib/desktop/guacamole`, with Apache's licence and notice and the release it came from, and `make guacamole` builds it again from that release's source. guacd isn't part of Bield: it's a separate program, under the same licence.

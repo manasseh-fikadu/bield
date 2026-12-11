@@ -248,9 +248,13 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	var (
 		editors  *editor.Manager
 		desktops *desktop.Manager
+		guacd    *desktop.Guacd
 	)
 	if world == nil {
 		desktops = desktop.NewManager(desktop.SSH(remote), logger)
+		if cfg.Guacd != "" {
+			guacd = &desktop.Guacd{Addr: cfg.Guacd, Dial: node.Dial, Log: logger}
+		}
 		editors = editor.NewManager(editor.Options{
 			Remote:  remote,
 			Store:   st,
@@ -398,6 +402,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Systemd:  units,
 		Editors:  editors,
 		Desktops: desktops,
+		Guacd:    guacd,
 		// config.Parse has checked it.
 		Tailscale: api.TailscaleMode(cfg.Tailscale),
 		Demo:      world != nil,
