@@ -4,9 +4,17 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-11
+
+This release opens a Windows machine's desktop in the browser, through its Remote Desktop and Apache Guacamole's guacd. It's off until you run guacd next to Bield and set `--guacd`. It hasn't been tried on a real Windows machine yet. The agent and the database are unchanged.
+
 ### Added
 
 - Admins can open a Windows machine's desktop in the browser, through its Remote Desktop and Apache Guacamole's guacd, which runs next to Bield and is set with `--guacd`. It needs no SSH, and signs in with an account on the machine, which Bield doesn't keep. Windows Pro, Enterprise, Education and Server only ([#117](https://github.com/manasseh-fikadu/bield/issues/117)).
+
+### Changed
+
+- Updated golang.org/x/net to v0.64.0, which fixes [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), and golang.org/x/crypto to v0.60.0.
 
 ## 0.9.1 - 2026-12-09
 

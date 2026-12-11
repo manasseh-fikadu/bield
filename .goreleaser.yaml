@@ -88,11 +88,11 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release tells admins when a newer Bield is out, and lets them install it from Bield ([#152](https://github.com/manasseh-fikadu/bield/issues/152)).
+    This release opens a Windows machine's desktop in the browser ([#117](https://github.com/manasseh-fikadu/bield/issues/117)). It hasn't been tried on a real Windows machine yet, only on a Linux Remote Desktop server, so please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/117).
 
-    - **A banner** on every page tells admins when a newer release is out, with a link to what changed. Bield asks GitHub twice a day which release is the latest; **Check for new releases** in the settings turns that off. `bield status` says so too.
-    - **Install from Bield.** On a machine set up with the install script, the banner has an **Install** button, and `bield upgrade --yes` does the same. Bield runs as the `bield` user and can't replace itself, so the install script now sets up `bield-upgrade`, a root service that a path unit starts when Bield drops an empty request file in its data directory. It runs the copy of the install script from the installed release, which saves a backup, installs the latest release after checking its checksum, and restarts Bield. The request carries nothing, so all Bield can ask for is the latest release. Run the install command once more to get it. Docker and the release archives show the steps to upgrade instead. See [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#from-bield).
-    - **Tailscale** v1.106.2 and **SQLite** (modernc.org/sqlite) v1.64.0.
+    - **Windows desktops** open through the machine's own Remote Desktop, over the tailnet, with no SSH and nothing to install on Windows. An admin signs in with an account on the machine, and Bield doesn't keep the name or password. It needs Windows Pro, Enterprise, Education or Server, with Remote Desktop on. Opening, closing and wrong passwords go in the activity log.
+    - **It's off until you set it up.** Bield talks to Remote Desktop through guacd, Apache Guacamole's proxy, which you run next to Bield and set with `--guacd` or `BIELD_GUACD`. See [Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#windows) for the command. Keep guacd on `127.0.0.1`, since anyone who can reach it can make it connect anywhere.
+    - **golang.org/x/net** v0.64.0, which fixes [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), and **golang.org/x/crypto** v0.60.0.
 
     The agent and the database are unchanged.
 
@@ -100,18 +100,19 @@ release:
 
     ### What has been run
 
-    - Go tests: the release check against a stub page of releases, on a fake clock; the upgrade request and its activity log line; the setting; the new flags; `bield upgrade` and the help.
-    - The install script in a Debian container running systemd, against a local mirror of two builds of this code: a fresh install, an upgrade started by creating the request file as the `bield` user (with a backup), a failed download that left Bield running and said why in `journalctl -u bield-upgrade`, and asking again after the failure.
-    - The banner, the install dialog and the settings switch in the demo, at desktop and phone widths.
+    - Go tests: the Guacamole protocol, the sign-in and its one-use token, the bridge to the browser against a stub guacd, who can open a desktop, the activity log lines, and the new flag.
+    - The bridge through guacd 1.6.0 in Docker to an xrdp server in a Linux container: signing in, getting the picture, sending a key, and the activity log.
+    - Guacamole's JavaScript client against the same setup in headless Chromium and Firefox, on a test page rather than in Bield's own.
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
 
     ### What has not been run
 
-    - Upgrading a real host from v0.9.0 with the install command, then from the button to a later release.
-    - The check against GitHub itself rather than a stub.
-    - What the [v0.9.0 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.9.0) list under "What has not been run".
+    - A real Windows machine: signing in with a local, domain or Microsoft account, a wrong password, and following the window's size.
+    - Bield's own desktop page with guacd behind it.
+    - guacd next to Bield in Docker, and with Bield running its own Tailscale node.
+    - What the [v0.9.1 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.9.1) list under "What has not been run".
 
-    Windows and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    Terminals, files and metrics for Windows machines, the desktop of Windows Home, and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
     ## Install
 
