@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .DEFAULT_GOAL := help
-.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load lint types prices code-server ironrdp clean
+.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load lint types prices code-server ironrdp guacamole clean
 
 ## build: build ./bield with the web UI embedded
 build: web
@@ -108,6 +108,10 @@ code-server:
 ## ironrdp: rebuild IronRDP's WebAssembly client, for the RDP desktop, in Docker (DOCKER="sudo docker" if need be)
 ironrdp:
 	web/scripts/ironrdp.sh
+
+## guacamole: rebuild guacamole-common-js, the Windows desktop's client, from Apache Guacamole's source
+guacamole:
+	web/scripts/guacamole.sh
 
 ## clean: remove build output
 clean:
