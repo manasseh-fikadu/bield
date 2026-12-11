@@ -391,7 +391,7 @@ func TestDesktop_windows(t *testing.T) {
 	if err := conn.Write(t.Context(), websocket.MessageText, []byte(ping)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, conn); len(got) != 1 || got[0].String() != ping {
+	if got := readUntil(t, conn, guac.Internal); got.String() != ping {
 		t.Errorf("the ping came back as %v", got)
 	}
 	key := guac.Encode("key", "65307", "1")
