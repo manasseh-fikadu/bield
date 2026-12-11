@@ -454,6 +454,11 @@
 			<SSHCard {device} {now} />
 			<EditorCard {device} {now} bind:editor />
 			<DesktopCard {device} {now} bind:desktop />
+		{:else if device.os === 'windows'}
+			<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->
+			<AdminOnly>
+				<DesktopCard {device} {now} bind:desktop />
+			</AdminOnly>
 		{/if}
 		{#if device.measuredBy === 'hub' && (live.snapshot?.collectors ?? []).some((c) => c.name === 'systemd units')}
 			<ServicesCard {units} {containers} {now} />

@@ -80,6 +80,9 @@ type Options struct {
 	// Desktops opens the desktops of devices. Without it, the desktop routes
 	// say Bield has none.
 	Desktops *desktop.Manager
+	// Guacd opens the desktops of Windows machines. Without it, they say
+	// Bield needs guacd.
+	Guacd *desktop.Guacd
 	// Tailscale is how Bield joined the tailnet, which the settings show.
 	Tailscale TailscaleMode
 	// MaxUpload is the most bytes one uploaded file may have, or 0 for the
@@ -210,6 +213,8 @@ func (h *handler) routes(rt *router) {
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)
 	rt.forAdminsInPerson("POST /api/devices/{id}/desktop/rdp", h.openRDP)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/rdp", h.connectRDP)
+	rt.forAdminsInPerson("POST /api/devices/{id}/desktop/guacamole", h.openWindows)
+	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/guacamole", h.connectWindows)
 
 	rt.read("GET /api/devices/{id}/files/list", admins, h.listFiles)
 	rt.read("GET /api/devices/{id}/files/stat", admins, h.statFile)

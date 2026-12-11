@@ -13,3 +13,6 @@ src/lib/api/types.ts
 
 # Built by make ironrdp
 src/lib/desktop/ironrdp/
+
+# Built by make guacamole
+src/lib/desktop/guacamole/

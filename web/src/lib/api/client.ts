@@ -15,10 +15,12 @@ import type {
 	ChangeSettings,
 	ChannelDelivery,
 	ChannelInput,
+	DesktopGuacamole,
 	DesktopInstall,
 	DesktopRDP,
 	DesktopRemove,
 	DesktopStop,
+	DesktopWindowsOpen,
 	DeviceDesktop,
 	DeviceEditor,
 	DeviceHistory,
@@ -371,6 +373,14 @@ export function removeVirtualDesktop(id: string): Promise<DesktopRemove> {
  */
 export function openRdp(id: string): Promise<DesktopRDP> {
 	return request('POST', desktopPath(id, '/rdp'));
+}
+
+/**
+ * Opens a Windows machine's desktop, signing in with an account on it, and
+ * answers the token for its WebSocket. Admins only.
+ */
+export function openGuacamole(id: string, body: DesktopWindowsOpen): Promise<DesktopGuacamole> {
+	return request('POST', desktopPath(id, '/guacamole'), body);
 }
 
 function checkPath(id: string): string {

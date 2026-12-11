@@ -4353,9 +4353,38 @@ export interface VirtualDesktop {
 export const DesktopProtocolVNC = "vnc";
 export const DesktopProtocolRDP = "rdp";
 /**
+ * DesktopProtocolGuacamole is a Windows machine's Remote Desktop, which
+ * guacd speaks RDP to, and the browser speaks the Guacamole protocol to
+ * guacd through POST and then GET /api/devices/{id}/desktop/guacamole.
+ */
+export const DesktopProtocolGuacamole = "guacamole";
+/**
  * The protocols of a DeviceDesktop.
  */
-export type DesktopProtocol = typeof DesktopProtocolVNC | typeof DesktopProtocolRDP;
+export type DesktopProtocol = typeof DesktopProtocolVNC | typeof DesktopProtocolRDP | typeof DesktopProtocolGuacamole;
+/**
+ * DesktopWindowsOpen is the body of POST /api/devices/{id}/desktop/guacamole,
+ * which opens a Windows machine's desktop, signed in as the Windows account
+ * with Username, such as alice, DOMAIN\alice or alice@outlook.com, and
+ * Password, which Bield doesn't keep. Width and Height are the browser's
+ * screen in pixels, at DPI, and Timezone the browser's, such as Europe/Berlin.
+ */
+export interface DesktopWindowsOpen {
+  username: string;
+  password: string;
+  width: number /* int */;
+  height: number /* int */;
+  dpi: number /* int */;
+  timezone: string;
+}
+/**
+ * DesktopGuacamole is the response to POST
+ * /api/devices/{id}/desktop/guacamole: the browser opens the WebSocket at
+ * GET /api/devices/{id}/desktop/guacamole?token=Token within a minute.
+ */
+export interface DesktopGuacamole {
+  token: string;
+}
 /**
  * DesktopRDP is the response to POST /api/devices/{id}/desktop/rdp, which
  * opens an RDP desktop: GNOME's Desktop Sharing, or KRdp, which Bield

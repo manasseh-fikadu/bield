@@ -28,7 +28,7 @@
 	import Switch from '#lib/ui/Switch.svelte';
 
 	interface Props {
-		/** A device Bield has SSH access to set up for. */
+		/** A device Bield has SSH access to set up for, or a Windows machine. */
 		device: Device;
 		/** The hub's clock. */
 		now: number;
@@ -55,6 +55,11 @@
 	const virtual = $derived(desktop?.session === 'virtual' ? desktop.virtual : undefined);
 	/** What serves the desktop, which is what an install installs. */
 	const server = $derived(desktop?.server || 'x11vnc');
+	const through = $derived(
+		desktop?.protocol === 'guacamole'
+			? `${server} over RDP, through guacd`
+			: `${server} over ${desktop?.protocol === 'rdp' ? 'RDP' : 'VNC'}`
+	);
 
 	/** Counts the requests for an answer, so one that a newer request overtook is dropped. */
 	let seq = 0;
@@ -201,9 +206,11 @@
 									? 'macOS Screen Sharing'
 									: desktop.session === 'virtual'
 										? 'Virtual desktop'
-										: desktop.session === 'wayland'
-											? `Wayland${desktop.desktop ? ` (${desktop.desktop})` : ''}`
-											: desktop.session}{desktop.display
+										: desktop.session === 'windows'
+											? 'Windows'
+											: desktop.session === 'wayland'
+												? `Wayland${desktop.desktop ? ` (${desktop.desktop})` : ''}`
+												: desktop.session}{desktop.display
 								? ` on ${desktop.display}`
 								: ''}{desktop.owner ? `, ${desktop.owner}'s` : ''}
 						</span>
@@ -211,7 +218,7 @@
 				{/if}
 				{#if desktop.server && desktop.session !== 'macos'}
 					<DataRow label="Through">
-						{desktop.server} over {desktop.protocol === 'rdp' ? 'RDP' : 'VNC'}
+						{through}
 					</DataRow>
 				{/if}
 				{#if virtual && desktop.state === 'ready'}
@@ -302,6 +309,12 @@
 					<p class="text-[12px] text-fg-subtle">
 						Opening it signs in with the user name and password set in GNOME's Desktop Sharing,
 						which Bield reads on the device and doesn't keep. GNOME shows that the screen is shared.
+					</p>
+				{/if}
+				{#if desktop.session === 'windows' && desktop.state === 'ready'}
+					<p class="text-[12px] text-fg-subtle">
+						Opening it asks for the name and password of an account on the machine, which Windows
+						checks. Bield doesn't keep them. Windows locks the machine's own screen while it's open.
 					</p>
 				{/if}
 				{#if desktop.session === 'macos' && desktop.state === 'ready'}

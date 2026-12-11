@@ -20,13 +20,25 @@ import (
 const desktopRDPWait = time.Minute
 
 // pendingRDP is an RDP desktop open on a device, waiting for the browser
-// that asked for it to connect.
+// that asked for it to connect: a Wayland one in ds, or a Windows one,
+// through guacd, in win.
 type pendingRDP struct {
 	sess     *desktopSession
 	ds       *desktop.Session
+	win      *desktop.WindowsOpen
 	token    string
 	deviceID string
 	timer    *time.Timer
+}
+
+func (p *pendingRDP) close() {
+	if p.ds != nil {
+		_ = p.ds.Close()
+	}
+	if p.win != nil {
+		_ = p.win.RDP.Close()
+		_ = p.win.Guacd.Close()
+	}
 }
 
 // openRDP answers POST /api/devices/{id}/desktop/rdp, which opens a
@@ -35,7 +47,7 @@ type pendingRDP struct {
 // then answers how the browser signs in, and a token for the WebSocket
 // that carries the RDP, which it has desktopRDPWait to open.
 func (h *handler) openRDP(w http.ResponseWriter, r *http.Request) {
-	d, accessID, ok := h.desktopDevice(w, r)
+	d, accessID, ok := h.desktopDevice(w, r, false)
 	if !ok {
 		return
 	}
@@ -94,7 +106,7 @@ func (s *desktopSessions) wait(p *pendingRDP) {
 		delete(s.open, p.sess)
 		s.mu.Unlock()
 		if !gone {
-			_ = p.ds.Close()
+			p.close()
 		}
 	})
 }
@@ -162,8 +174,13 @@ func (h *handler) connectRDP(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden)
 		return
 	}
+	defer h.desktopSessions.remove(p.sess)
+	if p.ds == nil {
+		p.close()
+		refuse(http.StatusForbidden)
+		return
+	}
 	ds, sess := p.ds, p.sess
-	defer h.desktopSessions.remove(sess)
 	defer func() { _ = ds.Close() }()
 	select {
 	case <-sess.stop:

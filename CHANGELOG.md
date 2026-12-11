@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- Admins can open a Windows machine's desktop in the browser, through its Remote Desktop and Apache Guacamole's guacd, which runs next to Bield and is set with `--guacd`. It needs no SSH, and signs in with an account on the machine, which Bield doesn't keep. Windows Pro, Enterprise, Education and Server only ([#117](https://github.com/manasseh-fikadu/bield/issues/117)).
+
 ## 0.9.1 - 2026-12-09
 
 This release tells admins when a newer Bield is out, and lets them install it from Bield on a machine set up with the install script. To get the button, run the install command once more. The agent and the database are unchanged.
