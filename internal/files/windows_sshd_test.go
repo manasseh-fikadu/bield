@@ -28,15 +28,18 @@ import (
 // with a drive to move files to that isn't the one Windows is on, as D:.
 const sshdDrive = "BIELD_TEST_SSHD_DRIVE"
 
-// powershell runs a script on this machine, which is Windows.
-func powershell(t *testing.T, script string, env ...string) {
+// powershell runs a script on this machine, which is Windows, and returns
+// what it printed.
+func powershell(t *testing.T, script string, env ...string) string {
 	t.Helper()
 	//nolint:gosec // G204: the test's own script.
 	c := exec.CommandContext(t.Context(), "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; "+script)
 	c.Env = append(os.Environ(), env...)
-	if out, err := c.CombinedOutput(); err != nil {
+	out, err := c.CombinedOutput()
+	if err != nil {
 		t.Fatalf("%s: %v: %s", script, err, out)
 	}
+	return string(out)
 }
 
 // TestWindowsSSHD logs in to this machine through Windows's own OpenSSH
@@ -96,6 +99,10 @@ Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:WHO
 $p=Start-Process powershell.exe -Credential ([pscredential]::new($env:WHO,$s)) -WorkingDirectory C:\ -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$env:SCRIPT
 if($p.ExitCode){throw "exit $($p.ExitCode)"}
 if(-not (Test-Path "C:\Users\$env:WHO\.ssh\authorized_keys")){throw 'no authorized_keys'}`, "WHO="+standard, "SCRIPT="+script)
+		// Windows Server 2025's sshd only lets in this group and administrators.
+		t.Log(powershell(t, `Select-String -Path $env:ProgramData\ssh\sshd_config -Pattern '^\s*AllowGroups' | ForEach-Object Line
+$g=Get-LocalGroup | Where-Object Name -eq 'OpenSSH Users'
+if($g){"$($g.Name) $($g.SID)"; Add-LocalGroupMember -Group $g -Member $env:WHO}`, "WHO="+standard))
 	}) {
 		names = append(names, standard)
 	}
@@ -144,20 +151,35 @@ func testWindowsFiles(t *testing.T, mgr *ssh.Manager, r *files.Remote, other str
 	if !strings.HasPrefix(l.Home, "/C:/Users/") || l.Path != l.Home {
 		t.Errorf("home = %q, listed as %q", l.Home, l.Path)
 	}
-	// Going up from home gets to the drives, and stops there.
-	at := l
-	for up := 0; at.Parent != ""; up++ {
-		if up > 5 {
-			t.Fatalf("going up from home never ends: at %q, whose parent is %q", at.Path, at.Parent)
+	t.Run("up to the drives", func(t *testing.T) {
+		var paths []string
+		at := l
+		for at.Parent != "" && len(paths) < 5 {
+			up, err := r.List(at.Parent)
+			if err != nil {
+				t.Fatalf("up from %s: %v", at.Path, err)
+			}
+			at = up
+			paths = append(paths, at.Path)
 		}
-		if at, err = r.List(at.Parent); err != nil {
-			t.Fatalf("going up: %v", err)
+		if !slices.Equal(paths, []string{"/C:/Users", "/C:", "/"}) {
+			t.Errorf("up from home is %q", paths)
 		}
-		t.Logf("up: %s", at.Path)
-	}
-	if !slices.ContainsFunc(at.Entries, func(e files.Entry) bool { return strings.HasPrefix(strings.ToUpper(e.Name), "C:") }) {
-		t.Errorf("the top, %q, has %+v, without C:", at.Path, at.Entries)
-	}
+		var drives []string
+		for _, e := range at.Entries {
+			drives = append(drives, e.Path)
+			if e.Type != files.TypeDir {
+				t.Errorf("a drive is %+v", e)
+			}
+		}
+		if !slices.Contains(drives, "/C:") || !slices.Contains(drives, path.Dir(other)) {
+			t.Errorf("the drives are %q, without C: or %s", drives, path.Dir(other))
+		}
+		c, err := r.List("/C:")
+		if err != nil || !slices.ContainsFunc(c.Entries, func(e files.Entry) bool { return e.Path == "/C:/Windows" }) {
+			t.Errorf("C: has %d entries, %v, and no Windows", len(c.Entries), err)
+		}
+	})
 
 	dir, err := r.Mkdir(l.Home, "bield é’s [1] "+time.Now().Format("150405.000"))
 	if err != nil {
