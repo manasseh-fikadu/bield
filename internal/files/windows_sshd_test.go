@@ -28,18 +28,15 @@ import (
 // with a drive to move files to that isn't the one Windows is on, as D:.
 const sshdDrive = "BIELD_TEST_SSHD_DRIVE"
 
-// powershell runs a script on this machine, which is Windows, and returns
-// what it printed.
-func powershell(t *testing.T, script string, env ...string) string {
+// powershell runs a script on this machine, which is Windows.
+func powershell(t *testing.T, script string, env ...string) {
 	t.Helper()
 	//nolint:gosec // G204: the test's own script.
 	c := exec.CommandContext(t.Context(), "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; "+script)
 	c.Env = append(os.Environ(), env...)
-	out, err := c.CombinedOutput()
-	if err != nil {
+	if out, err := c.CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v: %s", script, err, out)
 	}
-	return string(out)
 }
 
 // TestWindowsSSHD logs in to this machine through Windows's own OpenSSH
@@ -99,10 +96,9 @@ Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:WHO
 $p=Start-Process powershell.exe -Credential ([pscredential]::new($env:WHO,$s)) -WorkingDirectory C:\ -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$env:SCRIPT
 if($p.ExitCode){throw "exit $($p.ExitCode)"}
 if(-not (Test-Path "C:\Users\$env:WHO\.ssh\authorized_keys")){throw 'no authorized_keys'}`, "WHO="+standard, "SCRIPT="+script)
-		// Windows Server 2025's sshd only lets in this group and administrators.
-		t.Log(powershell(t, `Select-String -Path $env:ProgramData\ssh\sshd_config -Pattern '^\s*AllowGroups' | ForEach-Object Line
-$g=Get-LocalGroup | Where-Object Name -eq 'OpenSSH Users'
-if($g){"$($g.Name) $($g.SID)"; Add-LocalGroupMember -Group $g -Member $env:WHO}`, "WHO="+standard))
+		// Windows Server 2025's sshd lets in administrators and this group,
+		// OpenSSH Users, which Windows Server 2022 doesn't have.
+		powershell(t, `if(Get-LocalGroup | Where-Object SID -eq 'S-1-5-32-585'){Add-LocalGroupMember -SID S-1-5-32-585 -Member $env:WHO}`, "WHO="+standard)
 	}) {
 		names = append(names, standard)
 	}
@@ -147,9 +143,8 @@ func testWindowsFiles(t *testing.T, mgr *ssh.Manager, r *files.Remote, other str
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("home %s, parent %s, space %+v, %d entries", l.Path, l.Parent, l.Space, len(l.Entries))
-	if !strings.HasPrefix(l.Home, "/C:/Users/") || l.Path != l.Home {
-		t.Errorf("home = %q, listed as %q", l.Home, l.Path)
+	if !strings.HasPrefix(l.Home, "/C:/Users/") || l.Path != l.Home || l.Space == nil || l.Space.Free == 0 {
+		t.Errorf("home = %q, listed as %q, with %+v of space", l.Home, l.Path, l.Space)
 	}
 	t.Run("up to the drives", func(t *testing.T) {
 		var paths []string
@@ -275,7 +270,6 @@ func testWindowsFiles(t *testing.T, mgr *ssh.Manager, r *files.Remote, other str
 
 	t.Run("junctions Windows made", func(t *testing.T) {
 		b, err := r.Copy(ctx, []string{path.Join(l.Home, "Documents")}, to.Path, files.ConflictFail)
-		t.Logf("copied Documents: %+v, %v", b, err)
 		if err != nil || !slices.ContainsFunc(b.Warnings, func(w string) bool { return strings.Contains(w, "My Music") }) {
 			t.Errorf("copying Documents = %+v, %v; want a warning about My Music", b, err)
 		}
@@ -291,8 +285,6 @@ func testWindowsFiles(t *testing.T, mgr *ssh.Manager, r *files.Remote, other str
 		if err != nil || res.Code != 0 {
 			t.Fatalf("junction = %+v, %v", res, err)
 		}
-		e, err := r.Stat(path.Join(across, "link"))
-		t.Logf("a junction: %+v, %v", e, err)
 		dest, err := r.Mkdir(other, "to "+time.Now().Format("150405.000"))
 		if err != nil {
 			t.Fatal(err)

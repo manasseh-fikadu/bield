@@ -40,6 +40,15 @@ func isWindowsProtected(p string) bool {
 	return windowsProtected[strings.TrimSuffix(strings.ToLower(p[3:]), "/")]
 }
 
+// sameDrive reports whether a and b, as Windows OpenSSH's SFTP server writes
+// them, are on one drive. Renaming a folder to another drive fails there as
+// if it weren't allowed.
+func sameDrive(a, b string) bool {
+	da, _, _ := strings.Cut(strings.TrimPrefix(a, "/"), "/")
+	db, _, _ := strings.Cut(strings.TrimPrefix(b, "/"), "/")
+	return strings.EqualFold(da, db)
+}
+
 // windowsGuard is guard on Windows, whose paths don't care about case.
 func (r *Remote) windowsGuard(p, resolved, verb string) error {
 	home := strings.ToLower(r.sftp.Home)

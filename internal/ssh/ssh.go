@@ -802,6 +802,9 @@ func (m *Manager) connectError(t target, a store.SSHAccess, err error, banners [
 		return &ConnectError{Msg: why, Err: err, Refusal: refusal}
 	}
 	switch {
+	case strings.Contains(msg, "unable to authenticate") && t.windows:
+		msg = t.name + " didn't take Bield's key for " + a.User + ": check that the key is in the authorized_keys file for that kind of account, " +
+			"and on Windows Server 2025, that " + a.User + " is an administrator or in the OpenSSH Users group"
 	case strings.Contains(msg, "unable to authenticate"):
 		msg = "Bield's key isn't in the authorized_keys of " + a.User + " on " + t.name
 	case refused(err):

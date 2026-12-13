@@ -227,7 +227,8 @@
 			<p>For any other account, run this in PowerShell, as that account:</p>
 			<CodeLine command={setup.command} />
 			<p class="text-[12px] text-fg-subtle">
-				Windows ignores an administrator's own authorized_keys. The key only works from Bield's own
+				Windows ignores an administrator's own authorized_keys. On Windows Server 2025, any other
+				account also has to be in the OpenSSH Users group. The key only works from Bield's own
 				addresses, without agent or X11 forwarding.
 			</p>
 		</li>

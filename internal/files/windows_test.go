@@ -44,6 +44,13 @@ func TestWindowsPaths(t *testing.T) {
 	}
 }
 
+func TestSameDrive(t *testing.T) {
+	t.Parallel()
+	if !sameDrive("/C:/a/b", "/c:/x") || !sameDrive("/C:", "/C:/x") || sameDrive("/C:/a", "/D:/a") {
+		t.Error("sameDrive doesn't go by the drive's letter")
+	}
+}
+
 // pwshMachine returns a Manager with a Windows machine, pc, whose sshd runs
 // what Bield sends on this machine: in Windows PowerShell on Windows, and
 // elsewhere in PowerShell 7, pwsh, or it skips the test if there's none. The

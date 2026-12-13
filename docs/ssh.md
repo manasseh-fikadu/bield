@@ -39,6 +39,13 @@ Bield logs in to Windows 10, Windows 11 and Windows Server through Windows's own
    ```
 
 2. Add Bield's key. Windows OpenSSH ignores the `~/.ssh/authorized_keys` of an account in the Administrators group, and reads `C:\ProgramData\ssh\administrators_authorized_keys` for all of them instead, but only if Administrators and SYSTEM are the only ones that can change it. So the card has two commands: one that adds the key to that file and sets its permissions, run in PowerShell as an administrator, for an administrator's account, and one that adds it to `~/.ssh/authorized_keys`, run as the account itself, for any other.
+
+   Windows Server 2025 only lets administrators and members of its OpenSSH Users group log in over SSH. For an account that isn't an administrator, add it to the group, in PowerShell run as an administrator:
+
+   ```powershell
+   Add-LocalGroupMember -SID S-1-5-32-585 -Member alice
+   ```
+
 3. Tell Bield the account's name, such as `alice`, or `CORP\alice` for a domain account.
 
 Whatever the account's default shell is, `cmd.exe` or PowerShell, Bield runs its commands in Windows PowerShell 5.1, which every Windows 10 and 11 has. It sends each script on standard input, so `cmd.exe`'s limit of 8191 characters for a command doesn't cut it short.
@@ -94,7 +101,7 @@ The terminal shows what the shell sends, and Bield never records what you type. 
 - Upload files or a folder, by dragging or from the menu. Uploads can be up to 10 GiB a file, they're written to a hidden temporary file, and the name changes when the upload is complete.
 - Download a file, or a selection as a `.tar.gz`, or a `.zip` on Windows.
 - Rename, duplicate, copy, move, delete and make folders or empty files. System folders, the home folder and the ones above it can't be deleted or moved.
-- On Windows, paths look like `/C:/Users/alice`, as Windows OpenSSH writes them. Copying and deleting a folder walk it without following links, so deleting a folder never deletes what a link or junction in it points to, and copying leaves links out.
+- On Windows, paths look like `/C:/Users/alice`, as Windows OpenSSH writes them. Copying and deleting a folder walk it without following links, so deleting a folder never deletes what a link or junction in it points to, and copying leaves links out and says which. Moving a folder to another drive is a copy and then a delete, so Bield refuses it if the folder has a link in it, and nothing is moved.
 - Keyboard: arrows, `Enter`, `Space`, `Backspace` for up a folder, `/` to search, `F2` to rename, `Delete`. Press `?` for the list.
 
 Remote images in Markdown files don't load, since Bield's [content security policy](../SECURITY.md#in-the-browser) allows images from Bield only. The activity log has one line when files are uploaded, edited, moved, copied, renamed, deleted or archived, and one when a file's content is read.
@@ -143,6 +150,6 @@ If a machine has SSH access, the dialog for adding its agent can run the install
 
 Tried: Bield's key against OpenSSH on Linux, tmux, the Docker socket through the SSH forward, and a Tailscale SSH policy that holds the login for a `check`, on a real tailnet.
 
-Windows: the PowerShell scripts for the check, terminal, copy, move, delete, search and zip download, and the command that adds Bield's key for an account, run in tests under PowerShell 7 on Linux, through a fake sshd. Not tried on a real Windows machine: Windows PowerShell 5.1, Windows OpenSSH, its SFTP paths, the key for an administrator, and the Windows Firewall rule.
+Windows: Windows Server 2022 and 2025, in CI, through Windows's own OpenSSH Server with Windows PowerShell 5.1: turning it on, the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip. Not tried: Windows 10 and 11, a domain account, and the Windows Firewall rule, since CI logs in to its own machine.
 
 Not tried on a real tailnet: a Tailscale SSH login that the policy accepts. The tests cover that, and the other refusals, with a fake server. Not tried at all: a Mac as the target, and a machine other than Bield's own, reached over the tailnet with Bield's key.

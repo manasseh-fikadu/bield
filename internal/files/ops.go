@@ -276,6 +276,9 @@ func (r *Remote) Move(ctx context.Context, paths []string, dest string, conflict
 		if err != nil {
 			return "", err
 		}
+		if r.sftp.Windows && !sameDrive(src, to) {
+			return to, r.moveWindows(ctx, src, to, replace)
+		}
 		if replace {
 			err = r.replace(src, to)
 		} else {

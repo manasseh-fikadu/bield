@@ -63,7 +63,8 @@ type envOptions struct {
 	// noRun leaves Run off until the test ends, when it runs once to close
 	// the connections.
 	noRun bool
-	// unauthorized leaves Bield's key out of the laptop's authorized_keys.
+	// unauthorized leaves Bield's key out of the laptop's and pc's
+	// authorized_keys.
 	unauthorized bool
 	// passwd is the passwd file that says what login shell the user Bield
 	// runs as has, or "" for the real one.
@@ -131,9 +132,9 @@ func newEnv(t *testing.T, opts envOptions) *env {
 	}
 	if !opts.unauthorized {
 		e.laptop.Authorize(key.PublicKey())
+		e.pc.Authorize(key.PublicKey())
 	}
 	e.hub.Authorize(key.PublicKey())
-	e.pc.Authorize(key.PublicKey())
 	if opts.noRun {
 		// e.m may be another Manager by then.
 		t.Cleanup(func() { e.m.Run(ended(t)) })

@@ -153,3 +153,17 @@ func TestManager_windowsShellFails(t *testing.T) {
 		}
 	})
 }
+
+func TestManager_windowsKeyRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t, envOptions{noRun: true, windows: true, unauthorized: true})
+		e.setUp(t, "pc", "alice")
+		a, err := e.m.Check(t.Context(), "pc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.State != ssh.StateFailing || !strings.Contains(a.Error, "OpenSSH Users group") {
+			t.Errorf("Check = %+v, want it failing, with the group Windows Server 2025 needs", a)
+		}
+	})
+}
