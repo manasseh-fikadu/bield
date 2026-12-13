@@ -80,13 +80,25 @@ func TestWindowsSSHD(t *testing.T) {
 	}
 	admin := me.Username[strings.LastIndexByte(me.Username, '\\')+1:]
 	powershell(t, setup.AdminCommand)
+	names := []string{admin}
 	const standard = "bieldtest"
-	powershell(t, `$s=ConvertTo-SecureString ([Guid]::NewGuid().ToString()) -AsPlainText -Force
+	if t.Run("add the key as another account", func(t *testing.T) {
+		// Start-Process takes 1024 characters at most for another account,
+		// and that account can read this folder.
+		script := filepath.Join(os.Getenv("PUBLIC"), standard+".ps1")
+		//nolint:gosec // G306, G703: another account reads it, and it has no secrets.
+		if err := os.WriteFile(script, []byte("$ErrorActionPreference='Stop'; "+setup.Command), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		powershell(t, `$s=ConvertTo-SecureString ([Guid]::NewGuid().ToString()) -AsPlainText -Force
 New-LocalUser $env:WHO -Password $s | Out-Null
 Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:WHO
-$c=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($env:RUN))
-Start-Process powershell.exe -Credential ([pscredential]::new($env:WHO,$s)) -WorkingDirectory C:\ -Wait -ArgumentList '-NoProfile','-EncodedCommand',$c`,
-		"WHO="+standard, "RUN="+setup.Command)
+$p=Start-Process powershell.exe -Credential ([pscredential]::new($env:WHO,$s)) -WorkingDirectory C:\ -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$env:SCRIPT
+if($p.ExitCode){throw "exit $($p.ExitCode)"}
+if(-not (Test-Path "C:\Users\$env:WHO\.ssh\authorized_keys")){throw 'no authorized_keys'}`, "WHO="+standard, "SCRIPT="+script)
+	}) {
+		names = append(names, standard)
+	}
 
 	other, err := os.MkdirTemp(drive+`\`, "bield") //nolint:usetesting // t.TempDir is on Windows's own drive.
 	if err != nil {
@@ -98,7 +110,7 @@ Start-Process powershell.exe -Credential ([pscredential]::new($env:WHO,$s)) -Wor
 	for _, shell := range []string{"cmd.exe", "powershell.exe"} {
 		powershell(t, `$p=(Get-Command $env:SH).Source
 New-ItemProperty HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value $p -PropertyType String -Force | Out-Null`, "SH="+shell)
-		for _, name := range []string{admin, standard} {
+		for _, name := range names {
 			t.Run(shell+" "+name, func(t *testing.T) {
 				if _, err := mgr.SetUp(t.Context(), "pc", name, ssh.DefaultPort, "admin@example.com"); err != nil {
 					t.Fatal(err)
