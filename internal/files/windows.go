@@ -152,8 +152,24 @@ if($i -is [IO.DirectoryInfo] -and $n -lt $max -and -not (IsLink $i) -and $i.Name
 // file instead, since Windows opens those itself: the files and folders
 // named $A[1], $A[2] and so on, in the folder $A[0]. It goes on past files
 // it can't read, and says which on stderr. It doesn't go into links.
+//
+// Windows PowerShell's ZipArchive asks its stream for its position, which
+// standard output has none of, so Counted counts what goes through it.
 const windowsArchiveScript = windowsLinks + `Add-Type -AssemblyName System.IO.Compression
-$z=[IO.Compression.ZipArchive]::new($O,[IO.Compression.ZipArchiveMode]::Create,$true)
+class Counted:IO.Stream{[IO.Stream]$To;[long]$N=0
+Counted([IO.Stream]$s){$this.To=$s}
+[bool]get_CanRead(){return $false}
+[bool]get_CanSeek(){return $false}
+[bool]get_CanWrite(){return $true}
+[long]get_Length(){return $this.N}
+[long]get_Position(){return $this.N}
+[void]set_Position([long]$p){throw [NotSupportedException]::new()}
+[int]Read([byte[]]$b,[int]$i,[int]$n){throw [NotSupportedException]::new()}
+[long]Seek([long]$i,[IO.SeekOrigin]$f){throw [NotSupportedException]::new()}
+[void]SetLength([long]$n){throw [NotSupportedException]::new()}
+[void]Write([byte[]]$b,[int]$i,[int]$n){$this.To.Write($b,$i,$n);$this.N+=$n}
+[void]Flush(){$this.To.Flush()}}
+$z=[IO.Compression.ZipArchive]::new([Counted]::new($O),[IO.Compression.ZipArchiveMode]::Create,$true)
 function AddEntry($i,$name){
 if(IsLink $i){Warn "Left out $($i.FullName), a link";return}
 if($i -is [IO.DirectoryInfo]){$null=$z.CreateEntry($name+'/')

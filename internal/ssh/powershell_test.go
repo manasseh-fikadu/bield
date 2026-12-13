@@ -102,6 +102,11 @@ func TestCleanCLIXML(t *testing.T) {
 			in:   "#< CLIXML\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">it&apos;s _x0027_gone_x0027__x000D__x000A_</S><S S=\"Error\">second_x000A_</S></Objs>",
 			want: "it's 'gone'\nsecond\n",
 		},
+		{
+			name: "around the script's own",
+			in:   "#< CLIXML\r\ncareful <é>\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><Obj S=\"progress\" RefId=\"0\"></Obj></Objs>",
+			want: "careful <é>\n",
+		},
 	} {
 		if got := string(cleanCLIXML([]byte(tt.in))); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
@@ -119,7 +124,7 @@ func TestWindowsSetupCommands(t *testing.T) {
 			t.Errorf("%s command %q doesn't add the quoted line", name, cmd)
 		}
 	}
-	if !strings.Contains(user, `$d="$HOME\.ssh"`) || !strings.Contains(user, `$f="$d\authorized_keys"`) {
+	if !strings.Contains(user, `$d="$env:USERPROFILE\.ssh"`) || !strings.Contains(user, `$f="$d\authorized_keys"`) {
 		t.Errorf("user command %q doesn't write ~/.ssh/authorized_keys", user)
 	}
 	if !strings.Contains(admin, `$env:ProgramData\ssh\administrators_authorized_keys`) || !strings.Contains(admin, "*S-1-5-32-544:F") {
@@ -184,8 +189,7 @@ func TestPowerShell(t *testing.T) {
 	for range 2 {
 		//nolint:gosec // G204: Bield's own setup command.
 		c := exec.CommandContext(t.Context(), pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WindowsSetupCommand(line))
-		drive := filepath.VolumeName(home)
-		c.Env = append(os.Environ(), "HOME="+home, "HOMEDRIVE="+drive, "HOMEPATH="+strings.TrimPrefix(home, drive))
+		c.Env = append(os.Environ(), "USERPROFILE="+home)
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("setup command: %v: %s", err, out)
 		}
@@ -198,7 +202,10 @@ func TestPowerShell(t *testing.T) {
 		t.Errorf("authorized_keys = %q, want the other key and Bield's once, on lines of their own", got)
 	}
 
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	//nolint:gosec // G204: Bield's own terminal command.
 	c := exec.CommandContext(t.Context(), pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
 		encodeCommand("Set-Location -LiteralPath "+fromBase64(dir)+"; (Get-Location).Path"))

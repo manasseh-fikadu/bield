@@ -150,9 +150,10 @@ const WindowsOpenSSHCommand = "Add-WindowsCapability -Online -Name OpenSSH.Serve
 // WindowsSetupCommand returns a PowerShell command that adds line to the
 // authorized_keys of the user who runs it, unless it's there already.
 // Windows OpenSSH ignores that file for administrators: see
-// WindowsAdminSetupCommand.
+// WindowsAdminSetupCommand. It looks for the file in the account's profile,
+// and $HOME can be another folder, such as one on a file server.
 func WindowsSetupCommand(line string) string {
-	return "$k=" + powerShellQuote(line) + `; $d="$HOME\.ssh"; New-Item -ItemType Directory -Force $d | Out-Null; ` +
+	return "$k=" + powerShellQuote(line) + `; $d="$env:USERPROFILE\.ssh"; New-Item -ItemType Directory -Force $d | Out-Null; ` +
 		`$f="$d\authorized_keys"; ` + addKeyIfMissing
 }
 

@@ -199,10 +199,11 @@ func windowsShellError(code int, out []byte) error {
 	return fmt.Errorf("%w: powershell.exe exited with status %d and said %q. Bield runs Windows PowerShell there, so the account's default shell has to be able to start powershell.exe", ErrShell, code, said)
 }
 
-// clixml is one block of CLI XML, which Windows PowerShell writes to stderr
-// for its progress and errors when stderr isn't a console.
+// clixml is the parts of CLI XML, which Windows PowerShell writes to stderr
+// for its progress and errors when stderr isn't a console: a header, and a
+// block that may come after what the script wrote itself.
 var (
-	clixml      = regexp.MustCompile(`(?s)#< CLIXML\r?\n?(<Objs.*?</Objs>)?`)
+	clixml      = regexp.MustCompile(`(?s)#< CLIXML\r?\n?|<Objs Version="[^"]*"[^>]*>.*?</Objs>`)
 	clixmlError = regexp.MustCompile(`<S S="Error">([^<]*)</S>`)
 	clixmlChar  = regexp.MustCompile(`_x([0-9A-Fa-f]{4})_`)
 )
