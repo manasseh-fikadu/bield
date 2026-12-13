@@ -76,7 +76,10 @@ jobs:
       - name: Run the scripts in Windows PowerShell, and log in over SSH
         env:
           BIELD_TEST_SSHD_DRIVE: "T:"
-        run: go test -timeout 25m -v -run 'Windows|PowerShell' ./internal/ssh ./internal/files
+        # Under PowerShell 7, the default, Windows PowerShell would get its
+        # PSModulePath, and fail to load its own modules.
+        shell: cmd
+        run: go test -timeout 25m -v -run "Windows|PowerShell" ./internal/ssh ./internal/files
 
   lint:
     name: Lint
