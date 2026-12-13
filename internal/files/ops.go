@@ -156,6 +156,9 @@ type Bulk struct {
 	Failed []Failure
 	// Paths are where the ones that worked ended up, in order.
 	Paths []string
+	// Warnings say what the ones that worked left out, such as a link in a
+	// folder that was copied on Windows.
+	Warnings []string
 }
 
 // maxPaths is the most paths one request can name.
@@ -314,22 +317,32 @@ func (r *Remote) Copy(ctx context.Context, paths []string, dest string, conflict
 	if err := r.transfer(dest); err != nil {
 		return Bulk{}, err
 	}
-	return bulk(paths, 1, func(src string) (string, error) {
+	var (
+		mu       sync.Mutex
+		warnings []string
+	)
+	out, err := bulk(paths, 1, func(src string) (string, error) {
 		if _, err := r.sftp.Lstat(src); err != nil {
 			return "", fsError(err, src)
 		}
 		if err := intoItself(src, dest, "copy"); err != nil {
 			return "", err
 		}
-		to, _, err := r.destination(src, dest, conflict)
+		to, replace, err := r.destination(src, dest, conflict)
 		if err != nil {
 			return "", err
 		}
 		if r.sftp.Windows {
-			return to, r.copyWindows(ctx, src, to)
+			said, err := r.copyWindows(ctx, src, to, replace)
+			mu.Lock()
+			warnings = append(warnings, said...)
+			mu.Unlock()
+			return to, err
 		}
 		return to, r.run(ctx, copyTimeout, "Copy", `exec cp -a -- "$1" "$2"`, src, to)
 	})
+	out.Warnings = warnings
+	return out, err
 }
 
 // Delete deletes paths, and what's in the folders among them. A link goes

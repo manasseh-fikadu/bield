@@ -2066,6 +2066,9 @@ type FileBulk struct {
 	// Paths are where the ones that worked ended up, in order. A copy or move
 	// with ConflictModeRename may name them differently.
 	Paths []string `json:"paths"`
+	// Warnings say what the ones that worked left out: a copy on Windows
+	// doesn't copy the links in a folder.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // FileFailure is a path that a request couldn't change, and why.

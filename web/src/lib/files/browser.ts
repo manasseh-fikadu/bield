@@ -24,7 +24,7 @@ export function terminalHref(terminalPath: string, device: string, dir: string):
 /** What to tell someone after an operation on several paths. */
 export function bulkMessage(
 	verb: string,
-	r: { done: number; failed: Array<{ path: string; error: string }> }
+	r: { done: number; failed: Array<{ path: string; error: string }>; warnings?: string[] }
 ): { text: string; error: boolean } {
 	if (r.failed.length) {
 		return {
@@ -32,7 +32,16 @@ export function bulkMessage(
 			error: true
 		};
 	}
-	return { text: `${verb} ${plural(r.done, 'item')}`, error: false };
+	return { text: `${verb} ${plural(r.done, 'item')}${warningText(r.warnings)}`, error: false };
+}
+
+/** What to add to a message about an operation that worked but left something out. */
+export function warningText(warnings: string[] = []): string {
+	if (!warnings.length) {
+		return '';
+	}
+	const more = warnings.length > 1 ? `, and ${warnings.length - 1} more` : '';
+	return `. ${warnings[0]}${more}`;
 }
 
 /** Whether a name is hidden, which is a dot at its start. */

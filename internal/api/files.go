@@ -191,7 +191,7 @@ func fileEntries(in []files.Entry) []FileEntry {
 }
 
 func fileBulk(b files.Bulk) FileBulk {
-	out := FileBulk{Done: b.Done, Failed: make([]FileFailure, len(b.Failed)), Paths: b.Paths}
+	out := FileBulk{Done: b.Done, Failed: make([]FileFailure, len(b.Failed)), Paths: b.Paths, Warnings: b.Warnings}
 	if out.Paths == nil {
 		out.Paths = []string{}
 	}

@@ -24,6 +24,12 @@ test('bulkMessage', () => {
 		text: 'Deleted 2, 1 failed: no',
 		error: true
 	});
+	expect(
+		bulkMessage('Copied', { done: 1, failed: [], warnings: ['Left out C:\\a, a link'] })
+	).toEqual({ text: 'Copied 1 item. Left out C:\\a, a link', error: false });
+	expect(
+		bulkMessage('Copied', { done: 2, failed: [], warnings: ['One', 'Two', 'Three'] }).text
+	).toBe('Copied 2 items. One, and 2 more');
 });
 
 const e = (name: string, extra: Partial<FileEntry> = {}): FileEntry => ({

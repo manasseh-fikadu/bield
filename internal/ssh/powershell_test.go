@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -129,18 +130,21 @@ func TestWindowsSetupCommands(t *testing.T) {
 	}
 }
 
-// TestPowerShell runs the bootstrap and prelude in PowerShell, if this
-// machine has it, as pwsh: Windows's own 5.1 runs the same way.
+// TestPowerShell runs the bootstrap and prelude in Windows PowerShell on
+// Windows, and elsewhere in PowerShell 7, pwsh, if this machine has it.
 func TestPowerShell(t *testing.T) {
 	t.Parallel()
-	pwsh, err := exec.LookPath("pwsh")
+	name := "pwsh"
+	if runtime.GOOS == "windows" {
+		name = "powershell.exe"
+	}
+	pwsh, err := exec.LookPath(name)
 	if err != nil {
-		t.Skip("PowerShell (pwsh) isn't installed")
+		t.Skipf("PowerShell (%s) isn't installed", name)
 	}
 	run := func(script string, args ...string) (int, string, string) {
 		t.Helper()
-		cmd := strings.Replace(powerShellCommand, "powershell.exe", pwsh, 1)
-		c := exec.CommandContext(t.Context(), "sh", "-c", cmd) //nolint:gosec // G204: Bield's own command.
+		c := exec.CommandContext(t.Context(), pwsh, strings.Fields(powerShellCommand)[1:]...) //nolint:gosec // G204: Bield's own command.
 		c.Stdin = bytes.NewReader(powerShellInput(script, args...))
 		var stdout, stderr bytes.Buffer
 		c.Stdout, c.Stderr = &stdout, &stderr
@@ -161,7 +165,7 @@ func TestPowerShell(t *testing.T) {
 	if code, out, _ := run(`Say $A.Count; Say $A[0]`, "one"); code != 0 || out != "1one" {
 		t.Errorf("one argument: %d, %q; want an array of one", code, out)
 	}
-	if code, out, errOut := run(`Say 'before'; Get-Item -LiteralPath '/no/such/path'; Say 'after'`); code != 1 || out != "before" || !strings.Contains(errOut, "/no/such/path") {
+	if code, out, errOut := run(`Say 'before'; Get-Item -LiteralPath '/no-such-path'; Say 'after'`); code != 1 || out != "before" || !strings.Contains(errOut, "no-such-path") {
 		t.Errorf("an error: %d, %q, %q; want 1, before, and the error", code, out, errOut)
 	}
 	if code, _, errOut := run(`Warn 'careful é'; exit 3`); code != 3 || errOut != "careful é\n" {
@@ -180,7 +184,8 @@ func TestPowerShell(t *testing.T) {
 	for range 2 {
 		//nolint:gosec // G204: Bield's own setup command.
 		c := exec.CommandContext(t.Context(), pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WindowsSetupCommand(line))
-		c.Env = append(os.Environ(), "HOME="+home)
+		drive := filepath.VolumeName(home)
+		c.Env = append(os.Environ(), "HOME="+home, "HOMEDRIVE="+drive, "HOMEPATH="+strings.TrimPrefix(home, drive))
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("setup command: %v: %s", err, out)
 		}

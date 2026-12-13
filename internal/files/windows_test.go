@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,14 +45,18 @@ func TestWindowsPaths(t *testing.T) {
 }
 
 // pwshMachine returns a Manager with a Windows machine, pc, whose sshd runs
-// what Bield sends in PowerShell on this machine, as pwsh, or skips the
-// test if this machine has no pwsh. The scripts get this machine's paths,
-// since there's no drive letter here.
+// what Bield sends on this machine: in Windows PowerShell on Windows, and
+// elsewhere in PowerShell 7, pwsh, or it skips the test if there's none. The
+// scripts get this machine's paths, which have no drive letter off Windows.
 func pwshMachine(t *testing.T) *ssh.Manager {
 	t.Helper()
-	pwsh, err := exec.LookPath("pwsh")
+	name := "pwsh"
+	if runtime.GOOS == "windows" {
+		name = "powershell.exe"
+	}
+	pwsh, err := exec.LookPath(name)
 	if err != nil {
-		t.Skip("PowerShell (pwsh) isn't installed")
+		t.Skipf("PowerShell (%s) isn't installed", name)
 	}
 	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{})
 	if err != nil {
@@ -62,7 +67,7 @@ func pwshMachine(t *testing.T) *ssh.Manager {
 	t.Cleanup(pc.Close)
 	pc.Handle(func(x *sshtest.Exec) int {
 		//nolint:noctx,gosec // G204: Bield's own command, and the handler ends when it does.
-		cmd := exec.Command("sh", "-c", strings.Replace(x.Command, "powershell.exe", pwsh, 1))
+		cmd := exec.Command(pwsh, strings.Fields(x.Command)[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = x.Stdin, x.Stdout, x.Stderr
 		if exit, ok := errors.AsType[*exec.ExitError](cmd.Run()); ok {
 			return exit.ExitCode()
@@ -113,9 +118,56 @@ func exists(p string) bool {
 	return err == nil
 }
 
+// linkers are the ways to link a folder, by name: a symbolic link, and on
+// Windows a junction too.
+func linkers() map[string]func(t *testing.T, target, link string) {
+	out := map[string]func(t *testing.T, target, link string){
+		"symlink": func(t *testing.T, target, link string) {
+			t.Helper()
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	if runtime.GOOS == "windows" {
+		out["junction"] = func(t *testing.T, target, link string) {
+			t.Helper()
+			//nolint:gosec // G204: the test's own folders.
+			if b, err := exec.CommandContext(t.Context(), "cmd.exe", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+				t.Fatalf("mklink: %v: %s", err, b)
+			}
+		}
+	}
+	return out
+}
+
+// names returns the names of what's in dir.
+func names(t *testing.T, dir string) []string {
+	t.Helper()
+	items, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, len(items))
+	for i, e := range items {
+		out[i] = e.Name()
+	}
+	return out
+}
+
+// content returns what's in the file p, or the error as text.
+func content(p string) string {
+	b, err := os.ReadFile(filepath.Clean(p))
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
+}
+
 func TestWindowsScripts(t *testing.T) {
 	mgr := pwshMachine(t)
 	ctx := t.Context()
+	moveAcross := windowsWalk + "$s=Get-Item -LiteralPath $A[0] -Force\n" + windowsMoveAcross
 	run := func(script string, args ...string) ssh.Result {
 		t.Helper()
 		res, err := mgr.ExecPowerShell(ctx, "pc", script, args...)
@@ -125,57 +177,97 @@ func TestWindowsScripts(t *testing.T) {
 		return res
 	}
 
-	t.Run("copy skips links", func(t *testing.T) {
-		dir, outside := t.TempDir(), t.TempDir()
-		tree(t, dir, map[string]string{"src/a.txt": "a", "src/sub/b.txt": "b", "src/it’s $x.txt": "c"})
-		tree(t, outside, map[string]string{"secret": "s"})
-		if err := os.Symlink(outside, filepath.Join(dir, "src", "link")); err != nil {
-			t.Fatal(err)
-		}
-		res := run(windowsCopyScript, filepath.Join(dir, "src"), filepath.Join(dir, "dst"))
-		if res.Code != 0 || !strings.Contains(string(res.Stderr), "a link") {
-			t.Fatalf("copy = %d, %q; want 0 and a warning about the link", res.Code, res.Stderr)
-		}
-		for _, rel := range []string{"dst/a.txt", "dst/sub/b.txt", "dst/it’s $x.txt"} {
-			if !exists(filepath.Join(dir, rel)) {
-				t.Errorf("%s wasn't copied", rel)
+	for kind, link := range linkers() {
+		t.Run("copy leaves out a "+kind, func(t *testing.T) {
+			dir, outside := t.TempDir(), t.TempDir()
+			tree(t, dir, map[string]string{"src/a.txt": "a", "src/sub/b.txt": "b", "src/it’s $x.txt": "c"})
+			tree(t, outside, map[string]string{"secret": "s"})
+			link(t, outside, filepath.Join(dir, "src", "link"))
+			res := run(windowsCopyScript, filepath.Join(dir, "src"), filepath.Join(dir, "dst"), "")
+			if want := "Left out " + filepath.Join(dir, "src", "link") + ", a link\n"; res.Code != 0 || string(res.Stderr) != want {
+				t.Fatalf("copy = %d, %q; want 0, %q", res.Code, res.Stderr, want)
 			}
-		}
-		if exists(filepath.Join(dir, "dst", "link")) {
-			t.Error("the link was copied")
-		}
-	})
+			for _, rel := range []string{"dst/a.txt", "dst/sub/b.txt", "dst/it’s $x.txt"} {
+				if !exists(filepath.Join(dir, rel)) {
+					t.Errorf("%s wasn't copied", rel)
+				}
+			}
+			if exists(filepath.Join(dir, "dst", "link")) {
+				t.Error("the link was copied")
+			}
+			res = run(windowsCopyScript, filepath.Join(dir, "src", "link"), filepath.Join(dir, "copy"), "")
+			if res.Code != 1 || exists(filepath.Join(dir, "copy")) {
+				t.Errorf("copying the link itself = %d, %q; want 1 and no copy", res.Code, res.Stderr)
+			}
+			if got := names(t, dir); !slices.Equal(got, []string{"dst", "src"}) {
+				t.Errorf("the folder has %q, want only dst and src", got)
+			}
+		})
 
-	t.Run("delete leaves what links point to", func(t *testing.T) {
-		dir, outside := t.TempDir(), t.TempDir()
-		tree(t, dir, map[string]string{"gone/a.txt": "a", "gone/sub/b.txt": "b"})
-		tree(t, outside, map[string]string{"keep": "k"})
-		if err := os.Symlink(outside, filepath.Join(dir, "gone", "sub", "link")); err != nil {
-			t.Fatal(err)
-		}
-		if res := run(windowsDeleteScript, filepath.Join(dir, "gone")); res.Code != 0 {
-			t.Fatalf("delete = %d, %q", res.Code, res.Stderr)
-		}
-		if exists(filepath.Join(dir, "gone")) || !exists(filepath.Join(outside, "keep")) {
-			t.Error("delete didn't delete the folder, or followed the link")
-		}
-		res := run(windowsDeleteScript, filepath.Join(dir, "missing"))
+		t.Run("delete leaves what a "+kind+" points to", func(t *testing.T) {
+			dir, outside := t.TempDir(), t.TempDir()
+			tree(t, dir, map[string]string{"gone/a.txt": "a", "gone/sub/b.txt": "b"})
+			tree(t, outside, map[string]string{"keep": "k"})
+			link(t, outside, filepath.Join(dir, "gone", "sub", "link"))
+			if res := run(windowsDeleteScript, filepath.Join(dir, "gone")); res.Code != 0 {
+				t.Fatalf("delete = %d, %q", res.Code, res.Stderr)
+			}
+			if exists(filepath.Join(dir, "gone")) || !exists(filepath.Join(outside, "keep")) {
+				t.Error("delete didn't delete the folder, or followed the link")
+			}
+		})
+
+		t.Run("move to another drive refuses a "+kind, func(t *testing.T) {
+			dir, outside := t.TempDir(), t.TempDir()
+			tree(t, dir, map[string]string{"src/a.txt": "a", "src/z.txt": "z", "to/src": "old"})
+			tree(t, outside, map[string]string{"keep": "k"})
+			link(t, outside, filepath.Join(dir, "src", "link"))
+			res := run(moveAcross, filepath.Join(dir, "src"), filepath.Join(dir, "to", "src"), "replace")
+			if res.Code != 1 || !strings.Contains(string(res.Stderr), "Nothing was moved") {
+				t.Errorf("move = %d, %q; want 1 and why", res.Code, res.Stderr)
+			}
+			if got := names(t, filepath.Join(dir, "src")); !slices.Equal(got, []string{"a.txt", "link", "z.txt"}) {
+				t.Errorf("the source has %q after a move that failed", got)
+			}
+			if got := content(filepath.Join(dir, "to", "src")); got != "old" || len(names(t, filepath.Join(dir, "to"))) != 1 {
+				t.Errorf("the destination has %q in %q after a move that failed", got, names(t, filepath.Join(dir, "to")))
+			}
+		})
+	}
+
+	t.Run("delete what isn't there", func(t *testing.T) {
+		res := run(windowsDeleteScript, filepath.Join(t.TempDir(), "missing"))
 		if res.Code != 1 || len(res.Stderr) == 0 {
-			t.Errorf("deleting what isn't there = %d, %q; want 1 and why", res.Code, res.Stderr)
+			t.Errorf("delete = %d, %q; want 1 and why", res.Code, res.Stderr)
 		}
 	})
 
-	t.Run("move", func(t *testing.T) {
-		dir := t.TempDir()
-		tree(t, dir, map[string]string{"a/x.txt": "new", "b/x.txt": "old"})
-		if res := run(windowsMoveScript, filepath.Join(dir, "a", "x.txt"), filepath.Join(dir, "b", "x.txt"), "replace"); res.Code != 0 {
-			t.Fatalf("move = %d, %q", res.Code, res.Stderr)
-		}
-		b, err := os.ReadFile(filepath.Join(dir, "b", "x.txt")) //nolint:gosec // G304: the test's own folder.
-		if err != nil || string(b) != "new" || exists(filepath.Join(dir, "a", "x.txt")) {
-			t.Errorf("after the move, b/x.txt = %q, %v, and a/x.txt is there: %v", b, err, exists(filepath.Join(dir, "a", "x.txt")))
-		}
-	})
+	for name, script := range map[string]string{"copy": windowsCopyScript, "move": windowsMoveScript, "move to another drive": moveAcross} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tree(t, dir, map[string]string{"a/x.txt": "new", "a/dir/y.txt": "y", "b/x.txt": "old"})
+			from, to := filepath.Join(dir, "a", "x.txt"), filepath.Join(dir, "b", "x.txt")
+			if res := run(script, from, to, ""); res.Code != 1 || content(to) != "old" || content(from) != "new" {
+				t.Errorf("onto a file = %d, %q; want 1 and both files as they were", res.Code, res.Stderr)
+			}
+			if res := run(script, from, to, "replace"); res.Code != 0 || len(res.Stderr) > 0 || content(to) != "new" {
+				t.Errorf("replacing a file = %d, %q; b/x.txt is %q", res.Code, res.Stderr, content(to))
+			}
+			if res := run(script, filepath.Join(dir, "a", "dir"), filepath.Join(dir, "b", "dir"), ""); res.Code != 0 || content(filepath.Join(dir, "b", "dir", "y.txt")) != "y" {
+				t.Errorf("a folder = %d, %q", res.Code, res.Stderr)
+			}
+			if got := names(t, filepath.Join(dir, "b")); !slices.Equal(got, []string{"dir", "x.txt"}) {
+				t.Errorf("the destination has %q", got)
+			}
+			left := []string{}
+			if name == "copy" {
+				left = []string{"dir", "x.txt"}
+			}
+			if got := names(t, filepath.Join(dir, "a")); !slices.Equal(got, left) {
+				t.Errorf("the source has %q, want %q", got, left)
+			}
+		})
+	}
 
 	t.Run("search", func(t *testing.T) {
 		dir := t.TempDir()
@@ -193,7 +285,8 @@ func TestWindowsScripts(t *testing.T) {
 		_ = st.Close()
 		var got []string
 		for _, p := range found {
-			got = append(got, strings.TrimPrefix(strings.TrimPrefix(p, "/"), dir))
+			_, rel, _ := strings.Cut(p, strings.TrimPrefix(filepath.ToSlash(dir), "/"))
+			got = append(got, rel)
 		}
 		slices.Sort(got)
 		if want := []string{"/Report.TXT", "/a/report-2.txt"}; !slices.Equal(got, want) {

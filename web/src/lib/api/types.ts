@@ -2989,6 +2989,11 @@ export interface FileBulk {
    * with ConflictModeRename may name them differently.
    */
   paths: string[];
+  /**
+   * Warnings say what the ones that worked left out: a copy on Windows
+   * doesn't copy the links in a folder.
+   */
+  warnings?: string[];
 }
 /**
  * FileFailure is a path that a request couldn't change, and why.

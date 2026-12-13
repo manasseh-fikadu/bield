@@ -53,7 +53,7 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import { buttonClass } from '#lib/ui/button.js';
 	import { errorOf, filesApi, rawUrl, startDownload } from './api.js';
-	import { bulkMessage, filesUrl, isHidden, terminalHref, totals } from './browser.js';
+	import { bulkMessage, filesUrl, isHidden, terminalHref, totals, warningText } from './browser.js';
 	import ContextMenu from './ContextMenu.svelte';
 	import DeleteDialog from './DeleteDialog.svelte';
 	import DestinationDialog from './DestinationDialog.svelte';
@@ -478,7 +478,7 @@
 		try {
 			const r = await filesApi.copy(deviceId, [e.path], dirname(e.path), 'rename');
 			focusPath = r.paths[0] ?? null;
-			toast(`Duplicated as ${basename(r.paths[0] ?? e.name)}`);
+			toast(`Duplicated as ${basename(r.paths[0] ?? e.name)}${warningText(r.warnings)}`);
 			reload();
 		} catch (err) {
 			toast(errorOf(err).message, 'error');
@@ -487,7 +487,7 @@
 
 	function report(
 		verb: string,
-		r: { done: number; failed: Array<{ path: string; error: string }> }
+		r: { done: number; failed: Array<{ path: string; error: string }>; warnings?: string[] }
 	) {
 		const m = bulkMessage(verb, r);
 		toast(m.text, m.error ? 'error' : undefined);
