@@ -66,7 +66,9 @@
 	let typedUser = $state<string | null>(null);
 	// Until then, the user most machines use is likely the one for this one.
 	const suggestedUser = $derived(commonSSHUser(live.snapshot?.devices ?? []));
-	const user = $derived(typedUser ?? (setUp ? '' : suggestedUser));
+	const windows = $derived(device.os === 'windows');
+	// Other machines' user names say nothing about a Windows account's.
+	const user = $derived(typedUser ?? (setUp || windows ? '' : suggestedUser));
 	let port = $state('22');
 	let portError = $state<string | null>(null);
 	let busy = $state<string | null>(null);
@@ -206,11 +208,46 @@
 	{/if}
 {/snippet}
 
+{#snippet windowsSteps(setup: SSHSetup)}
+	<ol class="space-y-4 text-[13px] text-fg-muted">
+		<li class="space-y-1.5">
+			<p>
+				<span class="mr-1.5 font-mono text-fg-faint">1</span>
+				Turn on OpenSSH Server on {device.name}, in PowerShell run as an administrator:
+			</p>
+			<CodeLine command={setup.openSshCommand ?? ''} />
+		</li>
+		<li class="space-y-1.5">
+			<p>
+				<span class="mr-1.5 font-mono text-fg-faint">2</span>
+				Add Bield's key. If the account Bield should log in as is an administrator, run this in PowerShell
+				run as an administrator:
+			</p>
+			<CodeLine command={setup.adminCommand ?? ''} />
+			<p>For any other account, run this in PowerShell, as that account:</p>
+			<CodeLine command={setup.command} />
+			<p class="text-[12px] text-fg-subtle">
+				Windows ignores an administrator's own authorized_keys. The key only works from Bield's own
+				addresses, without agent or X11 forwarding.
+			</p>
+		</li>
+		<li class="space-y-2">
+			<p>
+				<span class="mr-1.5 font-mono text-fg-faint">3</span>
+				Then tell Bield which account that was.
+			</p>
+			{@render setupForm(editing ? 'Save' : 'Connect')}
+		</li>
+	</ol>
+{/snippet}
+
 {#snippet steps()}
 	{#if setupError}
 		<p class="text-[13px] text-red-fg">Couldn't get Bield's key: {setupError}</p>
 	{:else if !setup}
 		<Skeleton class="h-24" />
+	{:else if setup.windows}
+		{@render windowsSteps(setup)}
 	{:else}
 		<ol class="space-y-4 text-[13px] text-fg-muted">
 			{#if authorizable}
@@ -291,9 +328,13 @@
 <div id="ssh" class="scroll-mt-24">
 	<Card
 		title="SSH access"
-		description={setUp
-			? "Terminals, files and Docker on this machine go over SSH, with Tailscale SSH or Bield's own key."
-			: 'Set up access for terminal, files and Docker on this machine.'}
+		description={windows
+			? setUp
+				? "Terminals and files on this machine go over SSH, with Bield's own key."
+				: 'Set up access for terminal and files on this machine.'
+			: setUp
+				? "Terminals, files and Docker on this machine go over SSH, with Tailscale SSH or Bield's own key."
+				: 'Set up access for terminal, files and Docker on this machine.'}
 	>
 		{#snippet actions()}
 			{#if setUp && !editing}
@@ -385,24 +426,26 @@
 				<DataRow label="Host key" copy={ssh.hostKey}>
 					{ssh.hostKey ? `${ssh.hostKey.slice(0, 22)}…` : 'pinned at the first login'}
 				</DataRow>
-				<DataRow label="tmux">
-					{#if ssh.tmux === undefined}
-						<span class="text-fg-faint">unknown</span>
-					{:else if ssh.tmux}
-						<Badge tone="green">sessions survive a closed tab</Badge>
-					{:else}
-						<span class="text-fg-subtle">not installed</span>
-					{/if}
-				</DataRow>
-				<DataRow label="Docker">
-					{#if ssh.docker === undefined}
-						<span class="text-fg-faint">unknown</span>
-					{:else if ssh.docker}
-						<Badge tone="green">reachable</Badge>
-					{:else}
-						<span class="text-fg-subtle">no socket {ssh.user} can open</span>
-					{/if}
-				</DataRow>
+				{#if !windows}
+					<DataRow label="tmux">
+						{#if ssh.tmux === undefined}
+							<span class="text-fg-faint">unknown</span>
+						{:else if ssh.tmux}
+							<Badge tone="green">sessions survive a closed tab</Badge>
+						{:else}
+							<span class="text-fg-subtle">not installed</span>
+						{/if}
+					</DataRow>
+					<DataRow label="Docker">
+						{#if ssh.docker === undefined}
+							<span class="text-fg-faint">unknown</span>
+						{:else if ssh.docker}
+							<Badge tone="green">reachable</Badge>
+						{:else}
+							<span class="text-fg-subtle">no socket {ssh.user} can open</span>
+						{/if}
+					</DataRow>
+				{/if}
 				<DataRow label="Checked">{ssh.checkedAt ? ago(ssh.checkedAt, now) : 'not yet'}</DataRow>
 			</dl>
 			<div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
@@ -463,9 +506,11 @@
 			<p>
 				Compare it with the machine's own, which
 				<code class="font-mono text-[12px] text-fg">
-					ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub
+					{windows
+						? 'ssh-keygen -lf $env:ProgramData\\ssh\\ssh_host_ed25519_key.pub'
+						: 'ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub'}
 				</code>
-				lists there. If the machine offers another key by the time you confirm, Bield refuses and shows
+				shows there. If the machine offers another key by the time you confirm, Bield refuses and shows
 				you the new one.
 			</p>
 		</div>

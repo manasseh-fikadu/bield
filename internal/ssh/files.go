@@ -22,6 +22,10 @@ type SFTP struct {
 	*sftp.Client
 	// Home is the home folder of the user Bield logs in as.
 	Home string
+	// Windows marks a Windows machine, whose SFTP server writes paths such
+	// as /C:/Users/alice (see WindowsPath), and which runs PowerShell
+	// scripts instead of sh ones.
+	Windows bool
 	// Cache is for what the file manager learns about the machine, such as
 	// its users' names, and keeps as long as the client lasts.
 	Cache sync.Map
@@ -43,7 +47,7 @@ func (m *Manager) SFTP(ctx context.Context, deviceID string) (*SFTP, func(), err
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := p.sftpClient()
+	c, err := p.sftpClient(t.windows)
 	if err != nil {
 		release()
 		return nil, nil, err
@@ -53,7 +57,7 @@ func (m *Manager) SFTP(ctx context.Context, deviceID string) (*SFTP, func(), err
 
 // sftpClient returns the connection's SFTP client, making it if there's none
 // or it has ended.
-func (p *pooled) sftpClient() (*SFTP, error) {
+func (p *pooled) sftpClient(windows bool) (*SFTP, error) {
 	p.sftpMu.Lock()
 	defer p.sftpMu.Unlock()
 	if p.sftp != nil {
@@ -73,7 +77,7 @@ func (p *pooled) sftpClient() (*SFTP, error) {
 		_ = c.Close()
 		return nil, err
 	}
-	s := &SFTP{Client: c, Home: home, done: make(chan struct{})}
+	s := &SFTP{Client: c, Home: home, Windows: windows, done: make(chan struct{})}
 	go func() {
 		_ = c.Wait()
 		close(s.done)
@@ -160,6 +164,9 @@ type Stream struct {
 
 	waitOnce sync.Once
 	code     int
+	// clixml marks a PowerShell script's stream, whose stderr may hold CLI
+	// XML (see cleanCLIXML).
+	clixml bool
 }
 
 // Stream runs a sh script on a device as Exec does, but returns its output as
@@ -172,6 +179,14 @@ func (m *Manager) Stream(ctx context.Context, deviceID, script string, args ...s
 	if err != nil {
 		return nil, err
 	}
+	if t.windows {
+		return nil, ErrWindows
+	}
+	return m.stream(ctx, t, command(extraPath+script, args...), nil)
+}
+
+// stream starts cmd on t, with stdin as its input if it isn't nil.
+func (m *Manager) stream(ctx context.Context, t target, cmd string, stdin []byte) (*Stream, error) {
 	client, release, err := m.sharedTo(ctx, t)
 	if err != nil {
 		return nil, err
@@ -183,8 +198,11 @@ func (m *Manager) Stream(ctx context.Context, deviceID, script string, args ...s
 	}
 	s := &Stream{session: sess, stderr: &limitedBuffer{max: maxStderr}, release: release}
 	sess.Stderr = s.stderr
+	if stdin != nil {
+		sess.Stdin = bytes.NewReader(stdin)
+	}
 	if s.stdout, err = sess.StdoutPipe(); err == nil {
-		err = sess.Start(command(extraPath+script, args...))
+		err = sess.Start(cmd)
 	}
 	if err != nil {
 		_ = sess.Close()
@@ -212,6 +230,9 @@ func (s *Stream) Wait() (code int, stderr string) {
 			s.code = -1
 		}
 	})
+	if s.clixml {
+		return s.code, string(cleanCLIXML(s.stderr.Bytes()))
+	}
 	return s.code, s.stderr.String()
 }
 

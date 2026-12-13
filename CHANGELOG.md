@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- Bield logs in to Windows machines over SSH, through Windows's own OpenSSH Server, for the terminal and the file manager. The SSH access card shows the PowerShell commands that turn on OpenSSH Server and add Bield's key, for an administrator's account or any other. Bield runs Windows PowerShell there, and a folder downloads as a `.zip` ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
+
 ## 0.10.0 - 2026-12-11
 
 This release opens a Windows machine's desktop in the browser, through its Remote Desktop and Apache Guacamole's guacd. It's off until you run guacd next to Bield and set `--guacd`. It hasn't been tried on a real Windows machine yet. The agent and the database are unchanged.

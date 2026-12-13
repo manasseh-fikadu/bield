@@ -140,6 +140,47 @@ func SetupCommand(line string) string {
 		"grep -qxF " + q + " ~/.ssh/authorized_keys || echo " + q + " >> ~/.ssh/authorized_keys"
 }
 
+// WindowsOpenSSHCommand turns on OpenSSH Server on Windows, which is an
+// optional feature there, and starts it with the machine. It needs
+// PowerShell run as an administrator. Installing the feature also opens
+// port 22 in Windows Firewall.
+const WindowsOpenSSHCommand = "Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; " +
+	"Set-Service sshd -StartupType Automatic; Start-Service sshd"
+
+// WindowsSetupCommand returns a PowerShell command that adds line to the
+// authorized_keys of the user who runs it, unless it's there already.
+// Windows OpenSSH ignores that file for administrators: see
+// WindowsAdminSetupCommand.
+func WindowsSetupCommand(line string) string {
+	return "$k=" + powerShellQuote(line) + `; $d="$HOME\.ssh"; New-Item -ItemType Directory -Force $d | Out-Null; ` +
+		`$f="$d\authorized_keys"; ` + addKeyIfMissing
+}
+
+// WindowsAdminSetupCommand returns a PowerShell command, to run as an
+// administrator, that adds line to the authorized_keys file that Windows
+// OpenSSH reads for every member of the Administrators group, unless it's
+// there already. sshd ignores that file unless only Administrators and
+// SYSTEM can change it, so the command sets that, by their SIDs, whose names
+// depend on Windows's language.
+func WindowsAdminSetupCommand(line string) string {
+	return "$k=" + powerShellQuote(line) + `; $f="$env:ProgramData\ssh\administrators_authorized_keys"; ` + addKeyIfMissing +
+		"; icacls.exe $f /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null"
+}
+
+// addKeyIfMissing adds $k to the file $f, on a line of its own even if the
+// file doesn't end with one, unless the file has it.
+const addKeyIfMissing = "if (-not ((Test-Path $f) -and (Get-Content $f) -contains $k)) { " +
+	"Add-Content $f (\"`r`n\" + $k) -Encoding ascii }"
+
+// powerShellQuote returns s in single quotes for PowerShell, which reads
+// curly single quotes as quotes too.
+func powerShellQuote(s string) string {
+	return "'" + powerShellQuoter.Replace(s) + "'"
+}
+
+var powerShellQuoter = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
 // AuthorizeHere adds line to the authorized_keys of the user Bield runs as,
 // unless that file already has k, so Bield can log in to its own machine as
 // that user. It reports whether it added the line.

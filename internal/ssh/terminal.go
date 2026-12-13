@@ -53,11 +53,16 @@ type Terminal struct {
 // OpenTerminal opens a terminal on a device. The terminal closes with the
 // connection, or when the device's access changes or is removed.
 func (m *Manager) OpenTerminal(ctx context.Context, deviceID string, opts TerminalOptions) (*Terminal, error) {
-	cmd, err := terminalCommand(opts.Session, opts.Dir)
+	t, err := m.target(deviceID)
 	if err != nil {
 		return nil, err
 	}
-	t, err := m.target(deviceID)
+	var cmd string
+	if t.windows {
+		cmd, err = windowsTerminalCommand(opts.Session, opts.Dir)
+	} else {
+		cmd, err = terminalCommand(opts.Session, opts.Dir)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +227,8 @@ type Session struct {
 func (m *Manager) Sessions(ctx context.Context, deviceID string) ([]Session, error) {
 	res, err := m.Exec(ctx, deviceID, listScript)
 	switch {
+	case errors.Is(err, ErrWindows):
+		return nil, ErrNoTmux
 	case err != nil:
 		return nil, err
 	case res.Code == 127:
@@ -261,6 +268,8 @@ func (m *Manager) KillSession(ctx context.Context, deviceID, name string) error 
 	}
 	res, err := m.Exec(ctx, deviceID, killScript, name)
 	switch {
+	case errors.Is(err, ErrWindows):
+		return ErrNoTmux
 	case err != nil:
 		return err
 	case res.Code == 127:

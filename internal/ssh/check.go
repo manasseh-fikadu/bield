@@ -45,12 +45,22 @@ func (m *Manager) check(ctx context.Context, t target) (Access, error) {
 	}
 	m.mu.Unlock()
 
-	res, err := m.exec(ctx, t, checkScript)
+	var (
+		res Result
+		err error
+	)
+	if t.windows {
+		res, err = m.execPowerShell(ctx, t, windowsCheckScript)
+	} else {
+		res, err = m.exec(ctx, t, checkScript)
+	}
 	switch {
 	case errors.Is(err, ErrNotSetUp):
 		return Access{}, err
 	case ctx.Err() != nil:
 		return Access{}, ctx.Err()
+	case err == nil && res.Code != 0 && t.windows:
+		err = windowsShellError(res.Code, append(res.Stderr, res.Stdout...))
 	case err == nil && res.Code != 0:
 		// The script ends with exit 0, so the login shell didn't run it,
 		// as nologin doesn't, and said why on stdout or stderr.

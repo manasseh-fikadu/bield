@@ -183,6 +183,9 @@ func (m *Manager) Exec(ctx context.Context, deviceID, script string, args ...str
 }
 
 func (m *Manager) exec(ctx context.Context, t target, script string, args ...string) (Result, error) {
+	if t.windows {
+		return Result{}, ErrWindows
+	}
 	client, release, err := m.sharedTo(ctx, t)
 	if err != nil {
 		return Result{}, err
@@ -191,10 +194,11 @@ func (m *Manager) exec(ctx context.Context, t target, script string, args ...str
 	if err := checkArgs(args); err != nil {
 		return Result{}, err
 	}
-	return run(ctx, client, command(extraPath+script, args...))
+	return run(ctx, client, command(extraPath+script, args...), nil)
 }
 
-func run(ctx context.Context, client *gossh.Client, cmd string) (Result, error) {
+// run runs cmd with stdin as its input, if it isn't nil.
+func run(ctx context.Context, client *gossh.Client, cmd string, stdin []byte) (Result, error) {
 	s, err := client.NewSession()
 	if err != nil {
 		return Result{}, err
@@ -202,6 +206,9 @@ func run(ctx context.Context, client *gossh.Client, cmd string) (Result, error) 
 	defer func() { _ = s.Close() }()
 	stdout, stderr := &limitedBuffer{max: maxStdout}, &limitedBuffer{max: maxStderr}
 	s.Stdout, s.Stderr = stdout, stderr
+	if stdin != nil {
+		s.Stdin = bytes.NewReader(stdin)
+	}
 	if err := s.Start(cmd); err != nil {
 		return Result{}, err
 	}
@@ -255,6 +262,9 @@ func (m *Manager) DialUnix(ctx context.Context, deviceID, path string) (net.Conn
 }
 
 func (m *Manager) dialUnix(ctx context.Context, t target, path string) (net.Conn, error) {
+	if t.windows {
+		return nil, ErrWindows
+	}
 	client, release, err := m.sharedTo(ctx, t)
 	if err != nil {
 		return nil, err

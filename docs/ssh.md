@@ -28,6 +28,25 @@ Then tell Bield which user that was, and press **Connect**. The port is 22 unles
 
 Bield then checks the login and shows its state, the login it uses, the host key, and whether the machine has tmux and Docker. It checks a new machine at once, a failing one every 5 minutes, and a working one every hour. **Remove access** in the card's menu forgets the machine. It doesn't remove the line from `authorized_keys`. Delete the line that ends in `bield@...` yourself.
 
+### Windows
+
+Bield logs in to Windows 10, Windows 11 and Windows Server through Windows's own OpenSSH Server, with its key. Tailscale SSH doesn't run on Windows. The card shows the steps, all in PowerShell:
+
+1. Turn on OpenSSH Server, in PowerShell run as an administrator. It's an optional feature that's off by default. Installing it also opens port 22 in Windows Firewall.
+
+   ```powershell
+   Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd
+   ```
+
+2. Add Bield's key. Windows OpenSSH ignores the `~/.ssh/authorized_keys` of an account in the Administrators group, and reads `C:\ProgramData\ssh\administrators_authorized_keys` for all of them instead, but only if Administrators and SYSTEM are the only ones that can change it. So the card has two commands: one that adds the key to that file and sets its permissions, run in PowerShell as an administrator, for an administrator's account, and one that adds it to `~/.ssh/authorized_keys`, run as the account itself, for any other.
+3. Tell Bield the account's name, such as `alice`, or `CORP\alice` for a domain account.
+
+Whatever the account's default shell is, `cmd.exe` or PowerShell, Bield runs its commands in Windows PowerShell 5.1, which every Windows 10 and 11 has. It sends each script on standard input, so `cmd.exe`'s limit of 8191 characters for a command doesn't cut it short.
+
+On Windows you get [Terminal](#terminal) and [Files](#files). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward, and VS Code and installing an agent over SSH don't work on Windows yet. A Windows desktop doesn't need SSH at all: see [Desktops in the browser](desktop.md).
+
+If Bield can't connect, check that the `OpenSSH-Server-In-TCP` rule in Windows Firewall allows the network profile Windows gave the Tailscale adapter.
+
 ### The machine Bield runs on
 
 Bield reaches its own machine on `127.0.0.1`, and falls back to the machine's tailnet address if sshd only listens there. The card offers **Authorize Bield as `<user>`**, which adds the key to the `authorized_keys` of the user Bield runs as, with one click.
@@ -73,8 +92,9 @@ The terminal shows what the shell sends, and Bield never records what you type. 
 - Open a file to preview it: text and code with syntax colors, Markdown, images, video, audio, PDFs, Word documents and spreadsheets.
 - Edit text files in the browser. If the file changed on the machine since you opened it, Bield refuses the save and tells you, instead of overwriting it.
 - Upload files or a folder, by dragging or from the menu. Uploads can be up to 10 GiB a file, they're written to a hidden temporary file, and the name changes when the upload is complete.
-- Download a file, or a selection as a `.tar.gz`.
+- Download a file, or a selection as a `.tar.gz`, or a `.zip` on Windows.
 - Rename, duplicate, copy, move, delete and make folders or empty files. System folders, the home folder and the ones above it can't be deleted or moved.
+- On Windows, paths look like `/C:/Users/alice`, as Windows OpenSSH writes them. Copying and deleting a folder walk it without following links, so deleting a folder never deletes what a link or junction in it points to, and copying leaves links out.
 - Keyboard: arrows, `Enter`, `Space`, `Backspace` for up a folder, `/` to search, `F2` to rename, `Delete`. Press `?` for the list.
 
 Remote images in Markdown files don't load, since Bield's [content security policy](../SECURITY.md#in-the-browser) allows images from Bield only. The activity log has one line when files are uploaded, edited, moved, copied, renamed, deleted or archived, and one when a file's content is read.
@@ -122,5 +142,7 @@ If a machine has SSH access, the dialog for adding its agent can run the install
 ## Tried, and not tried
 
 Tried: Bield's key against OpenSSH on Linux, tmux, the Docker socket through the SSH forward, and a Tailscale SSH policy that holds the login for a `check`, on a real tailnet.
+
+Windows: the PowerShell scripts for the check, terminal, copy, move, delete, search and zip download, and the command that adds Bield's key for an account, run in tests under PowerShell 7 on Linux, through a fake sshd. Not tried on a real Windows machine: Windows PowerShell 5.1, Windows OpenSSH, its SFTP paths, the key for an administrator, and the Windows Firewall rule.
 
 Not tried on a real tailnet: a Tailscale SSH login that the policy accepts. The tests cover that, and the other refusals, with a fake server. Not tried at all: a Mac as the target, and a machine other than Bield's own, reached over the tailnet with Bield's key.

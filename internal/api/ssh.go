@@ -74,7 +74,7 @@ func sshStatus(err error) (int, bool) {
 		return http.StatusConflict, true
 	case errors.As(err, &ce), errors.Is(err, ssh.ErrTmux), errors.Is(err, ssh.ErrShell), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusBadGateway, true
-	case errors.Is(err, ssh.ErrUnsupported), errors.Is(err, ssh.ErrNotHub), errors.Is(err, ssh.ErrBadUser),
+	case errors.Is(err, ssh.ErrUnsupported), errors.Is(err, ssh.ErrWindows), errors.Is(err, ssh.ErrNotHub), errors.Is(err, ssh.ErrBadUser),
 		errors.Is(err, ssh.ErrBadPort), errors.Is(err, ssh.ErrBadSession), errors.Is(err, ssh.ErrBadDir), errors.Is(err, ssh.ErrBadArg):
 		return http.StatusBadRequest, true
 	}
@@ -91,6 +91,9 @@ func (h *handler) sshSetup(w http.ResponseWriter, r *http.Request) {
 	out := SSHSetup{Command: s.Command, AuthorizedKey: s.AuthorizedKey}
 	if s.Hub {
 		out.HubUser, out.HubUserNoShell = s.HubUser, s.HubNoShell
+	}
+	if s.Windows {
+		out.Windows, out.AdminCommand, out.OpenSSHCommand = true, s.AdminCommand, ssh.WindowsOpenSSHCommand
 	}
 	h.writeJSON(w, r, http.StatusOK, out)
 }

@@ -1859,6 +1859,14 @@ type SSHSetup struct {
 	// HubUserNoShell says HubUser has no login shell, as when install.sh
 	// made it, so sshd runs nothing for it and authorize refuses it.
 	HubUserNoShell bool `json:"hubUserNoShell,omitempty"`
+	// Windows marks a Windows machine, where Command is for PowerShell.
+	// Windows OpenSSH ignores an administrator's own authorized_keys, so
+	// AdminCommand adds the key for the administrators instead, run in
+	// PowerShell as an administrator. OpenSSHCommand turns on OpenSSH
+	// Server, which is an optional feature on Windows.
+	Windows        bool   `json:"windows,omitempty"`
+	AdminCommand   string `json:"adminCommand,omitempty"`
+	OpenSSHCommand string `json:"openSshCommand,omitempty"`
 }
 
 // SetSSH is the body of PUT /api/devices/{id}/ssh, which sets up how Bield

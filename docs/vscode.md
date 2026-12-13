@@ -5,7 +5,7 @@ Bield can open a machine in VS Code in your browser. It installs [code-server](h
 ## What it needs
 
 - **SSH access** to the machine: the **SSH access** card on its page says **Connected** (see [SSH access, terminals and files](ssh.md)). Bield installs and runs code-server over that login, and reaches the editor through it.
-- **Linux or macOS on x86-64 or ARM64**, with glibc. code-server has no build for musl, so Alpine is out, and none for FreeBSD or 32-bit ARM. Bield can't log in to Windows, iOS or Android.
+- **Linux or macOS on x86-64 or ARM64**, with glibc. code-server has no build for musl, so Alpine is out, and none for FreeBSD or 32-bit ARM. Bield doesn't run VS Code on Windows yet, and can't log in to iOS or Android.
 - **About 1 GB free in the user's home folder** while it installs: the download is about 230 MB and code-server takes about 700 MB once unpacked.
 - **Internet access on the machine**, to download code-server from GitHub, and `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
 - **HTTPS on your tailnet**, ideally. Without it, browsers turn off parts of VS Code, such as webviews (Markdown preview and many extensions' panels) and the clipboard. See [HTTPS](tailscale.md#https).

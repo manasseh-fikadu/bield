@@ -309,7 +309,8 @@ func (r *Remote) makeEntry(p string, fi os.FileInfo, names *idNames) Entry {
 	e := Entry{
 		Name: path.Base(p), Path: p, Type: typeOf(mode), Size: fi.Size(), ModTime: fi.ModTime(), Mode: modeString(mode),
 	}
-	if st, ok := fi.Sys().(*sftp.FileStat); ok {
+	// Windows has no user and group numbers, so SFTP's mean nothing there.
+	if st, ok := fi.Sys().(*sftp.FileStat); ok && !r.sftp.Windows {
 		e.Owner, e.Group = names.user(st.UID), names.group(st.GID)
 	}
 	return e

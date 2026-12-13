@@ -90,7 +90,7 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
 		return
 	}
-	if !ssh.Supported(d, self) {
+	if !ssh.Unix(d, self) {
 		out.Reason = "Bield can't log in to this device over SSH, which the desktop needs"
 		h.writeJSON(w, r, http.StatusOK, out)
 		return
@@ -359,7 +359,7 @@ func (h *handler) desktopDevice(w http.ResponseWriter, r *http.Request, windows 
 		h.writeJSON(w, r, http.StatusServiceUnavailable, ErrorBody{Error: errNoDesktops.Error()})
 		return "", "", false
 	}
-	if !ssh.Supported(d, self) {
+	if !ssh.Unix(d, self) {
 		h.sshError(w, r, ssh.ErrUnsupported)
 		return "", "", false
 	}
@@ -443,7 +443,7 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	self := h.opts.Snapshot().Status.Self.ID == d.ID
-	if !ssh.Supported(d, self) {
+	if !ssh.Unix(d, self) {
 		refuse("Bield can't log in to this device over SSH, which the desktop needs")
 		return
 	}

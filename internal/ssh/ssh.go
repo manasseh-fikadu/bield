@@ -65,7 +65,7 @@ const (
 var (
 	ErrStarting      = errors.New("the hub is starting, so it doesn't know the tailnet yet")
 	ErrNoDevice      = errors.New("no device with this ID is on the tailnet")
-	ErrUnsupported   = errors.New("SSH access works on Linux, macOS and FreeBSD machines")
+	ErrUnsupported   = errors.New("SSH access works on Linux, macOS, FreeBSD and Windows machines")
 	ErrOffline       = errors.New("the device is offline")
 	ErrNotSetUp      = errors.New("SSH access isn't set up for this device")
 	ErrNotHub        = errors.New("only the machine Bield runs on can authorize Bield itself")
@@ -244,7 +244,20 @@ func Supported(d tailnet.Device, self bool) bool {
 	if self || d.SameMachine {
 		return slices.Contains([]string{"linux", "darwin", "freebsd"}, runtime.GOOS)
 	}
-	return slices.Contains([]string{"linux", "macOS", "freebsd"}, d.OS)
+	return slices.Contains([]string{"linux", "macOS", "freebsd", "windows"}, d.OS)
+}
+
+// Windows reports whether d is a Windows machine, where Bield runs
+// PowerShell scripts (see ExecPowerShell) instead of sh ones. Bield itself
+// doesn't run on Windows.
+func Windows(d tailnet.Device, self bool) bool {
+	return !self && !d.SameMachine && d.OS == "windows"
+}
+
+// Unix reports whether Bield can log in to d over SSH and run sh scripts
+// there, which everything but terminals and files needs.
+func Unix(d tailnet.Device, self bool) bool {
+	return Supported(d, self) && !Windows(d, self)
 }
 
 // Access returns how Bield logs in to each machine that has SSH access set
@@ -287,8 +300,8 @@ type target struct {
 	// id is its access ID, deviceID the ID of the device it was asked for
 	// by, and name what to call it in messages.
 	id, deviceID, name string
-	// hub marks the machine Bield runs on.
-	hub bool
+	// hub marks the machine Bield runs on, and windows a Windows machine.
+	hub, windows bool
 	// addrs are where its sshd may listen, in order. If one refuses the
 	// connection, Bield tries the next.
 	addrs []address
@@ -299,7 +312,9 @@ type address struct {
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// target finds the device with an ID on the tailnet.
+// target finds the device with an ID on the tailnet. For a device that's
+// offline, it returns ErrOffline with what it knows of the device: its
+// access ID, name and OS.
 func (m *Manager) target(deviceID string) (target, error) {
 	st := m.opts.Tailnet().Status
 	if st == nil {
@@ -316,14 +331,14 @@ func (m *Manager) target(deviceID string) (target, error) {
 	if !Supported(d, self) {
 		return target{}, ErrUnsupported
 	}
-	t := target{id: AccessID(d, self), deviceID: d.ID, name: deviceName(d)}
+	t := target{id: AccessID(d, self), deviceID: d.ID, name: deviceName(d), windows: Windows(d, self)}
 	if t.id != store.HubID {
 		if !d.Online {
-			return target{}, fmt.Errorf("%w: %s isn't connected to the tailnet", ErrOffline, t.name)
+			return t, fmt.Errorf("%w: %s isn't connected to the tailnet", ErrOffline, t.name)
 		}
 		ip, ok := tailnetIP(d)
 		if !ok {
-			return target{}, fmt.Errorf("%w: %s has no tailnet address", ErrOffline, t.name)
+			return t, fmt.Errorf("%w: %s has no tailnet address", ErrOffline, t.name)
 		}
 		t.addrs = []address{{ip, m.opts.Dial}}
 		return t, nil
@@ -392,8 +407,12 @@ type Setup struct {
 	// AuthorizedKey is the line for the machine's authorized_keys.
 	AuthorizedKey string
 	// Command adds AuthorizedKey to the authorized_keys of the user who
-	// runs it.
+	// runs it: in sh, or on Windows, in PowerShell.
 	Command string
+	// Windows marks a Windows machine, where AdminCommand adds the key for
+	// the administrators, whose own authorized_keys Windows OpenSSH ignores.
+	Windows      bool
+	AdminCommand string
 	// Hub marks the machine Bield runs on, where AuthorizeHere can add the
 	// key for Bield's own user, called HubUser, unless HubNoShell says that
 	// user has no login shell.
@@ -409,7 +428,7 @@ func (m *Manager) Setup(deviceID string) (Setup, error) {
 	t, err := m.target(deviceID)
 	if errors.Is(err, ErrOffline) {
 		// A machine that's off can still be set up.
-		t, err = target{id: deviceID}, nil
+		err = nil
 	}
 	if err != nil {
 		return Setup{}, err
@@ -420,6 +439,9 @@ func (m *Manager) Setup(deviceID string) (Setup, error) {
 	}
 	line := key.AuthorizedKey(m.from(t.hub))
 	s := Setup{AuthorizedKey: line, Command: SetupCommand(line), Hub: t.hub}
+	if t.windows {
+		s.Windows, s.Command, s.AdminCommand = true, WindowsSetupCommand(line), WindowsAdminSetupCommand(line)
+	}
 	if t.hub {
 		if u, err := user.Current(); err == nil {
 			s.HubUser = u.Username
@@ -442,25 +464,35 @@ func (m *Manager) from(hub bool) []netip.Addr {
 	return from
 }
 
-// userName is what a login name on a Unix machine can be.
-var userName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+// userName is what a login name on a Unix machine can be, and
+// windowsUserName on Windows: a local account's name of up to 20
+// characters, which may have spaces but can't end with one or a dot, after
+// a domain's name and a backslash for a domain account.
+var (
+	userName        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
+	windowsUserName = regexp.MustCompile(`^(?:[\pL\pN][\pL\pN.-]{0,14}\\)?[\pL\pN_](?:[\pL\pN_. -]{0,18}[\pL\pN_-])?$`)
+)
 
 // SetUp saves how Bield logs in to a device: as user, on port. Changing the
 // port forgets the pinned host key, since another sshd may answer there.
 // Bield checks the machine soon after. by is the admin's login.
 func (m *Manager) SetUp(ctx context.Context, deviceID, username string, port int, by string) (Access, error) {
-	switch {
-	case !userName.MatchString(username):
-		return Access{}, ErrBadUser
-	case port < 1 || port > 65535:
+	if port < 1 || port > 65535 {
 		return Access{}, ErrBadPort
 	}
 	t, err := m.target(deviceID)
 	if errors.Is(err, ErrOffline) {
-		t, err = target{id: deviceID}, nil
+		err = nil
 	}
 	if err != nil {
 		return Access{}, err
+	}
+	valid := userName
+	if t.windows {
+		valid = windowsUserName
+	}
+	if !valid.MatchString(username) {
+		return Access{}, ErrBadUser
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -600,7 +632,7 @@ func (m *Manager) ResetHostKey(ctx context.Context, deviceID string) (Access, er
 func (m *Manager) accessID(deviceID string) (string, error) {
 	t, err := m.target(deviceID)
 	if errors.Is(err, ErrOffline) {
-		return deviceID, nil
+		err = nil
 	}
 	return t.id, err
 }

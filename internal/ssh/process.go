@@ -43,6 +43,9 @@ func (m *Manager) Start(ctx context.Context, deviceID, script string, args ...st
 	if err != nil {
 		return nil, err
 	}
+	if t.windows {
+		return nil, ErrWindows
+	}
 	client, release, err := m.sharedTo(ctx, t)
 	if err != nil {
 		return nil, err

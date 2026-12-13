@@ -187,6 +187,30 @@ func TestSSH_setup(t *testing.T) {
 	}
 }
 
+func TestSSH_windowsSetup(t *testing.T) {
+	t.Parallel()
+	e := newSSHEnv(t, testStore(t), nil)
+	status, err := e.tn.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range status.Peers {
+		if status.Peers[i].ID == "laptop" {
+			status.Peers[i].OS = "windows"
+		}
+	}
+	e.tn.SetStatus(*status)
+	rec := serve(e.h, newRequest(t, http.MethodGet, "/api/devices/laptop/ssh", laptopIP))
+	var got api.SSHSetup
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+		t.Fatalf("GET = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if !got.Windows || got.Command != ssh.WindowsSetupCommand(got.AuthorizedKey) ||
+		got.AdminCommand != ssh.WindowsAdminSetupCommand(got.AuthorizedKey) || got.OpenSSHCommand != ssh.WindowsOpenSSHCommand {
+		t.Errorf("GET = %+v, want the PowerShell commands for Windows", got)
+	}
+}
+
 func TestSSH_snapshot(t *testing.T) {
 	t.Parallel()
 	e := newSSHEnv(t, testStore(t), nil)

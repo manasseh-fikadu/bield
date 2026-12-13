@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/ssh"
 )
 
 // protected are the folders that deleting or moving would take the machine
@@ -35,6 +37,9 @@ func (r *Remote) guard(p, verb string) error {
 	resolved, err := r.sftp.RealPath(p)
 	if err != nil {
 		resolved = p
+	}
+	if r.sftp.Windows {
+		return r.windowsGuard(p, resolved, verb)
 	}
 	home := r.sftp.Home
 	if protected[resolved] || protected[p] || resolved == home || strings.HasPrefix(home, resolved+"/") {
@@ -279,6 +284,9 @@ func (r *Remote) Move(ctx context.Context, paths []string, dest string, conflict
 		if !failed(err) {
 			return "", fsError(err, src)
 		}
+		if r.sftp.Windows {
+			return to, r.moveWindows(ctx, src, to, replace)
+		}
 		args := []string{src, to}
 		script := `exec mv -- "$1" "$2"`
 		if replace {
@@ -317,6 +325,9 @@ func (r *Remote) Copy(ctx context.Context, paths []string, dest string, conflict
 		if err != nil {
 			return "", err
 		}
+		if r.sftp.Windows {
+			return to, r.copyWindows(ctx, src, to)
+		}
 		return to, r.run(ctx, copyTimeout, "Copy", `exec cp -a -- "$1" "$2"`, src, to)
 	})
 }
@@ -336,7 +347,12 @@ func (r *Remote) Delete(ctx context.Context, paths []string) (Bulk, error) {
 		if err := r.guard(p, "delete"); err != nil {
 			return "", err
 		}
-		if err := r.run(ctx, deleteTimeout, "Delete", `exec rm -rf -- "$1"`, p); err != nil {
+		if r.sftp.Windows {
+			err = r.deleteWindows(ctx, p)
+		} else {
+			err = r.run(ctx, deleteTimeout, "Delete", `exec rm -rf -- "$1"`, p)
+		}
+		if err != nil {
 			return "", err
 		}
 		if left, err := r.lstatIf(p); err != nil {
@@ -406,7 +422,19 @@ func (r *Remote) Search(ctx context.Context, s Search) (Found, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	st, err := r.mgr.Stream(ctx, r.ID, searchScript, root, strconv.Itoa(depth), pattern)
+	var (
+		st  *ssh.Stream
+		err error
+	)
+	if r.sftp.Windows {
+		var win []string
+		if win, err = windowsPaths(root); err != nil {
+			return Found{}, err
+		}
+		st, err = r.mgr.StreamPowerShell(ctx, r.ID, windowsSearchScript, win[0], strconv.Itoa(depth), pattern)
+	} else {
+		st, err = r.mgr.Stream(ctx, r.ID, searchScript, root, strconv.Itoa(depth), pattern)
+	}
 	if err != nil {
 		return Found{}, err
 	}

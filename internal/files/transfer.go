@@ -529,8 +529,9 @@ const maxArchiveCommand = 100 << 10
 const archiveScript = `d=$1; shift; u=; tar --no-unquote --version >/dev/null 2>&1 && u=--no-unquote; ` +
 	`COPYFILE_DISABLE=1 exec tar $u -czf - -C "$d" -- "$@"`
 
-// Archive starts a gzipped tar of the named files and folders in dir. It
-// returns its output as a Stream, and the name to download it as. It fails
+// Archive starts a gzipped tar of the named files and folders in dir, or on
+// Windows a zip file. It returns its output as a Stream, and the name to
+// download it as, which ends with .tar.gz or .zip. It fails
 // before any output if a file isn't there. tar goes on past files it can't
 // read, and what it said about them is in the Stream's stderr.
 func (r *Remote) Archive(ctx context.Context, dir string, names []string) (*ssh.Stream, string, error) {
@@ -566,6 +567,14 @@ func (r *Remote) Archive(ctx context.Context, dir string, names []string) (*ssh.
 			folder = path.Base(dir)
 		}
 		base = fmt.Sprintf("%s-%d-items", folder, len(names))
+	}
+	if r.sftp.Windows {
+		win, err := windowsPaths(dir)
+		if err != nil {
+			return nil, "", err
+		}
+		st, err := r.mgr.StreamPowerShell(ctx, r.ID, windowsArchiveScript, append(win, names...)...)
+		return st, base + ".zip", err
 	}
 	args := []string{dir}
 	for _, n := range names {

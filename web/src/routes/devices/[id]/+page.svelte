@@ -401,7 +401,10 @@
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
-	<DiskCard {device} />
+	{#if device.os !== 'windows'}
+		<!-- Bield reads disks with sh scripts, which Windows doesn't run. -->
+		<DiskCard {device} />
+	{/if}
 
 	<div class="grid items-start gap-4 border-t border-line p-4 sm:p-6 lg:grid-cols-2">
 		<Card title="System">
@@ -452,7 +455,9 @@
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />
-			<EditorCard {device} {now} bind:editor />
+			{#if device.os !== 'windows'}
+				<EditorCard {device} {now} bind:editor />
+			{/if}
 			<DesktopCard {device} {now} bind:desktop />
 		{:else if device.os === 'windows'}
 			<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->
