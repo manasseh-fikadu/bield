@@ -48,6 +48,36 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh fish
       - run: go test -race -shuffle=on ./...
 
+  # A real Windows machine for Bield to log in to, with Windows PowerShell 5.1
+  # and Windows's own OpenSSH Server.
+  windows:
+    name: Windows over SSH
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Make a second drive, to move files to
+        run: |
+          $disk = "$env:RUNNER_TEMP\drive.vhdx"
+          "create vdisk file=$disk maximum=256 type=expandable", "attach vdisk", "create partition primary",
+            "format fs=ntfs quick", "assign letter=T" | Set-Content "$env:RUNNER_TEMP\drive.txt"
+          diskpart /s "$env:RUNNER_TEMP\drive.txt"
+          Get-PSDrive T
+      - name: Run the scripts in Windows PowerShell, and log in over SSH
+        env:
+          BIELD_TEST_SSHD_DRIVE: "T:"
+        run: go test -timeout 25m -v -run 'Windows|PowerShell' ./internal/ssh ./internal/files
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -256,7 +286,7 @@ jobs:
   ci:
     name: CI passed
     if: always()
-    needs: [go, lint, vuln, web, site, build, e2e, release, dco]
+    needs: [go, windows, lint, vuln, web, site, build, e2e, release, dco]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
