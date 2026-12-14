@@ -186,6 +186,7 @@ func TestDesktop_rdp(t *testing.T) {
 
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	waitFor(t, "the start script to end", func() bool { return e.laptop.runningNow() == 0 })
+	waitFor(t, "the close in the activity log", func() bool { return len(e.messages(t)) == 3 })
 	got := e.messages(t)
 	if len(got) != 3 || got[1] != alice+": Opened the desktop of laptop" || !strings.HasPrefix(got[2], alice+": Closed the desktop of laptop after ") {
 		t.Errorf("activity = %q", got)

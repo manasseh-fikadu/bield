@@ -630,9 +630,7 @@ func TestDesktop_connect(t *testing.T) {
 			t.Errorf("activity[%d] = %q, want %q", i, got[i], want)
 		}
 	}
-	if got := e.desktop(t).OpenBy; len(got) != 0 {
-		t.Errorf("OpenBy = %q after they closed", got)
-	}
+	waitFor(t, "OpenBy to be empty", func() bool { return len(e.desktop(t).OpenBy) == 0 })
 }
 
 func TestDesktop_connectMac(t *testing.T) {
@@ -658,6 +656,7 @@ func TestDesktop_connectMac(t *testing.T) {
 		t.Fatalf("the stream echoed %v, %v", echo, err)
 	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, "the close in the activity log", func() bool { return len(e.messages(t)) == 3 })
 
 	wrong, _ := dialDesktop(t, e)
 	if result := signInMac(t, wrong, "bad"); result != 1 {
@@ -828,7 +827,7 @@ func TestDesktop_virtual(t *testing.T) {
 	}
 	// Another visit finds it running.
 	_ = conn.Close(websocket.StatusNormalClosure, "")
-	waitFor(t, "the first close", func() bool { return len(e.messages(t)) == 5 })
+	waitFor(t, "the first close", func() bool { return len(e.desktop(t).OpenBy) == 0 })
 	nc, conn = dialDesktop(t, e)
 	handshake(t, nc)
 
@@ -843,6 +842,8 @@ func TestDesktop_virtual(t *testing.T) {
 	if e.desktop(t).Virtual.Running {
 		t.Error("it still runs")
 	}
+	// Until then, removing it says that it closes an open desktop.
+	waitFor(t, "OpenBy to be empty", func() bool { return len(e.desktop(t).OpenBy) == 0 })
 
 	var removed api.DesktopRemove
 	rec = send(t, e.h, http.MethodDelete, "/api/devices/laptop/desktop/virtual", laptopIP, "")

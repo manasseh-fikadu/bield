@@ -419,9 +419,7 @@ func TestDesktop_windows(t *testing.T) {
 		!strings.HasPrefix(got[2], "info "+alice+": Closed the desktop of server after ") {
 		t.Errorf("activity = %q", got)
 	}
-	if got := e.desktop(t).OpenBy; len(got) != 0 {
-		t.Errorf("OpenBy = %q after it closed", got)
-	}
+	waitFor(t, "OpenBy to be empty", func() bool { return len(e.desktop(t).OpenBy) == 0 })
 }
 
 func TestDesktop_windowsSignInFails(t *testing.T) {
