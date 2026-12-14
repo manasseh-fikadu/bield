@@ -134,11 +134,35 @@ Line "Installed code-server $version"
 // code-server takes the token as HASHED_PASSWORD, which it expects in its
 // session cookie, and drops from its environment. It would listen where PORT
 // and CODE_SERVER_HOST say, whatever its flags are, so those go. Port 0 has
-// Windows pick a free one, which code-server writes in its log. Start-Process
-// doesn't hand down the script's output, which would keep the SSH session
-// open for as long as code-server runs. The key is only on the disk until
-// code-server has read it.
-const windowsStartScript = windowsPrelude + `$idle,$token,$cert,$key,$hash=$A
+// Windows pick a free one, which code-server writes in its log. The key is
+// only on the disk until code-server has read it.
+//
+// sshd has every process of a session in a job, which ends them all with the
+// session, but lets a process leave it. Start-Process can't ask for that, so
+// this calls CreateProcess, with CREATE_BREAKAWAY_FROM_JOB and
+// CREATE_NO_WINDOW. It hands down no handles: one to the script's output
+// would keep the SSH session open for as long as code-server runs.
+const windowsStartScript = windowsPrelude + `Add-Type -Namespace Bield -Name Native -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct StartupInfo {
+	public int Size; public IntPtr Reserved, Desktop, Title; public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+	public short Show, Reserved2Size; public IntPtr Reserved2, Stdin, Stdout, Stderr;
+}
+[StructLayout(LayoutKind.Sequential)] public struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(
+	string program, System.Text.StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit,
+	uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
+public static int Start(string program, string command, string directory) {
+	StartupInfo startup = new StartupInfo();
+	startup.Size = Marshal.SizeOf(typeof(StartupInfo));
+	ProcessInfo info;
+	if (!CreateProcess(program, new System.Text.StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false,
+		0x01000000 | 0x08000000, IntPtr.Zero, directory, ref startup, out info)) {
+		throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+	}
+	return info.ProcessId;
+}
+'@
+$idle,$token,$cert,$key,$hash=$A
 $v=Current
 if(-not $v){Line "code-server isn't installed on this machine.";exit 3}
 if(Running){Say ([IO.File]::ReadAllText($address));exit 0}
@@ -153,7 +177,7 @@ $flags='--bind-addr 127.0.0.1:0 --auth password --disable-telemetry --disable-up
 $command="""$root\$v\lib\node.exe"" ""$root\$v"" --config ""$root\config.yaml"" $flags --idle-timeout-seconds $idle"+
 	" ""--cert=$run\cert.pem"" ""--cert-key=$run\key.pem"" --session-socket \\.\pipe\bield-code-server-$($hash.Substring(0,16))"+
 	" --user-data-dir ""$root\data"" --extensions-dir ""$root\extensions"" >""$run\log"" 2>&1 <nul"
-$started=Start-Process "$sys\cmd.exe" -ArgumentList "/d /s /c ""$command""" -WorkingDirectory $env:USERPROFILE -WindowStyle Hidden -PassThru
+$started=[Bield.Native]::Start("$sys\cmd.exe","cmd.exe /d /s /c ""$command""",$env:USERPROFILE)
 $env:HASHED_PASSWORD=$null
 function Log{
 	if(-not [IO.File]::Exists("$run\log")){return ''}
@@ -167,7 +191,7 @@ function Fail([string]$why){
 }
 for($i=0;;$i++){
 	if((Log) -match 'server listening on https://127\.0\.0\.1:(\d+)'){$port=$Matches[1];break}
-	if($started.HasExited){Fail 'code-server stopped as it started:'}
+	if(-not (Get-Process -Id $started -ErrorAction SilentlyContinue)){Fail 'code-server stopped as it started:'}
 	if($i -ge 225){Fail "code-server didn't start in 45 seconds:"}
 	Start-Sleep -Milliseconds 200
 }
