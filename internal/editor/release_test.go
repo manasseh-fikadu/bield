@@ -11,7 +11,7 @@ func TestPinned(t *testing.T) {
 	t.Parallel()
 	r := Pinned()
 	for _, sys := range []struct{ system, machine string }{
-		{"Linux", "x86_64"}, {"Linux", "aarch64"}, {"Darwin", "x86_64"}, {"Darwin", "arm64"},
+		{"Linux", "x86_64"}, {"Linux", "aarch64"}, {"Darwin", "x86_64"}, {"Darwin", "arm64"}, {"Windows", "AMD64"},
 	} {
 		a, ok := r.Asset(sys.system, sys.machine)
 		if !ok {
@@ -23,7 +23,7 @@ func TestPinned(t *testing.T) {
 			t.Errorf("the build for %s on %s = %+v", sys.system, sys.machine, a)
 		}
 	}
-	for _, sys := range []struct{ system, machine string }{{"FreeBSD", "amd64"}, {"Linux", "armv7l"}, {"Linux", "i686"}} {
+	for _, sys := range []struct{ system, machine string }{{"FreeBSD", "amd64"}, {"Linux", "armv7l"}, {"Linux", "i686"}, {"Windows", "ARM64"}} {
 		if a, ok := r.Asset(sys.system, sys.machine); ok {
 			t.Errorf("a build for %s on %s: %+v", sys.system, sys.machine, a)
 		}

@@ -2,6 +2,8 @@
 // installed over SSH for the user Bield logs in as, and listening on a Unix
 // socket in a folder only that user can open. The hub reaches the socket by
 // forwarding it over SSH, so nothing new listens on the machine's network.
+// On Windows, whose OpenSSH forwards no sockets, it's a port of 127.0.0.1
+// instead (see endpoint).
 //
 // Each machine's editor is served on a port of Bield's node of its own (see
 // Manager). A port is an origin of its own in a browser, so what the editor
@@ -27,11 +29,14 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
 )
 
-// Remote runs scripts on machines and opens their Unix sockets, over SSH.
-// *ssh.Manager is one.
+// Remote runs scripts on machines, and opens their Unix sockets and ports,
+// over SSH. *ssh.Manager is one.
 type Remote interface {
 	Exec(ctx context.Context, deviceID, script string, args ...string) (ssh.Result, error)
 	DialUnix(ctx context.Context, deviceID, path string) (net.Conn, error)
+	// ExecPowerShell and DialTCP are for Windows.
+	ExecPowerShell(ctx context.Context, deviceID, script string, args ...string) (ssh.Result, error)
+	DialTCP(ctx context.Context, deviceID, addr string) (net.Conn, error)
 }
 
 // Ports is the range of ports, both included, that Bield serves editors on.
@@ -88,7 +93,7 @@ var (
 type NoBuildError struct{ System, Machine string }
 
 func (e *NoBuildError) Error() string {
-	return "code-server has no build for " + e.System + " on " + e.Machine + "; it's built for Linux and macOS on x86-64 and ARM64"
+	return "code-server has no build for " + e.System + " on " + e.Machine + "; it's built for Linux and macOS on x86-64 and ARM64, and for Windows on x86-64"
 }
 
 // A ScriptError is a script on the machine that failed, with what it said.
@@ -115,9 +120,9 @@ type Manager struct {
 	// it, or after Run ends.
 	handler func(accessID string) http.Handler
 	editors map[string]*served // by access ID
-	// sockets are the paths code-server listens on, by access ID, as the
-	// machine last said.
-	sockets map[string]string
+	// endpoints are where code-server listens, by access ID, as the machine
+	// last said.
+	endpoints map[string]endpoint
 	// busy are the machines an install or a removal is under way on.
 	busy map[string]bool
 	// reserved are ports an install is trying, which aren't in editors yet.
@@ -147,12 +152,12 @@ func NewManager(opts Options) *Manager {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Manager{
-		opts:     opts,
-		log:      log,
-		editors:  map[string]*served{},
-		sockets:  map[string]string{},
-		busy:     map[string]bool{},
-		reserved: map[int]bool{},
+		opts:      opts,
+		log:       log,
+		editors:   map[string]*served{},
+		endpoints: map[string]endpoint{},
+		busy:      map[string]bool{},
+		reserved:  map[int]bool{},
 	}
 }
 
@@ -302,19 +307,41 @@ func (m *Manager) Editors() map[string]Editor {
 // AccessID returns the ID a device's editor is kept under: its SSH access
 // ID. ok is false if the device isn't on the tailnet.
 func (m *Manager) AccessID(deviceID string) (string, bool) {
-	st := m.opts.Tailnet().Status
-	if st == nil {
+	d, self, ok := m.device(deviceID)
+	if !ok {
 		return "", false
 	}
+	return ssh.AccessID(d, self), true
+}
+
+// device returns the device with an ID, and whether it's Bield's own node.
+func (m *Manager) device(deviceID string) (d tailnet.Device, self, ok bool) {
+	st := m.opts.Tailnet().Status
+	if st == nil {
+		return tailnet.Device{}, false, false
+	}
 	if st.Self.ID == deviceID {
-		return ssh.AccessID(st.Self, true), true
+		return st.Self, true, true
 	}
 	for _, d := range st.Peers {
 		if d.ID == deviceID {
-			return ssh.AccessID(d, false), true
+			return d, false, true
 		}
 	}
-	return "", false
+	return tailnet.Device{}, false, false
+}
+
+func (m *Manager) windows(deviceID string) bool {
+	d, self, ok := m.device(deviceID)
+	return ok && ssh.Windows(d, self)
+}
+
+// run runs a script on a device: sh, or powershell on Windows.
+func (m *Manager) run(ctx context.Context, deviceID, sh, powershell string, args ...string) (ssh.Result, error) {
+	if m.windows(deviceID) {
+		return m.opts.Remote.ExecPowerShell(ctx, deviceID, powershell, args...)
+	}
+	return m.opts.Remote.Exec(ctx, deviceID, sh, args...)
 }
 
 // DeviceID returns the ID of the device to log in to for an access ID:
@@ -330,7 +357,7 @@ func (m *Manager) DeviceID(accessID string) string {
 
 // Status says what a device has of code-server.
 func (m *Manager) Status(ctx context.Context, deviceID string) (Status, error) {
-	res, err := m.opts.Remote.Exec(ctx, deviceID, statusScript)
+	res, err := m.run(ctx, deviceID, statusScript, windowsStatusScript)
 	if err != nil {
 		return Status{}, err
 	}
@@ -338,12 +365,22 @@ func (m *Manager) Status(ctx context.Context, deviceID string) (Status, error) {
 		return Status{}, scriptError(res)
 	}
 	st := parseStatus(res.Stdout)
-	if id, ok := m.AccessID(deviceID); ok && st.Socket != "" {
-		m.mu.Lock()
-		m.sockets[id] = st.Socket
-		m.mu.Unlock()
+	if id, ok := m.AccessID(deviceID); ok {
+		m.setEndpoint(id, st.endpoint)
 	}
 	return st, nil
+}
+
+// setEndpoint keeps where the code-server of accessID listens, or that it
+// isn't known.
+func (m *Manager) setEndpoint(accessID string, e endpoint) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !e.ok() {
+		delete(m.endpoints, accessID)
+		return
+	}
+	m.endpoints[accessID] = e
 }
 
 // Asset returns the build of code-server for a machine with status st, or
@@ -421,7 +458,7 @@ func (m *Manager) Install(ctx context.Context, deviceID, by string) (Installed, 
 		row.DeviceID, row.CreatedAt, row.CreatedBy = accessID, time.Now(), by
 	}
 
-	res, err := m.opts.Remote.Exec(ctx, deviceID, installScript, m.opts.Release.Version, asset.URL, asset.SHA256, asset.Dir)
+	res, err := m.run(ctx, deviceID, installScript, windowsInstallScript, m.opts.Release.Version, asset.URL, asset.SHA256, asset.Dir)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -519,8 +556,15 @@ func (m *Manager) Start(ctx context.Context, deviceID string) error {
 	if _, ok := m.Editor(accessID); !ok {
 		return ErrNotInstalled
 	}
-	secs := strconv.Itoa(int(max(m.opts.IdleTimeout, 2*time.Minute) / time.Second))
-	res, err := m.opts.Remote.Exec(ctx, deviceID, startScript, secs)
+	args := []string{strconv.Itoa(int(max(m.opts.IdleTimeout, 2*time.Minute) / time.Second))}
+	if m.windows(deviceID) {
+		p, err := newPass(time.Now())
+		if err != nil {
+			return err
+		}
+		args = append(args, p.token, p.cert, p.key, p.hash)
+	}
+	res, err := m.run(ctx, deviceID, startScript, windowsStartScript, args...)
 	if err != nil {
 		return err
 	}
@@ -530,18 +574,15 @@ func (m *Manager) Start(ctx context.Context, deviceID string) error {
 	if res.Code != 0 {
 		return scriptError(res)
 	}
-	if path := socketOf(res.Stdout); path != "" {
-		m.mu.Lock()
-		m.sockets[accessID] = path
-		m.mu.Unlock()
-	}
+	// An editor that ran already answers with its own token and certificate.
+	m.setEndpoint(accessID, parseStatus(res.Stdout).endpoint)
 	return nil
 }
 
 // Stop stops code-server on a device. Connections to it through Bield end
 // as it does.
 func (m *Manager) Stop(ctx context.Context, deviceID string) error {
-	res, err := m.opts.Remote.Exec(ctx, deviceID, stopScript)
+	res, err := m.run(ctx, deviceID, stopScript, windowsStopScript)
 	if err != nil {
 		return err
 	}
@@ -570,7 +611,7 @@ func (m *Manager) Remove(ctx context.Context, deviceID string, keepData bool) (s
 	if keepData {
 		keep = "keep"
 	}
-	res, err := m.opts.Remote.Exec(ctx, deviceID, removeScript, keep)
+	res, err := m.run(ctx, deviceID, removeScript, windowsRemoveScript, keep)
 	if err != nil {
 		return "", err
 	}
@@ -592,7 +633,7 @@ func (m *Manager) Forget(ctx context.Context, accessID string) error {
 	m.mu.Lock()
 	e, ok := m.editors[accessID]
 	delete(m.editors, accessID)
-	delete(m.sockets, accessID)
+	delete(m.endpoints, accessID)
 	m.mu.Unlock()
 	if ok && e.srv != nil {
 		_ = e.srv.Close()
@@ -600,24 +641,78 @@ func (m *Manager) Forget(ctx context.Context, accessID string) error {
 	return nil
 }
 
-// Dial connects to the editor of the machine with an access ID: code-server's
-// socket on the machine, forwarded over SSH. If nothing listens there, the
-// error is an *ssh.SocketError.
-func (m *Manager) Dial(ctx context.Context, accessID string) (net.Conn, error) {
-	deviceID := m.DeviceID(accessID)
-	m.mu.Lock()
-	path := m.sockets[accessID]
-	m.mu.Unlock()
-	if path == "" {
-		st, err := m.Status(ctx, deviceID)
-		if err != nil {
-			return nil, err
-		}
-		if path = st.Socket; path == "" {
-			return nil, errors.New("the machine didn't say where code-server listens")
-		}
+// Token returns what the editor of the machine with an access ID wants in its
+// SessionCookie, or "" if it wants none. If it isn't running, the error is an
+// *ssh.SocketError, as Dial's is.
+func (m *Manager) Token(ctx context.Context, accessID string) (string, error) {
+	if !m.windows(m.DeviceID(accessID)) {
+		return "", nil
 	}
-	return m.opts.Remote.DialUnix(ctx, deviceID, path)
+	e, err := m.endpoint(ctx, accessID)
+	return e.token, err
+}
+
+// Dial connects to the editor of the machine with an access ID: code-server's
+// socket on the machine, or its port on Windows, forwarded over SSH. If it
+// isn't running, the error is an *ssh.SocketError.
+func (m *Manager) Dial(ctx context.Context, accessID string) (net.Conn, error) {
+	e, err := m.endpoint(ctx, accessID)
+	if err != nil {
+		return nil, err
+	}
+	deviceID := m.DeviceID(accessID)
+	if e.socket != "" {
+		return m.opts.Remote.DialUnix(ctx, deviceID, e.socket)
+	}
+	conn, err := m.opts.Remote.DialTCP(ctx, deviceID, e.addr)
+	if err != nil {
+		if _, closed := errors.AsType[*ssh.SocketError](err); closed {
+			// It stopped, and the next one listens on another port.
+			m.forgetEndpoint(accessID, e)
+		}
+		return nil, err
+	}
+	c, err := secure(ctx, conn, e.cert)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		m.forgetEndpoint(accessID, e)
+		m.log.Warn("an editor's port isn't code-server's", "device", deviceID, "addr", e.addr, "error", err)
+		return nil, &ssh.SocketError{Path: e.addr, Err: err}
+	}
+	return c, nil
+}
+
+// endpoint returns where the editor of accessID listens, and asks the machine
+// if Bield doesn't know.
+func (m *Manager) endpoint(ctx context.Context, accessID string) (endpoint, error) {
+	m.mu.Lock()
+	e := m.endpoints[accessID]
+	m.mu.Unlock()
+	if e.ok() {
+		return e, nil
+	}
+	deviceID := m.DeviceID(accessID)
+	st, err := m.Status(ctx, deviceID)
+	switch {
+	case err != nil:
+		return endpoint{}, err
+	case st.endpoint.ok():
+		return st.endpoint, nil
+	case m.windows(deviceID):
+		return endpoint{}, &ssh.SocketError{Path: "code-server's port", Err: errors.New("code-server isn't running")}
+	}
+	return endpoint{}, errors.New("the machine didn't say where code-server listens")
+}
+
+// forgetEndpoint drops e, unless Bield learned of a newer one meanwhile.
+func (m *Manager) forgetEndpoint(accessID string, e endpoint) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.endpoints[accessID] == e {
+		delete(m.endpoints, accessID)
+	}
 }
 
 // scriptError returns the error for a script that failed.

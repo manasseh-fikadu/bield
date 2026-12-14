@@ -21,7 +21,7 @@ func TestPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel.Version != "1.2.3" || len(rel.Assets) != 4 || rel.Assets[0].SHA256 != strings.Repeat("a", 64) ||
+	if rel.Version != "1.2.3" || len(rel.Assets) != len(systems) || rel.Assets[0].SHA256 != strings.Repeat("a", 64) ||
 		rel.Assets[0].Dir != "code-server-1.2.3-linux-amd64" {
 		t.Errorf("pin = %+v", rel)
 	}

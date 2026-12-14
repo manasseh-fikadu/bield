@@ -60,12 +60,13 @@ func TestWindowsSSHD(t *testing.T) {
 		Self:  tailnet.Device{ID: "bield", DNSName: "bield.example.ts.net", OS: "linux", Online: true, IPs: addrs("127.0.0.1")},
 		Peers: []tailnet.Device{{ID: "pc", HostName: "pc", OS: "windows", Online: true, IPs: addrs("127.0.0.1")}},
 	}
-	mgr := ssh.NewManager(ssh.Options{
+	opts := ssh.Options{
 		KeyDir:  t.TempDir(),
 		Store:   st,
 		Tailnet: func() tailnet.Snapshot { s := status; return tailnet.Snapshot{Status: &s} },
 		Dial:    (&net.Dialer{}).DialContext,
-	})
+	}
+	mgr := ssh.NewManager(opts)
 	if err := mgr.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +130,9 @@ New-ItemProperty HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value $p -PropertyTy
 				defer r.Close()
 				testWindowsFiles(t, mgr, r, "/"+filepath.ToSlash(other))
 				testWindowsTerminal(t, mgr, r.Home(), shell)
+				if shell == "cmd.exe" {
+					t.Run("VS Code", func(t *testing.T) { testWindowsEditor(t, opts, r.Home(), name == admin) })
+				}
 			})
 		}
 	}

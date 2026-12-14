@@ -52,11 +52,6 @@ func (h *handler) deviceEditor(w http.ResponseWriter, r *http.Request) {
 	self := h.opts.Snapshot().Status.Self.ID == d.ID
 	rel := eds.Release()
 	out := DeviceEditor{State: EditorStateUnavailable, Latest: rel.Version, OpenBy: []string{}}
-	if ssh.Windows(d, self) {
-		out.Reason = "Bield can't run VS Code on Windows machines yet"
-		h.writeJSON(w, r, http.StatusOK, out)
-		return
-	}
 	if !ssh.Supported(d, self) {
 		out.Reason = "Bield can't log in to this device over SSH, which VS Code needs"
 		h.writeJSON(w, r, http.StatusOK, out)
@@ -340,10 +335,6 @@ func (h *handler) editorDevice(w http.ResponseWriter, r *http.Request) (string, 
 		return "", "", false
 	}
 	self := h.opts.Snapshot().Status.Self.ID == d.ID
-	if ssh.Windows(d, self) {
-		h.sshError(w, r, ssh.ErrWindows)
-		return "", "", false
-	}
 	if !ssh.Supported(d, self) {
 		h.sshError(w, r, ssh.ErrUnsupported)
 		return "", "", false

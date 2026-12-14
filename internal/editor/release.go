@@ -22,7 +22,7 @@ type Release struct {
 // An Asset is code-server's build for one system: a tarball, the SHA-256 of
 // which Bield checks before it unpacks it on the machine.
 type Asset struct {
-	// OS is "linux" or "macos", and Arch "amd64" or "arm64", as code-server
+	// OS is "linux", "macos" or "windows", and Arch "amd64" or "arm64", as code-server
 	// names its builds.
 	OS   string `json:"os"`
 	Arch string `json:"arch"`
@@ -57,8 +57,8 @@ func mustRelease(b []byte) Release {
 	return r
 }
 
-// Asset returns the build for a machine that uname says is system (uname -s)
-// on machine (uname -m), or false if code-server has none.
+// Asset returns the build for a machine that says it's system on machine (see
+// Status), or false if code-server has none.
 func (r Release) Asset(system, machine string) (Asset, bool) {
 	var os, arch string
 	switch system {
@@ -66,11 +66,13 @@ func (r Release) Asset(system, machine string) (Asset, bool) {
 		os = "linux"
 	case "Darwin":
 		os = "macos"
+	case "Windows":
+		os = "windows"
 	}
 	switch machine {
-	case "x86_64", "amd64":
+	case "x86_64", "amd64", "AMD64":
 		arch = "amd64"
-	case "aarch64", "arm64":
+	case "aarch64", "arm64", "ARM64":
 		arch = "arm64"
 	}
 	for _, a := range r.Assets {

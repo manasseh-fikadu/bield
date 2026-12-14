@@ -26,7 +26,7 @@ const releases = "https://api.github.com/repos/coder/code-server/releases/"
 // systems are the builds Bield installs: the systems its SSH reaches, and
 // that code-server builds for.
 var systems = []struct{ os, arch string }{
-	{"linux", "amd64"}, {"linux", "arm64"}, {"macos", "amd64"}, {"macos", "arm64"},
+	{"linux", "amd64"}, {"linux", "arm64"}, {"macos", "amd64"}, {"macos", "arm64"}, {"windows", "amd64"},
 }
 
 func main() {

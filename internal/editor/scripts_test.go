@@ -131,8 +131,8 @@ func TestScripts(t *testing.T) {
 	if st.System == "" || st.Machine == "" || st.Home != home || st.Version != "" || st.Running {
 		t.Fatalf("before the install, status = %+v", st)
 	}
-	if want := filepath.Join(root, "run/code.sock"); st.Socket != want {
-		t.Errorf("socket = %s, want %s", st.Socket, want)
+	if want := filepath.Join(root, "run/code.sock"); st.endpoint.socket != want {
+		t.Errorf("socket = %s, want %s", st.endpoint.socket, want)
 	}
 	if st.Free <= 0 {
 		t.Errorf("free = %d, want what df says", st.Free)
@@ -164,14 +164,14 @@ func TestScripts(t *testing.T) {
 	}
 
 	out, code = runScript(t, home, startScript, "120")
-	if code != 0 || socketOf([]byte(out)) != st.Socket {
+	if code != 0 || parseStatus([]byte(out)).endpoint != st.endpoint {
 		t.Fatalf("start = %d, %q", code, out)
 	}
 	t.Cleanup(func() { runScript(t, home, stopScript) })
 	if st := status(); !st.Running {
 		t.Errorf("after the start, status = %+v", st)
 	}
-	info, err := os.Stat(st.Socket)
+	info, err := os.Stat(st.endpoint.socket)
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		t.Errorf("Stat(socket) = %v, %v: others mustn't reach it", info, err)
 	}
@@ -179,7 +179,7 @@ func TestScripts(t *testing.T) {
 		t.Errorf("Stat(run) = %v, %v, want mode 0700", run, err)
 	}
 	d := net.Dialer{Timeout: 5 * time.Second}
-	conn, err := d.DialContext(t.Context(), "unix", st.Socket)
+	conn, err := d.DialContext(t.Context(), "unix", st.endpoint.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestScripts(t *testing.T) {
 	// Starting it again finds it running.
 	pidFile := filepath.Join(root, "run/pid")
 	before, _ := os.ReadFile(pidFile) //nolint:gosec // G304: a file the test made.
-	if out, code := runScript(t, home, startScript, "120"); code != 0 || socketOf([]byte(out)) == "" {
+	if out, code := runScript(t, home, startScript, "120"); code != 0 || !parseStatus([]byte(out)).endpoint.ok() {
 		t.Errorf("the second start = %d, %q", code, out)
 	}
 	if after, _ := os.ReadFile(pidFile); !bytes.Equal(before, after) { //nolint:gosec // G304: a file the test made.
@@ -211,7 +211,7 @@ func TestScripts(t *testing.T) {
 	if st := status(); st.Running {
 		t.Errorf("after the stop, status = %+v", st)
 	}
-	if _, err := os.Stat(st.Socket); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(st.endpoint.socket); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the stop left the socket: %v", err)
 	}
 
@@ -298,8 +298,13 @@ func TestRemoveScript_keepsTheUsersCodeServer(t *testing.T) {
 func TestParseStatus(t *testing.T) {
 	t.Parallel()
 	st := parseStatus([]byte("system=Darwin\nmachine=arm64\nhome=/Users/a\nsocket=/Users/a/s\nversion=4.1.0\nrunning=1\nfree=1024\nnoise\n"))
-	want := Status{System: "Darwin", Machine: "arm64", Home: "/Users/a", Socket: "/Users/a/s", Version: "4.1.0", Running: true, Free: 1 << 20}
+	want := Status{System: "Darwin", Machine: "arm64", Home: "/Users/a", endpoint: endpoint{socket: "/Users/a/s"}, Version: "4.1.0", Running: true, Free: 1 << 20}
 	if st != want {
+		t.Errorf("parseStatus = %+v, want %+v", st, want)
+	}
+	st = parseStatus([]byte("system=Windows\nmachine=AMD64\nhome=/C:/Users/a\naddr=127.0.0.1:50000\ntoken=t\ncert=c\nrunning=1\nfree=1\n"))
+	want = Status{System: "Windows", Machine: "AMD64", Home: "/C:/Users/a", endpoint: endpoint{addr: "127.0.0.1:50000", token: "t", cert: "c"}, Running: true, Free: 1 << 10}
+	if st != want || !st.endpoint.ok() {
 		t.Errorf("parseStatus = %+v, want %+v", st, want)
 	}
 	if st := parseStatus([]byte("libc=musl\nfree=\n")); !st.Musl || st.Free != -1 {

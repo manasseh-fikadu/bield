@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
 )
@@ -59,7 +60,7 @@ func (h *handler) editorPort(accessID string) http.Handler {
 			pr.Out.Header.Del("Authorization")
 			// Cookies go to every port of a host, so another machine's editor
 			// can set one that this one would get. code-server only reads its
-			// login cookie, which --auth none never uses.
+			// session cookie, which editorTransport sends if it needs one.
 			pr.Out.Header.Del("Cookie")
 			// A page comes uncompressed, so loadingStyle can go in it. It's a
 			// few KB: what's large is the scripts it loads.
@@ -67,7 +68,7 @@ func (h *handler) editorPort(accessID string) http.Handler {
 				pr.Out.Header.Set("Accept-Encoding", "identity")
 			}
 		},
-		Transport: transport,
+		Transport: &editorTransport{base: transport, token: func(ctx context.Context) (string, error) { return eds.Token(ctx, accessID) }},
 		ModifyResponse: func(res *http.Response) error {
 			res.Header.Del("Set-Cookie")
 			editorHeaders(res.Header)
@@ -138,6 +139,28 @@ func (h *handler) editorPort(accessID string) http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// editorTransport sends requests to code-server, with the session cookie it
+// wants on Windows. The browser never gets it.
+type editorTransport struct {
+	base  *http.Transport
+	token func(ctx context.Context) (string, error)
+}
+
+func (t *editorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	token, err := t.token(r.Context())
+	if err != nil {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return nil, err
+	}
+	if token != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Cookie", editor.SessionCookie+"="+token)
+	}
+	return t.base.RoundTrip(r)
 }
 
 // dropEditorConns closes every connection Bield has to the editor of

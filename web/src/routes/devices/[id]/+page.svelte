@@ -455,9 +455,7 @@
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />
-			{#if device.os !== 'windows'}
-				<EditorCard {device} {now} bind:editor />
-			{/if}
+			<EditorCard {device} {now} bind:editor />
 			<DesktopCard {device} {now} bind:desktop />
 		{:else if device.os === 'windows'}
 			<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->

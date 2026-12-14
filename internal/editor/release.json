@@ -32,6 +32,14 @@
    "sha256": "d6699692f1e59d918517c81f9d2a4ef335132128cd45725b22236d5fe09636d4",
    "size": 214949354,
    "dir": "code-server-4.145.2-macos-arm64"
+  },
+  {
+   "os": "windows",
+   "arch": "amd64",
+   "url": "https://github.com/coder/code-server/releases/download/v4.145.2/code-server-4.145.2-windows-amd64.tar.gz",
+   "sha256": "d88f8a00831334da291ad29b35714c7bf6d3dc398e5b6f5ed1b20034c1da7675",
+   "size": 217402969,
+   "dir": "code-server-4.145.2-windows-amd64"
   }
  ]
 }

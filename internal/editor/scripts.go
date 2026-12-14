@@ -171,12 +171,14 @@ echo "Removed code-server, its settings and its extensions"
 // Status is what a machine has of code-server, as statusScript says.
 type Status struct {
 	// System and Machine are what uname -s and uname -m say, such as Linux
-	// and x86_64.
+	// and x86_64, or on Windows, Windows and AMD64.
 	System, Machine string
-	// Home is the home of the user Bield logs in as.
+	// Home is the home of the user Bield logs in as. On Windows, it's as
+	// SFTP and VS Code write it, such as /C:/Users/alice.
 	Home string
-	// Socket is the path code-server listens on when it runs.
-	Socket string
+	// endpoint is where code-server listens: the socket it has when it runs,
+	// or on Windows its port, while it runs.
+	endpoint endpoint
 	// Version is the version installed, or "".
 	Version string
 	// Running says code-server runs.
@@ -188,7 +190,7 @@ type Status struct {
 	Free int64
 }
 
-// parseStatus reads statusScript's output.
+// parseStatus reads what statusScript and startScript answer.
 func parseStatus(out []byte) Status {
 	st := Status{Free: -1}
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -205,7 +207,13 @@ func parseStatus(out []byte) Status {
 		case "home":
 			st.Home = val
 		case "socket":
-			st.Socket = val
+			st.endpoint.socket = val
+		case "addr":
+			st.endpoint.addr = val
+		case "token":
+			st.endpoint.token = val
+		case "cert":
+			st.endpoint.cert = val
 		case "version":
 			st.Version = val
 		case "running":
@@ -219,14 +227,4 @@ func parseStatus(out []byte) Status {
 		}
 	}
 	return st
-}
-
-// socketOf returns the path in startScript's answer.
-func socketOf(out []byte) string {
-	for line := range strings.Lines(string(out)) {
-		if path, ok := strings.CutPrefix(strings.TrimSpace(line), "socket="); ok {
-			return path
-		}
-	}
-	return ""
 }

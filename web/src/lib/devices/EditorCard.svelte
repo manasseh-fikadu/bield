@@ -427,7 +427,11 @@
 		<div class="space-y-3 text-[13px] text-fg-muted">
 			<p>
 				Bield stops VS Code on {device.name} and deletes code-server from
-				<span class="font-mono text-[12px] text-fg">~/.local/share/bield/code-server</span>.
+				<span class="font-mono text-[12px] break-all text-fg">
+					{device.os === 'windows'
+						? '%LOCALAPPDATA%\\Bield\\code-server'
+						: '~/.local/share/bield/code-server'}
+				</span>.
 			</p>
 			<label class="flex cursor-pointer items-center gap-2 text-fg">
 				<input
