@@ -125,6 +125,36 @@ foreach($old in [IO.Directory]::GetDirectories($root)){
 Line "Installed code-server $version"
 `
 
+// windowsRelay is a script Node loads before code-server on Windows.
+//
+// code-server can't hand a TLS connection to the process that runs
+// extensions, so it relays a WebSocket through a Unix socket, at a path
+// Windows can't listen on, and the WebSocket never opens. This has it use a
+// port of 127.0.0.1 instead. A named pipe wouldn't do, as Node can't hand one
+// to another process on Windows. code-server sends a random ID over each
+// connection it makes there, and ignores those without it.
+//
+// Only code-server's inner process relays, and the processes that one starts
+// don't need this script, so it takes itself out of their arguments.
+const windowsRelay = `if (process.env.CODE_SERVER_PARENT_PID) {
+	process.execArgv.length = 0;
+	const net = require("net");
+	const { SocketProxyProvider } = require(require("path").join(process.argv[1], "..", "socket"));
+	SocketProxyProvider.prototype.startProxyServer = function () {
+		return (this._proxyServer ??= new Promise((resolve, reject) => {
+			const server = net.createServer({ noDelay: true }, (connection) => {
+				connection.on("error", () => connection.destroy());
+				this.onProxyConnect.emit(connection);
+			});
+			server.once("error", reject);
+			server.listen(0, "127.0.0.1", () => {
+				this.proxyPipe = { host: "127.0.0.1", port: server.address().port, noDelay: true };
+				resolve(server);
+			});
+		}));
+	};
+}`
+
 // windowsStartScript is startScript on Windows. $A[0] is the idle timeout in
 // seconds, $A[1] the token, $A[2] the certificate and $A[3] its key, in PEM,
 // and $A[4] the certificate's hash. It answers what the address file says:
@@ -142,6 +172,8 @@ Line "Installed code-server $version"
 // this calls CreateProcess, with CREATE_BREAKAWAY_FROM_JOB and
 // CREATE_NO_WINDOW. It hands down no handles: one to the script's output
 // would keep the SSH session open for as long as code-server runs.
+//
+//nolint:dupword // CreateProcess takes two empty pointers in a row.
 const windowsStartScript = windowsPrelude + `Add-Type -Namespace Bield -Name Native -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct StartupInfo {
 	public int Size; public IntPtr Reserved, Desktop, Title; public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
@@ -171,10 +203,13 @@ foreach($d in $run,"$root\data","$root\extensions"){$null=[IO.Directory]::Create
 Config
 [IO.File]::WriteAllText("$run\cert.pem",$cert)
 [IO.File]::WriteAllText("$run\key.pem",$key)
+[IO.File]::WriteAllText("$run\relay.js",@'
+` + windowsRelay + `
+'@)
 foreach($n in 'PORT','CODE_SERVER_HOST','PASSWORD'){[Environment]::SetEnvironmentVariable($n,$null)}
 $env:HASHED_PASSWORD=$token
 $flags='--bind-addr 127.0.0.1:0 --auth password --disable-telemetry --disable-update-check --disable-proxy --disable-getting-started-override'
-$command="""$root\$v\lib\node.exe"" ""$root\$v"" --config ""$root\config.yaml"" $flags --idle-timeout-seconds $idle"+
+$command="""$root\$v\lib\node.exe"" -r ""$run\relay.js"" ""$root\$v"" --config ""$root\config.yaml"" $flags --idle-timeout-seconds $idle"+
 	" ""--cert=$run\cert.pem"" ""--cert-key=$run\key.pem"" --session-socket \\.\pipe\bield-code-server-$($hash.Substring(0,16))"+
 	" --user-data-dir ""$root\data"" --extensions-dir ""$root\extensions"" >""$run\log"" 2>&1 <nul"
 $started=[Bield.Native]::Start("$sys\cmd.exe","cmd.exe /d /s /c ""$command""",$env:USERPROFILE)

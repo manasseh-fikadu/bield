@@ -126,6 +126,7 @@ func testWindowsEditor(t *testing.T, opts ssh.Options, home string, update bool)
 		t.Fatal(err)
 	}
 	client := &http.Client{
+		Timeout:   time.Minute,
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return eds.Dial(ctx, "pc") }},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
