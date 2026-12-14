@@ -7,6 +7,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Added
 
 - Bield logs in to Windows machines over SSH, through Windows's own OpenSSH Server, for the terminal and the file manager. The SSH access card shows the PowerShell commands that turn on OpenSSH Server and add Bield's key, for an administrator's account or any other. Bield runs Windows PowerShell there, and a folder downloads as a `.zip` ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
+- VS Code in the browser works on Windows machines too, on x86-64. code-server listens on a port of `127.0.0.1` there, since Windows OpenSSH can't forward sockets, with a new token and certificate for each start, so other users of the machine can't use it or stand in for it ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
 
 ## 0.10.0 - 2026-12-11
 

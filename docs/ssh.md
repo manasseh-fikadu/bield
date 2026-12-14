@@ -50,7 +50,7 @@ Bield logs in to Windows 10, Windows 11 and Windows Server through Windows's own
 
 Whatever the account's default shell is, `cmd.exe` or PowerShell, Bield runs its commands in Windows PowerShell 5.1, which every Windows 10 and 11 has. It sends each script on standard input, so `cmd.exe`'s limit of 8191 characters for a command doesn't cut it short.
 
-On Windows you get [Terminal](#terminal) and [Files](#files). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward, and VS Code and installing an agent over SSH don't work on Windows yet. A Windows desktop doesn't need SSH at all: see [Desktops in the browser](desktop.md).
+On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.md#on-a-windows-machine). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward, and installing an agent over SSH doesn't work on Windows yet. A Windows desktop doesn't need SSH at all: see [Desktops in the browser](desktop.md).
 
 If Bield can't connect, check that the `OpenSSH-Server-In-TCP` rule in Windows Firewall allows the network profile Windows gave the Tailscale adapter.
 
@@ -150,6 +150,6 @@ If a machine has SSH access, the dialog for adding its agent can run the install
 
 Tried: Bield's key against OpenSSH on Linux, tmux, the Docker socket through the SSH forward, and a Tailscale SSH policy that holds the login for a `check`, on a real tailnet.
 
-Windows: Windows Server 2022 and 2025, in CI, through Windows's own OpenSSH Server with Windows PowerShell 5.1: turning it on, the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip. Not tried: Windows 10 and 11, a domain account, and the Windows Firewall rule, since CI logs in to its own machine.
+Windows: Windows Server 2022 and 2025, in CI, through Windows's own OpenSSH Server with Windows PowerShell 5.1: turning it on, the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip. VS Code is installed, started, opened, updated and removed there too. Not tried: Windows 10 and 11, a domain account, and the Windows Firewall rule, since CI logs in to its own machine.
 
 Not tried on a real tailnet: a Tailscale SSH login that the policy accepts. The tests cover that, and the other refusals, with a fake server. Not tried at all: a Mac as the target, and a machine other than Bield's own, reached over the tailnet with Bield's key.

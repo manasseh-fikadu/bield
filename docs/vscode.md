@@ -5,9 +5,9 @@ Bield can open a machine in VS Code in your browser. It installs [code-server](h
 ## What it needs
 
 - **SSH access** to the machine: the **SSH access** card on its page says **Connected** (see [SSH access, terminals and files](ssh.md)). Bield installs and runs code-server over that login, and reaches the editor through it.
-- **Linux or macOS on x86-64 or ARM64**, with glibc. code-server has no build for musl, so Alpine is out, and none for FreeBSD or 32-bit ARM. Bield doesn't run VS Code on Windows yet, and can't log in to iOS or Android.
+- **Linux or macOS on x86-64 or ARM64**, with glibc, or **Windows on x86-64**. code-server has no build for musl, so Alpine is out, and none for FreeBSD, 32-bit ARM or Windows on ARM. Bield can't log in to iOS or Android.
 - **About 1 GB free in the user's home folder** while it installs: the download is about 230 MB and code-server takes about 700 MB once unpacked.
-- **Internet access on the machine**, to download code-server from GitHub, and `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
+- **Internet access on the machine**, to download code-server from GitHub, and `curl` or `wget`, `tar`, and `sha256sum` or `shasum`. Windows has `curl.exe` and `tar.exe` since Windows 10 1803 and Windows Server 2019.
 - **HTTPS on your tailnet**, ideally. Without it, browsers turn off parts of VS Code, such as webviews (Markdown preview and many extensions' panels) and the clipboard. See [HTTPS](tailscale.md#https).
 
 ## Install it
@@ -39,6 +39,8 @@ That has two consequences:
 
 ## On the machine
 
+This is for Linux and macOS. See [On a Windows machine](#on-a-windows-machine) for what's different there.
+
 Everything goes in `~/.local/share/bield/code-server` of the user Bield logs in as, which only that user can open:
 
 | Path | What it is |
@@ -54,7 +56,20 @@ code-server also keeps a heartbeat file and two logs in `~/.local/share/code-ser
 
 code-server listens on a Unix socket in `run/` (mode 0600, in a folder of mode 0700), not on a TCP port, so nothing new listens on the machine's network and no other user on it can reach it. Bield reaches the socket by forwarding it over its SSH login, as `ssh -L` does, the same way it reaches Docker. With [Tailscale SSH](ssh.md#two-ways-to-log-in), that works when the tailnet's control server allows port forwarding for the rule that lets Bield in. Headscale allows it for `accept` rules. It hasn't been tried with Tailscale's own control server yet.
 
-code-server runs with `--auth none`, because the socket is the boundary, and with telemetry, the update check and its own port proxy turned off. It runs apart from the SSH session that started it, so it keeps running when the session ends. On a machine where systemd-logind ends a user's processes when their session ends (`KillUserProcesses=yes` in `/etc/systemd/logind.conf`, which most distributions turn off), it stops as soon as it starts. Turn that off, or add the user to `KillExcludeUsers=`.
+On Linux and macOS, code-server runs with `--auth none`, because the socket is the boundary, and with telemetry, the update check and its own port proxy turned off. It runs apart from the SSH session that started it, so it keeps running when the session ends. On a machine where systemd-logind ends a user's processes when their session ends (`KillUserProcesses=yes` in `/etc/systemd/logind.conf`, which most distributions turn off), it stops as soon as it starts. Turn that off, or add the user to `KillExcludeUsers=`.
+
+## On a Windows machine
+
+Everything goes in `%LOCALAPPDATA%\Bield\code-server` of the account Bield logs in as, with permissions for that account, administrators and Windows itself. `current` is a file with the version in use instead of a link. code-server's own heartbeat and logs are in `%LOCALAPPDATA%\code-server`, which goes with it when you remove VS Code.
+
+Windows OpenSSH can't forward a Unix socket or a named pipe ([PowerShell/Win32-OpenSSH#435](https://github.com/PowerShell/Win32-OpenSSH/issues/435)), so code-server listens on a port of `127.0.0.1` that Windows picks, and Bield forwards to that over SSH. Nothing listens on the machine's network, but other users and programs on the machine can reach the port, so it's protected from both sides:
+
+- **code-server only answers to Bield.** Each time it starts, Bield makes a new random token, and code-server sends anyone who doesn't have it to a login page. Bield adds the token to the requests it passes on, so you never see a login page, and your browser never gets the token.
+- **Bield only talks to code-server.** Once code-server stops, another user's program could listen on the same port. So each start also gets its own TLS certificate, and Bield refuses whatever has another one, before it sends the token or passes on a request.
+
+While code-server runs, its token is in `run\address`, so a Bield that restarts finds it again. The certificate's key is deleted as soon as code-server has read it.
+
+Bield doesn't install a service. code-server runs apart from the SSH session that started it, and stops after 30 minutes with no window open, as on the other systems.
 
 ## Extensions
 
@@ -86,4 +101,4 @@ The activity log says who installed, updated, removed and stopped VS Code on whi
 | It says "Loading VS Code…" for a long time | The first load downloads about 6 MB of VS Code, which takes a while through a relay (the device page's Path says if your connection is relayed). Your browser keeps it, so the next load is quick. If it still hasn't loaded after two minutes, the page says VS Code failed to load: look in the browser's console |
 | VS Code says it can't reconnect | code-server stopped, as it does after 30 minutes with no window open, or the machine went offline. Reload the tab |
 | Markdown preview and some extensions' panels are blank | Bield is served over plain HTTP. Turn on HTTPS in your tailnet |
-| code-server stops right after it starts | Look in `~/.local/share/bield/code-server/run/log` on the machine. If logind ends the user's processes when a session ends, see [On the machine](#on-the-machine) |
+| code-server stops right after it starts | Look in `~/.local/share/bield/code-server/run/log` on the machine, or `%LOCALAPPDATA%\Bield\code-server\run\log` on Windows. If logind ends the user's processes when a session ends, see [On the machine](#on-the-machine) |
