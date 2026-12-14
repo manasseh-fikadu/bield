@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -444,4 +446,31 @@ func TestStream_feedStartedAfterTheFirstSnapshot(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// Requests that all come before there's a snapshot share the first one.
+func TestFeed_buildsTheFirstSnapshotOnce(t *testing.T) {
+	st := testStore(t)
+	tn := testTailnet()
+	opts := withStore(t, tn, st, api.Options{})
+	for range 50 {
+		var builds atomic.Int32
+		feed := api.NewFeed(api.FeedOptions{Store: st, Tailnet: func() tailnet.Snapshot {
+			builds.Add(1)
+			return opts.Snapshot()
+		}})
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				<-start
+				feed.Latest()
+			})
+		}
+		close(start)
+		wg.Wait()
+		if n := builds.Load(); n != 1 {
+			t.Fatalf("built %d snapshots, want 1", n)
+		}
+	}
 }

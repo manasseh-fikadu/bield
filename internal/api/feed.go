@@ -300,23 +300,17 @@ func (f *Feed) current() *published {
 // latest returns the latest snapshot, building the first one if there's
 // none yet. It returns nil if the first can't be encoded.
 func (f *Feed) latest(ctx context.Context) *published {
-	f.mu.Lock()
-	p := f.cur
-	f.mu.Unlock()
-	if p != nil {
+	if p := f.current(); p != nil {
 		return p
 	}
 	// If one is being built, it is the first, so wait for it instead of building
 	// another, which every client of the stream would then get as well.
 	f.buildMu.Lock()
-	f.mu.Lock()
-	p = f.cur
-	f.mu.Unlock()
-	f.buildMu.Unlock()
-	if p != nil {
+	defer f.buildMu.Unlock()
+	if p := f.current(); p != nil {
 		return p
 	}
-	return f.publish(ctx)
+	return f.build(ctx)
 }
 
 // publish builds a snapshot and makes it the latest, and returns it. If it
@@ -324,6 +318,11 @@ func (f *Feed) latest(ctx context.Context) *published {
 func (f *Feed) publish(ctx context.Context) *published {
 	f.buildMu.Lock()
 	defer f.buildMu.Unlock()
+	return f.build(ctx)
+}
+
+// build is publish for a caller that holds buildMu.
+func (f *Feed) build(ctx context.Context) *published {
 	// Before anything is read, so a change made while this builds still marks
 	// the snapshot as behind.
 	f.dirty.Store(false)
