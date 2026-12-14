@@ -18,7 +18,9 @@ export default defineConfig({
 		{ name: 'phone', use: { ...devices['Pixel 7'] } }
 	],
 	webServer: {
-		command: `../bield serve --demo --demo-days 1 --demo-listen 127.0.0.1:${port}`,
+		// The demo's AI tools are used less on weekends: with a day or two of
+		// history, some have no sessions at certain hours of the week.
+		command: `../bield serve --demo --demo-days 3 --demo-listen 127.0.0.1:${port}`,
 		url: `${url}/api/health`,
 		// A server that's already there is the one `make dev` or the benchmark runs.
 		reuseExistingServer: !process.env.CI,
