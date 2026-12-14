@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,19 @@ func testWindowsEditor(t *testing.T, opts ssh.Options, home string, update bool)
 	// The user, administrators and Windows.
 	if got := powershell(root + `Say ((Get-Acl -LiteralPath $root).Access|ForEach-Object{$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value}|Sort-Object -Unique|Measure-Object).Count`); got != "3" {
 		t.Errorf("%s may open Bield's folder, want 3: %s", got, powershell(root+`Say ((Get-Acl -LiteralPath $root).Access|Out-String)`))
+	}
+	// The extensions with a version for the browser that isn't there.
+	if got := strings.Fields(powershell(root + `$v=[IO.File]::ReadAllText("$root\current").Trim();
+@'
+const fs=require("fs"),path=require("path"),dir=process.argv[2];
+for(const name of fs.readdirSync(dir).sort()){
+	const file=path.join(dir,name,"package.json");
+	if(!fs.existsSync(file))continue;
+	const p=JSON.parse(fs.readFileSync(file,"utf8"));
+	if(p.browser&&!["",".js"].some((end)=>fs.existsSync(path.join(dir,name,p.browser+end))))console.log(p.publisher+"."+p.name);
+}
+'@|& "$root\$v\lib\node.exe" - "$root\$v\lib\vscode\extensions"|ForEach-Object{Say "$_ "}`)); !slices.Equal(got, editor.NodeExtensions) {
+		t.Errorf("the extensions without their version for the browser are %q, and NodeExtensions has %q", got, editor.NodeExtensions)
 	}
 	if _, err := eds.Dial(ctx, "pc"); !notRunning(err) {
 		t.Errorf("Dial before the start = %v", err)

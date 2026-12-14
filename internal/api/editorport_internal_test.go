@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
 )
 
@@ -147,8 +150,9 @@ func TestEditorCrossSite(t *testing.T) {
 	}
 }
 
-func TestAddLoadingStyle(t *testing.T) {
+func TestEditVSCodePage(t *testing.T) {
 	t.Parallel()
+	const settings = `<meta id="vscode-workbench-web-configuration" data-settings="{&quot;remoteAuthority&quot;:&quot;remote&quot;,&quot;productConfiguration&quot;:{&quot;codeServerVersion&quot;:&quot;4.145.2&quot;}}">`
 	vscode := "<!DOCTYPE html><html><head><style>x</style></head><body>" + startupFallback + "<h1>The editor failed to load</h1></div></body></html>"
 	big := "<html><head></head><body>" + startupFallback + strings.Repeat("x", maxEditorPage) + "</body></html>"
 	tests := []struct {
@@ -161,6 +165,8 @@ func TestAddLoadingStyle(t *testing.T) {
 	}{
 		{"VS Code's page", http.StatusOK, "text/html; charset=utf-8", "", vscode,
 			strings.Replace(vscode, "</head>", loadingStyle+"</head>", 1)},
+		{"VS Code's page with its settings", http.StatusOK, "text/html", "", strings.Replace(vscode, "</head>", settings+"</head>", 1),
+			strings.Replace(vscode, "</head>", strings.Replace(settings, "{&quot;codeServerVersion", "{"+extensionKinds()+"&quot;codeServerVersion", 1)+loadingStyle+"</head>", 1)},
 		{"another page", http.StatusOK, "text/html", "", "<html><head></head><body>hi</body></html>",
 			"<html><head></head><body>hi</body></html>"},
 		{"a script", http.StatusOK, "text/javascript", "", vscode, vscode},
@@ -177,7 +183,7 @@ func TestAddLoadingStyle(t *testing.T) {
 			if tt.encoding != "" {
 				res.Header.Set("Content-Encoding", tt.encoding)
 			}
-			if err := addLoadingStyle(res); err != nil {
+			if err := editVSCodePage(res); err != nil {
 				t.Fatal(err)
 			}
 			got, err := io.ReadAll(res.Body)
@@ -195,5 +201,19 @@ func TestAddLoadingStyle(t *testing.T) {
 				t.Errorf("ETag = %q after a change %v", res.Header.Get("ETag"), changed)
 			}
 		})
+	}
+}
+
+func TestExtensionKinds(t *testing.T) {
+	t.Parallel()
+	var got struct {
+		ExtensionKind map[string][]string `json:"extensionKind"`
+	}
+	settings := "{" + strings.TrimSuffix(html.UnescapeString(extensionKinds()), ",") + "}"
+	if err := json.Unmarshal([]byte(settings), &got); err != nil {
+		t.Fatalf("%s: %v", settings, err)
+	}
+	if len(got.ExtensionKind) != len(editor.NodeExtensions) || !slices.Equal(got.ExtensionKind["vscode.git-base"], []string{"workspace", "-web"}) {
+		t.Errorf("extension kinds = %v", got.ExtensionKind)
 	}
 }

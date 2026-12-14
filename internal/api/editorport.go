@@ -6,7 +6,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"log/slog"
@@ -62,7 +65,7 @@ func (h *handler) editorPort(accessID string) http.Handler {
 			// can set one that this one would get. code-server only reads its
 			// session cookie, which editorTransport sends if it needs one.
 			pr.Out.Header.Del("Cookie")
-			// A page comes uncompressed, so loadingStyle can go in it. It's a
+			// A page comes uncompressed, so editVSCodePage can change it. It's a
 			// few KB: what's large is the scripts it loads.
 			if opensPage(pr.In) {
 				pr.Out.Header.Set("Accept-Encoding", "identity")
@@ -72,7 +75,7 @@ func (h *handler) editorPort(accessID string) http.Handler {
 		ModifyResponse: func(res *http.Response) error {
 			res.Header.Del("Set-Cookie")
 			editorHeaders(res.Header)
-			return addLoadingStyle(res)
+			return editVSCodePage(res)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			editorHeaders(w.Header())
@@ -268,20 +271,46 @@ const loadingStyle = `<style>
 </style>
 `
 
+// productConfiguration is where the settings in VS Code's page, JSON in an
+// attribute, have those of the product.
+const productConfiguration = `&quot;productConfiguration&quot;:{`
+
+// extensionKinds goes in productConfiguration, and has VS Code run
+// editor.NodeExtensions on the machine only.
+//
+// VS Code turns off the extensions in a folder that isn't trusted yet. The
+// home has code-server in it, with the extensions it comes with, so when an
+// admin opened the home for the first time, VS Code ran their versions for
+// the browser instead. code-server doesn't have those, and VS Code doesn't
+// try an extension again, so Git didn't work until the admin trusted the
+// home and loaded the page again. Now they start once the home is trusted.
+var extensionKinds = sync.OnceValue(func() string {
+	kinds := map[string][]string{}
+	for _, id := range editor.NodeExtensions {
+		// VS Code adds "web" back unless "-web" says not to.
+		kinds[id] = []string{"workspace", "-web"}
+	}
+	b, err := json.Marshal(kinds)
+	if err != nil {
+		panic(fmt.Sprintf("api: write the extensions' kinds: %v", err))
+	}
+	return html.EscapeString(`"extensionKind":` + string(b) + ",")
+})
+
 // readCloser reads from one reader and closes another.
 type readCloser struct {
 	io.Reader
 	io.Closer
 }
 
-// maxEditorPage is the largest page addLoadingStyle reads. VS Code's is
+// maxEditorPage is the largest page editVSCodePage reads. VS Code's is
 // about 5 KB.
 const maxEditorPage = 1 << 20
 
-// addLoadingStyle puts loadingStyle in res if it's VS Code's page: a whole
-// HTML page, uncompressed, with startupFallback in it. Anything else passes
-// as it came.
-func addLoadingStyle(res *http.Response) error {
+// editVSCodePage puts loadingStyle and extensionKinds in res if it's VS
+// Code's page: a whole HTML page, uncompressed, with startupFallback in it.
+// Anything else passes as it came.
+func editVSCodePage(res *http.Response) error {
 	ct, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
 	if res.StatusCode != http.StatusOK || !strings.EqualFold(strings.TrimSpace(ct), "text/html") ||
 		res.Header.Get("Content-Encoding") != "" || res.ContentLength > maxEditorPage {
@@ -301,6 +330,7 @@ func addLoadingStyle(res *http.Response) error {
 	head := strings.Index(page, "</head>")
 	if head >= 0 && strings.Contains(page, startupFallback) {
 		page = page[:head] + loadingStyle + page[head:]
+		page = strings.Replace(page, productConfiguration, productConfiguration+extensionKinds(), 1)
 		res.Header.Del("ETag")
 	}
 	res.Body = io.NopCloser(strings.NewReader(page))
