@@ -164,7 +164,7 @@ func TestPowerShellHeartbeat(t *testing.T) {
 		} else {
 			ps = append(ps, append([]string{"-File", "agent.ps1"}, args...)...)
 		}
-		cmd := exec.CommandContext(t.Context(), pwsh, ps...) //nolint:gosec // G204: PowerShell is the one on PATH.
+		cmd := exec.CommandContext(t.Context(), pwsh, ps...)
 		// Windows PowerShell started from PowerShell 7 would get its PSModulePath, and fail to load its own modules.
 		cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") })
 		cmd.Env = append(cmd.Env, "BIELD_AGENT_CONF=nonexistent", "SERVER_URL=", "SECRET=")
