@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- An agent for Windows, `agent/agent.ps1`, which sends the same heartbeat as `agent.sh` from Windows PowerShell 5.1, with nothing to install. `-Print` shows what a machine would send. There's no install command for it yet ([#162](https://github.com/manasseh-fikadu/bield/issues/162)).
+
 ## 0.10.1 - 2026-12-15
 
 This release logs in to Windows machines over SSH, for the terminal, the file manager and VS Code in the browser. The agent and the database are unchanged.

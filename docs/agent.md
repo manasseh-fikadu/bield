@@ -60,6 +60,18 @@ A user service also needs a systemd session, which some logins don't start, such
 
 The agent reads `SERVER_URL`, `SECRET` and `INTERVAL` from its settings file. [The configuration reference](configuration.md#the-agent) lists them.
 
+## Windows
+
+On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none, and it doesn't read [AI usage](coding.md) yet.
+
+There's no install command for Windows yet, so the Agents page still shows Windows machines as **Not supported**. To see what a Windows machine would send, copy `agent/agent.ps1` from the Bield repository to it, and run this in PowerShell, in the folder you put it in:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
+```
+
+`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from `%APPDATA%\bield-agent\env`, with one `NAME=value` a line, which wins.
+
 ## The Agents page
 
 | State | What it means |

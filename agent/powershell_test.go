@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+
+package agent_test
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/manasseh-fikadu/bield/agent"
+	"github.com/manasseh-fikadu/bield/internal/usage"
+)
+
+// The fields of a heartbeat, which agent.sh and agent.ps1 both send.
+var (
+	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
+	metricFields    = []string{
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"procs", "swapTotal", "swapUsed", "temp", "uptime",
+	}
+)
+
+// checkHeartbeat fails the test unless out is a heartbeat with exactly the
+// fields above, each of the type Bield reads, and returns it.
+func checkHeartbeat(t *testing.T, out []byte) map[string]any {
+	t.Helper()
+	var beat map[string]any
+	if err := json.Unmarshal(out, &beat); err != nil {
+		t.Fatalf("the heartbeat isn't valid JSON: %v\n%.300s", err, out)
+	}
+	checkKeys(t, "heartbeat", beat, heartbeatFields)
+	if beat["v"] != 1.0 {
+		t.Errorf("v = %v, want 1", beat["v"])
+	}
+	if beat["agentVersion"] != agent.Version {
+		t.Errorf("agentVersion = %v, want %s", beat["agentVersion"], agent.Version)
+	}
+	for _, k := range []string{"hostname", "os", "osVersion", "kernel", "model", "arch"} {
+		if _, ok := beat[k].(string); !ok {
+			t.Errorf("%s = %#v, want a string", k, beat[k])
+		}
+	}
+	m, ok := beat["metrics"].(map[string]any)
+	if !ok {
+		t.Fatalf("metrics = %#v, want an object", beat["metrics"])
+	}
+	checkKeys(t, "metrics", m, metricFields)
+	for _, k := range metricFields {
+		switch v := m[k]; k {
+		case "load":
+			if l, ok := v.([]any); !ok || len(l) != 3 || slices.ContainsFunc(l, notNumber) {
+				t.Errorf("load = %#v, want three numbers or nulls", v)
+			}
+		case "battery":
+			b, ok := v.(map[string]any)
+			if v == nil || !ok {
+				if v != nil {
+					t.Errorf("battery = %#v, want an object or null", v)
+				}
+				continue
+			}
+			checkKeys(t, "battery", b, []string{"charging", "onAc", "pct"})
+			_, c := b["charging"].(bool)
+			_, a := b["onAc"].(bool)
+			if notNumber(b["pct"]) || b["pct"] == nil || !c || !a {
+				t.Errorf("battery = %v, want a number and two booleans", b)
+			}
+		default:
+			if notNumber(v) {
+				t.Errorf("%s = %#v, want a number or null", k, v)
+			}
+		}
+	}
+	if u := beat["usage"]; u != nil {
+		raw, err := json.Marshal(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := usage.ParseAgent(raw, time.Now(), 4); !ok {
+			t.Errorf("Bield can't read the usage: %s", raw)
+		}
+	}
+	return beat
+}
+
+func checkKeys(t *testing.T, what string, obj map[string]any, want []string) {
+	t.Helper()
+	if got := slices.Sorted(maps.Keys(obj)); !slices.Equal(got, want) {
+		t.Errorf("%s has the fields %v, want %v", what, got, want)
+	}
+}
+
+func notNumber(v any) bool {
+	_, ok := v.(float64)
+	return v != nil && !ok
+}
+
+// The fields checkHeartbeat wants are the ones agent.sh sends.
+func TestHeartbeat_shell(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("agent.sh runs on Linux and macOS")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	cmd := exec.CommandContext(t.Context(), bash, "agent.sh", "--print") //nolint:gosec // G204: bash is the one on PATH.
+	cmd.Env = append(os.Environ(), "BIELD_AGENT_CONF=/nonexistent", "SERVER_URL=https://bield.example.ts.net", "SECRET=not-a-real-secret")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("agent.sh --print: %v\n%s", err, out)
+	}
+	checkHeartbeat(t, out)
+}
+
+func TestPowerShellVersion(t *testing.T) {
+	t.Parallel()
+	script, err := os.ReadFile("agent.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\$AgentVersion = '([^']+)'\r?$`).FindSubmatch(script)
+	if m == nil || string(m[1]) != agent.Version {
+		t.Errorf("agent.ps1 has $AgentVersion %q, want %s as in agent.sh", m, agent.Version)
+	}
+	for i, b := range script {
+		if b > 0x7e || (b < 0x20 && b != '\n' && b != '\r') {
+			t.Fatalf("agent.ps1 has byte %#x at %d; keep it to ASCII, which Windows PowerShell reads the same in every code page", b, i)
+		}
+	}
+}
+
+// TestPowerShellHeartbeat runs agent.ps1 -Print in Windows PowerShell on
+// Windows. Elsewhere it runs it in PowerShell 7, pwsh, if this machine has
+// it, on the made-up Windows machine in testdata/windows.ps1.
+func TestPowerShellHeartbeat(t *testing.T) {
+	t.Parallel()
+	windows := runtime.GOOS == "windows"
+	name := "pwsh"
+	if windows {
+		name = "powershell.exe"
+	}
+	pwsh, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("PowerShell (%s) isn't installed", name)
+	}
+	run := func(fake bool, args ...string) ([]byte, int) {
+		t.Helper()
+		ps := []string{"-NoLogo", "-NoProfile", "-NonInteractive"}
+		if windows {
+			ps = append(ps, "-ExecutionPolicy", "Bypass")
+		}
+		if fake {
+			ps = append(ps, "-Command", ". ./testdata/windows.ps1; & ./agent.ps1 "+strings.Join(args, " ")+"; exit $LASTEXITCODE")
+		} else {
+			ps = append(ps, append([]string{"-File", "agent.ps1"}, args...)...)
+		}
+		cmd := exec.CommandContext(t.Context(), pwsh, ps...) //nolint:gosec // G204: PowerShell is the one on PATH.
+		// Windows PowerShell started from PowerShell 7 would get its PSModulePath, and fail to load its own modules.
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") })
+		cmd.Env = append(cmd.Env, "BIELD_AGENT_CONF=nonexistent", "SERVER_URL=", "SECRET=")
+		if !windows {
+			cmd.Env = append(cmd.Env, "PROCESSOR_ARCHITECTURE=AMD64")
+		}
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		code := 0
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			code = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if code == 0 && stderr.Len() > 0 {
+			t.Errorf("agent.ps1 %s wrote to stderr: %s", strings.Join(args, " "), stderr.String())
+		}
+		return out, code
+	}
+
+	out, code := run(!windows, "-Print")
+	if code != 0 {
+		t.Fatalf("agent.ps1 -Print = %d: %s", code, out)
+	}
+	beat := checkHeartbeat(t, out)
+	m, _ := beat["metrics"].(map[string]any)
+	if beat["os"] != "windows" || beat["hostname"] == "" || beat["arch"] == "" {
+		t.Errorf("os, hostname, arch = %q, %q, %q; want windows, the host name and the architecture", beat["os"], beat["hostname"], beat["arch"])
+	}
+	for _, k := range []string{"cpu", "cores", "memUsed", "memTotal", "diskUsed", "diskTotal", "uptime", "procs"} {
+		if m[k] == nil {
+			t.Errorf("%s is missing", k)
+		}
+	}
+	raw, err := json.Marshal(beat["usage"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, ok := usage.ParseAgent(raw, time.Now(), 4)
+	if !ok || len(u.Groups) == 0 || len(u.Procs) == 0 {
+		t.Fatalf("usage = %s, want the processes", raw)
+	}
+
+	if !windows {
+		// What testdata/windows.ps1 makes up.
+		const gib = 1 << 30
+		want := map[string]float64{
+			"cpu": 25, "cores": 4, "memUsed": 12 * gib, "memTotal": 16 * gib, "swapUsed": gib / 2, "swapTotal": 2 * gib,
+			"diskUsed": 300 * gib, "diskTotal": 500 * gib, "temp": 47.9, "procs": 4,
+		}
+		for k, v := range want {
+			if m[k] != v {
+				t.Errorf("%s = %v, want %v", k, m[k], v)
+			}
+		}
+		if up, _ := m["uptime"].(float64); up < 3590 || up > 3700 {
+			t.Errorf("uptime = %v, want about an hour", m["uptime"])
+		}
+		if b, err := json.Marshal(m["battery"]); err != nil || string(b) != `{"charging":false,"onAc":true,"pct":80}` {
+			t.Errorf("battery = %s, want 80%%, on AC and not charging", b)
+		}
+		info := []any{beat["osVersion"], beat["kernel"], beat["model"], beat["arch"]}
+		if want := []any{"Windows 11 Pro 24H2", "10.0.26100.2605", "Test PC", "x86_64"}; !slices.Equal(info, want) {
+			t.Errorf("osVersion, kernel, model, arch = %q, want %q", info, want)
+		}
+		groups := map[string][2]float64{}
+		for _, g := range u.Groups {
+			groups[g.Key] = [2]float64{g.CPU, float64(g.Procs)}
+		}
+		wantGroups := map[string][2]float64{
+			"other:chrome": {60, 2}, "service:Dnscache, NlaSvc": {2.5, 1}, "kernel:Kernel": {1, 1}, "other:newproc": {5, 1},
+		}
+		if len(groups) != len(wantGroups) {
+			t.Errorf("groups = %v, want %v", groups, wantGroups)
+		}
+		for k, v := range wantGroups {
+			if groups[k] != v {
+				t.Errorf("group %s has CPU and processes %v, want %v", k, groups[k], v)
+			}
+		}
+		for _, p := range u.Procs {
+			if p.PID == 101 && (p.Name != "chrome" || p.User != "alice" || p.CPU != 10 || !strings.HasSuffix(p.Cmd, "--type=renderer")) {
+				t.Errorf("process 101 = %+v, want chrome's renderer, alice's, at 10%%", p)
+			}
+			if p.PID == 300 && (p.Name != "newproc" || p.Cmd != "[newproc]" || p.CPU != 5) {
+				t.Errorf("process 300 = %+v, want newproc from its counter, at 5%%", p)
+			}
+		}
+		if u.Total == nil || u.Total.CPU != 68.5 || u.Total.Procs != 5 {
+			t.Errorf("total = %+v, want 68.5%% over 5 processes", u.Total)
+		}
+	}
+
+	if out, code := run(false, "--print"); code != 0 {
+		t.Errorf("agent.ps1 --print = %d: %s", code, out)
+	} else {
+		checkHeartbeat(t, out)
+	}
+	if _, code := run(false, "-Bogus"); code != 2 {
+		t.Errorf("agent.ps1 -Bogus = %d, want 2", code)
+	}
+	if _, code := run(false, "-Once"); code != 1 {
+		t.Errorf("agent.ps1 -Once without SERVER_URL = %d, want 1", code)
+	}
+}
