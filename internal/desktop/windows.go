@@ -44,9 +44,15 @@ const ReasonNoGuacd = "Bield opens the desktops of Windows machines through guac
 	"Run guacd next to Bield and start Bield with --guacd"
 
 // ReasonNoRDP says why a Windows machine's desktop can't open when nothing
-// answers on its Remote Desktop port.
-const ReasonNoRDP = "Remote Desktop isn't answering on this machine. Turn it on in Windows' Settings, under System, then Remote Desktop " +
-	"(Windows Pro, Enterprise or Server), and check that Windows Firewall lets the tailnet reach port 3389"
+// answers on its Remote Desktop port, which is what Windows Home does.
+const ReasonNoRDP = "Remote Desktop isn't answering on this machine. " + NoteWindowsEdition + " " +
+	"On those, turn it on in Windows' Settings, under System, then Remote Desktop, " +
+	"and check that Windows Firewall lets the tailnet reach port 3389"
+
+// NoteWindowsEdition says which editions of Windows can host Remote Desktop.
+// Bield can't tell a machine's edition, so the Desktop card says the same
+// under Open desktop for every Windows machine whose desktop is ready.
+const NoteWindowsEdition = "Windows Home can't host Remote Desktop: it needs Windows Pro, Enterprise, Education or Server."
 
 // DialRDP connects to Remote Desktop at addr over the tailnet. Why it can't
 // is an *UnavailableError.

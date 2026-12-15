@@ -341,8 +341,13 @@ func TestDesktop_windowsStatus(t *testing.T) {
 		t.Parallel()
 		e := newWindowsEnv(t, true)
 		e.rdp = nil
-		if got := e.desktop(t); got.State != api.DesktopStateUnavailable || got.Reason != desktop.ReasonNoRDP {
+		got := e.desktop(t)
+		if got.State != api.DesktopStateUnavailable || got.Reason != desktop.ReasonNoRDP || got.Session != "windows" {
 			t.Errorf("desktop = %+v", got)
+		}
+		// Windows Home has no Remote Desktop to answer, so the reason says so.
+		if !strings.Contains(got.Reason, "Windows Home can't host Remote Desktop") {
+			t.Errorf("reason = %q, want it to say Windows Home can't host Remote Desktop", got.Reason)
 		}
 	})
 	t.Run("guacd isn't running", func(t *testing.T) {
