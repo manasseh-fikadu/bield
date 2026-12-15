@@ -312,6 +312,13 @@
 					</p>
 				{/if}
 				{#if desktop.session === 'windows' && desktop.state === 'ready'}
+					<!-- Bield can't tell the edition. When Remote Desktop doesn't answer, the reason says the same. -->
+					<p class="text-[12px] text-fg-subtle">
+						Windows Home can't host Remote Desktop: it needs Windows Pro, Enterprise, Education or
+						Server.
+					</p>
+				{/if}
+				{#if desktop.session === 'windows' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
 						Opening it asks for the name and password of an account on the machine, which Windows
 						checks. Bield doesn't keep them. Windows locks the machine's own screen while it's open.

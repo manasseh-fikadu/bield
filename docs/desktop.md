@@ -200,8 +200,8 @@ A Windows machine's desktop is its Remote Desktop, which speaks RDP. Bield reach
 
 What it needs:
 
-- **Windows Pro, Enterprise, Education or Server.** Windows Home can't be a Remote Desktop host.
-- **Remote Desktop on**, in **Settings → System → Remote Desktop**. Turning it on adds a Windows Firewall rule for port 3389. If the card says Remote Desktop isn't answering, check that the rule is on for the network profile of the Tailscale adapter.
+- **Windows Pro, Enterprise, Education or Server.** Windows Home can't be a Remote Desktop host. Bield can't tell the edition, so the Desktop card says so under **Open desktop**, and in the reason it gives when Remote Desktop doesn't answer on port 3389, which is what Home does.
+- **Remote Desktop on**, in **Settings → System → Remote Desktop**. Turning it on adds a Windows Firewall rule for port 3389. If the card says Remote Desktop isn't answering on a machine that isn't Home, check that the rule is on for the network profile of the Tailscale adapter.
 - **An account on the machine with a password.** Sign in with its name, such as `alice`, `DOMAIN\alice` or a Microsoft account's email, and its password, not a PIN. An account set to sign in only with Windows Hello can't sign in over Remote Desktop.
 - **guacd on Bield's machine**, and Bield started with `--guacd 127.0.0.1:4822` (or `BIELD_GUACD`). See below.
 - **The desktop turned on** for the machine, by an admin, as for any other.
