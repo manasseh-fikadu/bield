@@ -347,11 +347,19 @@ function Send-Heartbeat {
       return $false
     }
   }
-  $script:Status = [int]$resp.StatusCode
-  $reader = New-Object IO.StreamReader($resp.GetResponseStream())
-  $text = $reader.ReadToEnd()
-  $reader.Close()
-  $resp.Close()
+  # An answer can break off halfway, which counts as not reaching the hub, as with curl in agent.sh.
+  $code = [int]$resp.StatusCode
+  try {
+    $reader = New-Object IO.StreamReader($resp.GetResponseStream())
+    $text = $reader.ReadToEnd()
+    $reader.Close()
+  } catch {
+    Write-Log "heartbeat failed: couldn't read the answer from $ServerUrl"
+    return $false
+  } finally {
+    $resp.Close()
+  }
+  $script:Status = $code
   if ($script:Status -ge 200 -and $script:Status -lt 300) { return $true }
   # Bield's errors look like {"error":"..."}, and may have the coding key after the message.
   $msg = $text
@@ -366,8 +374,10 @@ if ($Mode -eq 'print') {
 }
 
 # Settings come from the environment, and the settings file, if there is one, wins, as in agent.sh.
+# It's in the local AppData, not the roaming one, so the secret, which belongs to this machine,
+# doesn't follow the account to other machines.
 $Conf = $env:BIELD_AGENT_CONF
-if (-not $Conf) { $Conf = [IO.Path]::Combine([Environment]::GetFolderPath('ApplicationData'), 'bield-agent', 'env') }
+if (-not $Conf) { $Conf = [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'), 'bield-agent', 'env') }
 $Settings = @{ SERVER_URL = $env:SERVER_URL; SECRET = $env:SECRET; INTERVAL = $env:INTERVAL }
 if (Test-Path -LiteralPath $Conf -PathType Leaf) {
   foreach ($line in Get-Content -LiteralPath $Conf) {

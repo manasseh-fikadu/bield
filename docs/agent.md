@@ -70,7 +70,7 @@ There's no install command for Windows yet, so the Agents page still shows Windo
 powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 ```
 
-`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from `%APPDATA%\bield-agent\env`, with one `NAME=value` a line, which wins.
+`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from `%LOCALAPPDATA%\bield-agent\env`, with one `NAME=value` a line, which wins.
 
 ## The Agents page
 

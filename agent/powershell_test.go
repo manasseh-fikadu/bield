@@ -3,15 +3,20 @@
 package agent_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,49 +144,68 @@ func TestPowerShellVersion(t *testing.T) {
 	}
 }
 
-// TestPowerShellHeartbeat runs agent.ps1 -Print in Windows PowerShell on
-// Windows. Elsewhere it runs it in PowerShell 7, pwsh, if this machine has
-// it, on the made-up Windows machine in testdata/windows.ps1.
-func TestPowerShellHeartbeat(t *testing.T) {
-	t.Parallel()
-	windows := runtime.GOOS == "windows"
+// powerShell finds Windows PowerShell on Windows, and PowerShell 7, pwsh,
+// elsewhere, or skips the test.
+func powerShell(t *testing.T) string {
+	t.Helper()
 	name := "pwsh"
-	if windows {
+	if runtime.GOOS == "windows" {
 		name = "powershell.exe"
 	}
 	pwsh, err := exec.LookPath(name)
 	if err != nil {
 		t.Skipf("PowerShell (%s) isn't installed", name)
 	}
+	return pwsh
+}
+
+// runPowerShell runs agent.ps1 with args and env, on the made-up Windows
+// machine in testdata/windows.ps1 if fake is set, and returns what it wrote
+// and its exit code.
+func runPowerShell(ctx context.Context, t *testing.T, pwsh string, fake bool, env []string, args ...string) (stdout []byte, stderr string, code int) {
+	t.Helper()
+	windows := runtime.GOOS == "windows"
+	ps := []string{"-NoLogo", "-NoProfile", "-NonInteractive"}
+	if windows {
+		ps = append(ps, "-ExecutionPolicy", "Bypass")
+	}
+	if fake {
+		ps = append(ps, "-Command", ". ./testdata/windows.ps1; & ./agent.ps1 "+strings.Join(args, " ")+"; exit $LASTEXITCODE")
+	} else {
+		ps = append(ps, append([]string{"-File", "agent.ps1"}, args...)...)
+	}
+	cmd := exec.CommandContext(ctx, pwsh, ps...)
+	cmd.WaitDelay = 5 * time.Second
+	// Windows PowerShell started from PowerShell 7 would get its PSModulePath, and fail to load its own modules.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") })
+	cmd.Env = append(cmd.Env, "BIELD_AGENT_CONF=nonexistent", "SERVER_URL=", "SECRET=")
+	if !windows {
+		cmd.Env = append(cmd.Env, "PROCESSOR_ARCHITECTURE=AMD64")
+	}
+	cmd.Env = append(cmd.Env, env...)
+	var errOut strings.Builder
+	cmd.Stderr = &errOut
+	out, err := cmd.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return out, errOut.String(), code
+}
+
+// TestPowerShellHeartbeat runs agent.ps1 -Print in Windows PowerShell on
+// Windows. Elsewhere it runs it in PowerShell 7, pwsh, if this machine has
+// it, on the made-up Windows machine in testdata/windows.ps1.
+func TestPowerShellHeartbeat(t *testing.T) {
+	t.Parallel()
+	windows := runtime.GOOS == "windows"
+	pwsh := powerShell(t)
 	run := func(fake bool, args ...string) ([]byte, int) {
 		t.Helper()
-		ps := []string{"-NoLogo", "-NoProfile", "-NonInteractive"}
-		if windows {
-			ps = append(ps, "-ExecutionPolicy", "Bypass")
-		}
-		if fake {
-			ps = append(ps, "-Command", ". ./testdata/windows.ps1; & ./agent.ps1 "+strings.Join(args, " ")+"; exit $LASTEXITCODE")
-		} else {
-			ps = append(ps, append([]string{"-File", "agent.ps1"}, args...)...)
-		}
-		cmd := exec.CommandContext(t.Context(), pwsh, ps...)
-		// Windows PowerShell started from PowerShell 7 would get its PSModulePath, and fail to load its own modules.
-		cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") })
-		cmd.Env = append(cmd.Env, "BIELD_AGENT_CONF=nonexistent", "SERVER_URL=", "SECRET=")
-		if !windows {
-			cmd.Env = append(cmd.Env, "PROCESSOR_ARCHITECTURE=AMD64")
-		}
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		code := 0
-		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-			code = exit.ExitCode()
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		if code == 0 && stderr.Len() > 0 {
-			t.Errorf("agent.ps1 %s wrote to stderr: %s", strings.Join(args, " "), stderr.String())
+		out, stderr, code := runPowerShell(t.Context(), t, pwsh, fake, nil, args...)
+		if code == 0 && stderr != "" {
+			t.Errorf("agent.ps1 %s wrote to stderr: %s", strings.Join(args, " "), stderr)
 		}
 		return out, code
 	}
@@ -269,5 +293,47 @@ func TestPowerShellHeartbeat(t *testing.T) {
 	}
 	if _, code := run(false, "-Once"); code != 1 {
 		t.Errorf("agent.ps1 -Once without SERVER_URL = %d, want 1", code)
+	}
+}
+
+// TestPowerShellCutOffAnswer checks that agent.ps1 keeps sending heartbeats
+// after an answer from the hub breaks off halfway, as agent.sh does.
+func TestPowerShellCutOffAnswer(t *testing.T) {
+	t.Parallel()
+	pwsh := powerShell(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	var beats atomic.Int32
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		if beats.Add(1) >= 2 {
+			// It's still going, which is all this test wants to know.
+			cancel()
+		}
+		// Promise 100 bytes, send a few and hang up.
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		if _, err := buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"coding\""); err != nil {
+			t.Error(err)
+		}
+		if err := buf.Flush(); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer hub.Close()
+
+	env := []string{"SERVER_URL=" + hub.URL, "SECRET=not-a-real-secret", "INTERVAL=1"}
+	_, stderr, _ := runPowerShell(ctx, t, pwsh, runtime.GOOS != "windows", env)
+	if n := beats.Load(); n < 2 {
+		t.Fatalf("agent.ps1 sent %d heartbeats after a cut-off answer, want it to keep going: %s", n, stderr)
+	}
+	if !strings.Contains(stderr, "heartbeat failed: couldn't read the answer from "+hub.URL) {
+		t.Errorf("stderr = %q, want it to say it couldn't read the answer", stderr)
 	}
 }
