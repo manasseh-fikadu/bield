@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.10.1 - 2026-12-15
+
+This release logs in to Windows machines over SSH, for the terminal, the file manager and VS Code in the browser. It has been run on Windows Server 2022 and 2025, but not on Windows 10 or 11. The agent and the database are unchanged.
+
 ### Added
 
 - Bield logs in to Windows machines over SSH, through Windows's own OpenSSH Server, for the terminal and the file manager. The SSH access card shows the PowerShell commands that turn on OpenSSH Server and add Bield's key, for an administrator's account or any other. Bield runs Windows PowerShell there, and a folder downloads as a `.zip` ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
