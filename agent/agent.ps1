@@ -347,12 +347,15 @@ function Send-Heartbeat {
       return $false
     }
   }
-  # An answer can break off halfway, which counts as not reaching the hub, as with curl in agent.sh.
   $code = [int]$resp.StatusCode
+  # An answer can break off halfway, which counts as not reaching the hub, as with curl in agent.sh.
+  # Windows PowerShell's .NET Framework doesn't throw when it does, and hands back what came, so
+  # compare it with the length the hub promised.
   try {
-    $reader = New-Object IO.StreamReader($resp.GetResponseStream())
-    $text = $reader.ReadToEnd()
-    $reader.Close()
+    $buf = New-Object IO.MemoryStream
+    $resp.GetResponseStream().CopyTo($buf)
+    if ($resp.ContentLength -ge 0 -and $buf.Length -ne $resp.ContentLength) { throw 'the answer broke off' }
+    $text = [Text.Encoding]::UTF8.GetString($buf.ToArray())
   } catch {
     Write-Log "heartbeat failed: couldn't read the answer from $ServerUrl"
     return $false
