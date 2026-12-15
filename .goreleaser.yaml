@@ -88,11 +88,12 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release opens a Windows machine's desktop in the browser ([#117](https://github.com/manasseh-fikadu/bield/issues/117)). It hasn't been tried on a real Windows machine yet, only on a Linux Remote Desktop server, so please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/117).
+    This release logs in to Windows machines over SSH, for the terminal, the file manager and VS Code in the browser ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
 
-    - **Windows desktops** open through the machine's own Remote Desktop, over the tailnet, with no SSH and nothing to install on Windows. An admin signs in with an account on the machine, and Bield doesn't keep the name or password. It needs Windows Pro, Enterprise, Education or Server, with Remote Desktop on. Opening, closing and wrong passwords go in the activity log.
-    - **It's off until you set it up.** Bield talks to Remote Desktop through guacd, Apache Guacamole's proxy, which you run next to Bield and set with `--guacd` or `BIELD_GUACD`. See [Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#windows) for the command. Keep guacd on `127.0.0.1`, since anyone who can reach it can make it connect anywhere.
-    - **golang.org/x/net** v0.64.0, which fixes [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), and **golang.org/x/crypto** v0.60.0.
+    - **SSH to Windows** goes through Windows's own OpenSSH Server. The SSH access card shows the PowerShell commands that turn it on and add Bield's key, for an administrator's account or any other. Bield runs Windows PowerShell there, whatever the account's default shell is. See [Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/ssh.md#windows).
+    - **The terminal and the file manager** work on Windows. A folder downloads as a `.zip`. Windows has no tmux, so a terminal ends with its tab, and there's no disks list or **Stopping what runs** there yet.
+    - **VS Code in the browser** works on Windows on x86-64. Windows OpenSSH can't forward sockets, so code-server listens on a port of `127.0.0.1`, with a new token and certificate for each start, so other users of the machine can't use it or stand in for it. See [On a Windows machine](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/vscode.md#on-a-windows-machine).
+    - **VS Code's own extensions**, such as Git, GitHub, JSON and npm, load as soon as you trust the home folder, on every system. The first time you opened it, they stayed off until you reloaded the page ([#169](https://github.com/manasseh-fikadu/bield/issues/169)).
 
     The agent and the database are unchanged.
 
@@ -100,19 +101,13 @@ release:
 
     ### What has been run
 
-    - Go tests: the Guacamole protocol, the sign-in and its one-use token, the bridge to the browser against a stub guacd, who can open a desktop, the activity log lines, and the new flag.
-    - The bridge through guacd 1.6.0 in Docker to an xrdp server in a Linux container: signing in, getting the picture, sending a key, and the activity log.
-    - Guacamole's JavaScript client against the same setup in headless Chromium and Firefox, on a test page rather than in Bield's own.
+    - Go tests against Windows's own OpenSSH Server and Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip.
+    - VS Code on both: installing, starting, staying up after the SSH session ends, the page, its WebSocket with and without the token, stopping and removing.
+    - VS Code in Chromium on Windows Server 2025, as an administrator and as another account: the page opened and its terminal ran as that account.
+    - The extensions fix in Chromium on Linux, with a fresh code-server 4.145.2 in a folder that has code-server in it.
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
 
-    ### What has not been run
-
-    - A real Windows machine: signing in with a local, domain or Microsoft account, a wrong password, and following the window's size.
-    - Bield's own desktop page with guacd behind it.
-    - guacd next to Bield in Docker, and with Bield running its own Tailscale node.
-    - What the [v0.9.1 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.9.1) list under "What has not been run".
-
-    Terminals, files and metrics for Windows machines, the desktop of Windows Home, and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    Metrics and the agent for Windows machines, the desktop of Windows Home, and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
     ## Install
 

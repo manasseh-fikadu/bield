@@ -1,8 +1,12 @@
 # Changelog
 
-What changed in each release of Bield, newest first. The [changelog page](https://manasseh-fikadu.github.io/bield/changelog/) shows them all from this file. The release notes on [GitHub](https://github.com/manasseh-fikadu/bield/releases) also say what has been run and what hasn't.
+What changed in each release of Bield, newest first. The [changelog page](https://manasseh-fikadu.github.io/bield/changelog/) shows them all from this file. The release notes on [GitHub](https://github.com/manasseh-fikadu/bield/releases) also say what has been run.
 
 ## Unreleased
+
+## 0.10.1 - 2026-12-15
+
+This release logs in to Windows machines over SSH, for the terminal, the file manager and VS Code in the browser. The agent and the database are unchanged.
 
 ### Added
 
