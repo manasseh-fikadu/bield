@@ -181,6 +181,9 @@ func (h *handler) routes(rt *router) {
 	rt.write("PUT /api/devices/{id}/coding", h.setDeviceCoding)
 	rt.read("GET /api/coding", viewers, h.fleetCoding)
 	rt.write("POST /api/coding/watch", h.watchAllCoding)
+	// The live threads of the coding tools, whose titles, projects, tmux
+	// sessions and processes are for admins, as project names are.
+	rt.read("GET /api/threads", viewers, h.listThreads)
 	rt.write("DELETE /api/devices/{id}/agent", h.revokeAgent)
 	rt.write("POST /api/devices/{id}/agent/install", h.installAgent)
 	rt.write("POST /api/devices/{id}/agent/uninstall", h.uninstallAgent)

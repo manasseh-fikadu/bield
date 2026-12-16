@@ -1,13 +1,19 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/manasseh-fikadu/bield/internal/store"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 )
 
 // maxThreadsReport is the largest full report of threads Bield reads: 100
@@ -114,4 +120,107 @@ func (h *handler) hubBeat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.writeJSON(w, r, http.StatusOK, reply)
+}
+
+// threadsSince is the first agent that reports threads.
+const threadsSince = "v1.6.0"
+
+// listThreads answers GET /api/threads with the threads of every machine. A
+// viewer's titles are the tool and the start of the ID, and q only searches
+// those, so it can't find out a title or project it isn't shown.
+func (h *handler) listThreads(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	state, tool, device := q.Get("state"), q.Get("tool"), q.Get("device")
+	search := strings.ToLower(q.Get("q"))
+	if state != "" && state != threads.Working && state != threads.Waiting && state != threads.Idle {
+		h.writeJSON(w, r, http.StatusBadRequest, ErrorBody{Error: "the state must be working, waiting or idle"})
+		return
+	}
+	admin := callerOf(r).level >= admins
+	out := ThreadList{Devices: []ThreadDevice{}, Threads: []Thread{}}
+	p := h.opts.Feed.fresh(r.Context())
+	if p == nil {
+		h.writeJSON(w, r, http.StatusOK, out)
+		return
+	}
+	watched, err := h.opts.Store.CodingDevices(r.Context())
+	if err != nil {
+		h.fail(w, r, "read the devices that coding tools are watched on", err)
+		return
+	}
+	now := time.Now()
+	seen := map[string]bool{}
+	for _, d := range p.snap.Devices {
+		_, key, ok := h.deviceByID(d.ID)
+		if !ok || seen[key] {
+			continue
+		}
+		v, reports := h.opts.Threads.Device(key, now)
+		if d.Agent == nil && (!d.Self || !watched[key] && !reports) {
+			continue
+		}
+		seen[key] = true
+		td := ThreadDevice{ID: d.ID, Name: d.Name, OS: d.OS, Reporting: reports && !v.Stale, Stale: reports && v.Stale, LeftOut: v.LeftOut}
+		if reports {
+			td.LastReport = timePtr(v.SeenAt)
+		}
+		switch {
+		case reports:
+		case d.OS == "windows":
+			td.Reason = NoThreadsWindows
+		case !watched[key]:
+			td.Reason = NoThreadsWatchOff
+		case d.Agent != nil && d.Agent.Version != "" && semver.Compare("v"+d.Agent.Version, threadsSince) < 0:
+			td.Reason = NoThreadsAgentTooOld
+		}
+		if td.Reporting {
+			out.Counts.Machines++
+		}
+		out.Devices = append(out.Devices, td)
+		for _, t := range v.Threads {
+			if !v.Stale {
+				switch t.State {
+				case threads.Working:
+					out.Counts.Working++
+				case threads.Waiting:
+					out.Counts.Waiting++
+				case threads.Idle:
+					out.Counts.Idle++
+				}
+			}
+			title := threadTitle(t, admin)
+			found := search == "" || strings.Contains(strings.ToLower(title), search) ||
+				admin && strings.Contains(strings.ToLower(t.Project), search)
+			if !found || state != "" && t.State != state || tool != "" && t.Tool != tool || device != "" && d.ID != device {
+				continue
+			}
+			out.Threads = append(out.Threads, Thread{
+				DeviceID: d.ID, ID: t.ID, Tool: t.Tool, State: t.State,
+				StartedAt: timePtr(t.StartedAt), LastActivityAt: t.LastActivityAt, Stale: v.Stale,
+				Title: title, Project: t.Project, Tmux: t.Tmux, PID: t.PID,
+			})
+		}
+	}
+	slices.SortFunc(out.Threads, func(a, b Thread) int {
+		return cmp.Or(b.LastActivityAt.Compare(a.LastActivityAt), cmp.Compare(a.DeviceID, b.DeviceID),
+			cmp.Compare(a.Tool, b.Tool), cmp.Compare(a.ID, b.ID))
+	})
+	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// threadTitle is the title of a thread that a caller sees: what the tool
+// calls it, or else its project and the start of its ID, for an admin, and
+// the tool and the start of its ID for a viewer, who doesn't see titles or
+// projects.
+func threadTitle(t threads.Thread, admin bool) string {
+	id := t.ID[:min(8, len(t.ID))]
+	switch {
+	case !admin:
+		return t.Tool + " · " + id
+	case t.Title != "":
+		return t.Title
+	case t.Project != "":
+		return t.Project + " · " + id
+	}
+	return t.Tool + " · " + id
 }

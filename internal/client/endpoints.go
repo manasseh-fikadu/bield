@@ -312,6 +312,26 @@ func (c *Client) WatchAllCoding(ctx context.Context, on bool) (w api.WatchedCodi
 	return w, c.do(ctx, http.MethodPost, "/api/coding/watch", nil, api.WatchAllCoding{Enabled: on}, &w)
 }
 
+// ThreadsQuery picks threads. Its zero value picks all of them.
+type ThreadsQuery struct {
+	// State is working, waiting or idle, Tool a coding tool, such as claude,
+	// and Device a device's ID. Q picks those whose title or project has it
+	// in.
+	State, Tool, Device, Q string
+}
+
+// Threads returns the live threads of the coding tools on every machine, the
+// newest activity first.
+func (c *Client) Threads(ctx context.Context, t ThreadsQuery) (l api.ThreadList, err error) {
+	q := url.Values{}
+	for k, v := range map[string]string{"state": t.State, "tool": t.Tool, "device": t.Device, "q": t.Q} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	return l, c.do(ctx, http.MethodGet, "/api/threads", q, nil, &l)
+}
+
 // ChangeSettings changes the settings it names, and returns all of them.
 func (c *Client) ChangeSettings(ctx context.Context, in api.ChangeSettings) (s api.SettingsView, err error) {
 	return s, c.do(ctx, http.MethodPatch, "/api/settings", nil, in, &s)

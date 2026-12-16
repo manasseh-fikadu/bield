@@ -3225,3 +3225,81 @@ type DesktopRemove struct {
 	// Output is the end of what the package manager printed.
 	Output string `json:"output,omitempty"`
 }
+
+// ThreadList is the response to GET /api/threads?state=&tool=&device=&q=, the
+// live threads of the coding tools on every machine whose agent reports them:
+// Claude Code, Codex, OpenCode and Pi sessions. state (working, waiting or
+// idle), tool and device pick some of them, and q those whose title or
+// project has it in, which for a viewer is only the title a viewer sees.
+type ThreadList struct {
+	// Counts are of every thread that isn't stale, whatever picks some.
+	Counts  ThreadCounts   `json:"counts"`
+	Devices []ThreadDevice `json:"devices"`
+	// Threads are the newest activity first.
+	Threads []Thread `json:"threads"`
+}
+
+// ThreadCounts counts the threads in each state, and the machines whose
+// threads are up to date.
+type ThreadCounts struct {
+	Working  int `json:"working"`
+	Waiting  int `json:"waiting"`
+	Idle     int `json:"idle"`
+	Machines int `json:"machines"`
+}
+
+// NoThreads is why a device's threads aren't reported.
+type NoThreads string
+
+// The values of NoThreads.
+const (
+	// NoThreadsWatchOff is a device an admin hasn't turned on watching AI
+	// tools for.
+	NoThreadsWatchOff NoThreads = "watch-off"
+	// NoThreadsAgentTooOld is an agent older than 1.6.0.
+	NoThreadsAgentTooOld NoThreads = "agent-too-old"
+	// NoThreadsWindows is a Windows machine, which has no threads.
+	NoThreadsWindows NoThreads = "windows"
+)
+
+// ThreadDevice is a machine with an agent, or the machine Bield runs on if it
+// watches its coding tools, and whether its threads are reported.
+type ThreadDevice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	OS   string `json:"os"`
+	// Reporting says its agent reports its threads and isn't stale. Stale
+	// says the agent went quiet, so its threads may be gone: they're dropped
+	// an hour after.
+	Reporting bool `json:"reporting"`
+	Stale     bool `json:"stale"`
+	// LastReport is when the latest heartbeat with its threads came.
+	LastReport *time.Time `json:"lastReport,omitempty"`
+	// LeftOut is how many threads the agent left out of its report, past the
+	// most it sends.
+	LeftOut int `json:"leftOut,omitempty"`
+	// Reason says why it doesn't report, if it isn't known to.
+	Reason NoThreads `json:"reason,omitempty"`
+}
+
+// Thread is one live session of a coding tool.
+type Thread struct {
+	DeviceID string `json:"deviceId"`
+	// ID is the tool's session ID.
+	ID   string `json:"id"`
+	Tool string `json:"tool"`
+	// State is working, waiting or idle.
+	State          string     `json:"state"`
+	StartedAt      *time.Time `json:"startedAt,omitempty"`
+	LastActivityAt time.Time  `json:"lastActivityAt"`
+	Stale          bool       `json:"stale"`
+	// Title is what the tool calls it, or the project folder and the first 8
+	// characters of the ID if it has none. A viewer gets the tool and the
+	// first 8 characters of the ID instead.
+	Title string `json:"title"`
+	// Project is the folder it runs in, Tmux the tmux session and window it's
+	// in, such as work:2, and PID its process.
+	Project string `json:"project" bield:"secret"`
+	Tmux    string `json:"tmux,omitempty" bield:"secret"`
+	PID     int    `json:"pid,omitempty" bield:"secret"`
+}

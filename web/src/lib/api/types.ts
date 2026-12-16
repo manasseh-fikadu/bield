@@ -4539,3 +4539,111 @@ export interface DesktopRemove {
    */
   output?: string;
 }
+/**
+ * ThreadList is the response to GET /api/threads?state=&tool=&device=&q=, the
+ * live threads of the coding tools on every machine whose agent reports them:
+ * Claude Code, Codex, OpenCode and Pi sessions. state (working, waiting or
+ * idle), tool and device pick some of them, and q those whose title or
+ * project has it in, which for a viewer is only the title a viewer sees.
+ */
+export interface ThreadList {
+  /**
+   * Counts are of every thread that isn't stale, whatever picks some.
+   */
+  counts: ThreadCounts;
+  devices: ThreadDevice[];
+  /**
+   * Threads are the newest activity first.
+   */
+  threads: Thread[];
+}
+/**
+ * ThreadCounts counts the threads in each state, and the machines whose
+ * threads are up to date.
+ */
+export interface ThreadCounts {
+  working: number /* int */;
+  waiting: number /* int */;
+  idle: number /* int */;
+  machines: number /* int */;
+}
+/**
+ * NoThreads is why a device's threads aren't reported.
+ */
+/**
+ * NoThreadsWatchOff is a device an admin hasn't turned on watching AI
+ * tools for.
+ */
+export const NoThreadsWatchOff = "watch-off";
+/**
+ * NoThreadsAgentTooOld is an agent older than 1.6.0.
+ */
+export const NoThreadsAgentTooOld = "agent-too-old";
+/**
+ * NoThreadsWindows is a Windows machine, which has no threads.
+ */
+export const NoThreadsWindows = "windows";
+/**
+ * The values of NoThreads.
+ */
+export type NoThreads = typeof NoThreadsWatchOff | typeof NoThreadsAgentTooOld | typeof NoThreadsWindows;
+/**
+ * ThreadDevice is a machine with an agent, or the machine Bield runs on if it
+ * watches its coding tools, and whether its threads are reported.
+ */
+export interface ThreadDevice {
+  id: string;
+  name: string;
+  os: string;
+  /**
+   * Reporting says its agent reports its threads and isn't stale. Stale
+   * says the agent went quiet, so its threads may be gone: they're dropped
+   * an hour after.
+   */
+  reporting: boolean;
+  stale: boolean;
+  /**
+   * LastReport is when the latest heartbeat with its threads came.
+   */
+  lastReport?: string /* RFC 3339 */;
+  /**
+   * LeftOut is how many threads the agent left out of its report, past the
+   * most it sends.
+   */
+  leftOut?: number /* int */;
+  /**
+   * Reason says why it doesn't report, if it isn't known to.
+   */
+  reason?: NoThreads;
+}
+/**
+ * Thread is one live session of a coding tool.
+ */
+export interface Thread {
+  deviceId: string;
+  /**
+   * ID is the tool's session ID.
+   */
+  id: string;
+  tool: string;
+  /**
+   * State is working, waiting or idle.
+   */
+  state: string;
+  startedAt?: string /* RFC 3339 */;
+  lastActivityAt: string /* RFC 3339 */;
+  stale: boolean;
+  /**
+   * Title is what the tool calls it, or the project folder and the first 8
+   * characters of the ID if it has none. A viewer gets the tool and the
+   * first 8 characters of the ID instead.
+   */
+  title: string;
+  /**
+   * Project is the folder it runs in, Tmux the tmux session and window it's
+   * in, such as work:2, and PID its process.
+   */
+  project: string;
+  tmux?: string;
+  pid?: number /* int */;
+}

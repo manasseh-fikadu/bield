@@ -4,14 +4,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/agent"
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
@@ -233,4 +236,146 @@ func TestThreads_hubRevokedOnTheWay(t *testing.T) {
 	if rec := <-done; rec.Code != http.StatusUnauthorized {
 		t.Errorf("the heartbeat = %d %s, want 401", rec.Code, rec.Body)
 	}
+}
+
+// GET /api/threads lists every machine's threads, and says why a machine
+// with an agent doesn't report them. As with project names (#73), a viewer
+// gets neither the titles, projects, tmux sessions nor processes, and can't
+// search them.
+func TestListThreads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := testStore(t)
+		synctest.Wait()
+		tn := testTailnet()
+		status, _ := tn.Status(t.Context())
+		for i, osName := range []string{"linux", "linux", "windows", "macOS"} {
+			status.Peers[i].OS = osName
+		}
+		tn.SetStatus(*status)
+		opts := withStore(t, tn, st, api.Options{Threads: threads.NewStore()})
+		h := api.New(opts)
+		// The laptop reports; the phone's agent is too old; the server is on
+		// Windows; the tablet isn't watched.
+		for _, d := range []struct {
+			name    string
+			ip      netip.Addr
+			version string
+			watched bool
+		}{
+			{"laptop", laptopIP, agent.Version, true},
+			{"phone", phoneIP, "1.5.1", true},
+			{"server", serverIP, agent.Version, true},
+			{"tablet", tabletIP, agent.Version, false},
+		} {
+			secret := enrolled(t, st, d.name)
+			if err := st.SetCoding(t.Context(), d.name, d.watched); err != nil {
+				t.Fatal(err)
+			}
+			body := strings.Replace(laptopBeat, `"agentVersion":"`+agent.Version, `"agentVersion":"`+d.version, 1)
+			if rec := sendBeat(t, h, d.ip, secret, body); rec.Code/100 != 2 {
+				t.Fatalf("%s's heartbeat = %d %s", d.name, rec.Code, rec.Body)
+			}
+			if d.name != "laptop" {
+				continue
+			}
+			now := time.Now().Unix()
+			report := fmt.Sprintf(`{"v":1,"threads":[
+				{"id":"0f3c2a91-7d1e","tool":"claude","state":"working","title":"Fix the build","project":"secret-client","startedAt":%d,"lastActivityAt":%d,"pid":4242,"tmux":"work:2"},
+				{"id":"7b6e1c04-55aa","tool":"codex","state":"waiting","project":"api","lastActivityAt":%d},
+				{"id":"c9d8e7f6-0011","tool":"opencode","state":"idle","lastActivityAt":%d}],"leftOut":0}`,
+				now-600, now-60, now-30, now-300)
+			if rec := sendAs(t, h, http.MethodPost, "/api/agent/threads", laptopIP, secret, report); rec.Code != http.StatusNoContent {
+				t.Fatalf("report = %d %s, want 204", rec.Code, rec.Body)
+			}
+		}
+		titles := func(l api.ThreadList) (out []string) {
+			for _, th := range l.Threads {
+				out = append(out, th.Title)
+			}
+			return out
+		}
+		list := func(from netip.Addr, query string) api.ThreadList {
+			t.Helper()
+			var l api.ThreadList
+			get(t, h, "/api/threads"+query, from, &l)
+			return l
+		}
+
+		admin := list(laptopIP, "")
+		if got, want := titles(admin), []string{"api · 7b6e1c04", "Fix the build", "opencode · c9d8e7f6"}; !slices.Equal(got, want) {
+			t.Errorf("an admin's titles = %q, want %q, the newest activity first", got, want)
+		}
+		if th := admin.Threads[1]; th.Project != "secret-client" || th.Tmux != "work:2" || th.PID != 4242 || th.DeviceID != "laptop" ||
+			th.State != threads.Working || th.StartedAt == nil || th.Stale {
+			t.Errorf("an admin's claude thread = %+v, want all of it", th)
+		}
+		if want := (api.ThreadCounts{Working: 1, Waiting: 1, Idle: 1, Machines: 1}); admin.Counts != want {
+			t.Errorf("counts = %+v, want %+v", admin.Counts, want)
+		}
+		reasons := map[string]api.NoThreads{}
+		for _, d := range admin.Devices {
+			reasons[d.ID] = d.Reason
+			if d.Reporting != (d.ID == "laptop") || d.Stale {
+				t.Errorf("device %s reports = %v, stale = %v", d.ID, d.Reporting, d.Stale)
+			}
+		}
+		if want := map[string]api.NoThreads{"laptop": "", "phone": api.NoThreadsAgentTooOld, "server": api.NoThreadsWindows, "tablet": api.NoThreadsWatchOff}; !maps.Equal(reasons, want) {
+			t.Errorf("devices' reasons = %v, want %v", reasons, want)
+		}
+
+		rec := serve(h, newRequest(t, http.MethodGet, "/api/threads", phoneIP))
+		for _, secret := range []string{"Fix the build", "secret-client", "work:2", "4242", `"api`} {
+			if strings.Contains(rec.Body.String(), secret) {
+				t.Errorf("a viewer's threads have %q in: %s", secret, rec.Body)
+			}
+		}
+		viewer := list(phoneIP, "")
+		if got, want := titles(viewer), []string{"codex · 7b6e1c04", "claude · 0f3c2a91", "opencode · c9d8e7f6"}; !slices.Equal(got, want) {
+			t.Errorf("a viewer's titles = %q, want %q", got, want)
+		}
+		if viewer.Counts != admin.Counts || len(viewer.Devices) != len(admin.Devices) {
+			t.Errorf("a viewer's counts and devices = %+v %+v, want an admin's", viewer.Counts, viewer.Devices)
+		}
+		if rec := serve(h, newRequest(t, http.MethodGet, "/api/threads", tabletIP)); rec.Code != http.StatusForbidden {
+			t.Errorf("GET /api/threads for someone with no role = %d, want 403", rec.Code)
+		}
+
+		for _, tt := range []struct {
+			from  netip.Addr
+			query string
+			want  []string
+		}{
+			{laptopIP, "?state=waiting", []string{"api · 7b6e1c04"}},
+			{laptopIP, "?tool=claude", []string{"Fix the build"}},
+			{laptopIP, "?device=phone", nil},
+			{laptopIP, "?device=laptop&state=idle", []string{"opencode · c9d8e7f6"}},
+			{laptopIP, "?q=BUILD", []string{"Fix the build"}},
+			{laptopIP, "?q=secret", []string{"Fix the build"}},
+			{phoneIP, "?q=build", nil},
+			{phoneIP, "?q=secret", nil},
+			{phoneIP, "?q=0f3c", []string{"claude · 0f3c2a91"}},
+		} {
+			if got := titles(list(tt.from, tt.query)); !slices.Equal(got, tt.want) {
+				t.Errorf("GET /api/threads%s = %q, want %q", tt.query, got, tt.want)
+			}
+		}
+		if rec := serve(h, newRequest(t, http.MethodGet, "/api/threads?state=thinking", laptopIP)); rec.Code != http.StatusBadRequest {
+			t.Errorf("an unknown state = %d, want 400", rec.Code)
+		}
+
+		time.Sleep(agents.StaleAfter + time.Second)
+		stale := list(laptopIP, "")
+		if len(stale.Threads) != 3 || !stale.Threads[0].Stale || stale.Counts != (api.ThreadCounts{}) {
+			t.Errorf("once the agent is stale, threads = %+v, counts = %+v, want 3 stale and none counted", stale.Threads, stale.Counts)
+		}
+		for _, d := range stale.Devices {
+			if d.ID == "laptop" && (d.Reporting || !d.Stale || d.Reason != "") {
+				t.Errorf("a stale laptop = %+v, want stale, not reporting, with no reason", d)
+			}
+		}
+		time.Sleep(threads.DropAfter)
+		if l := list(laptopIP, ""); len(l.Threads) != 0 {
+			t.Errorf("threads an hour after the agent went stale = %+v, want none", l.Threads)
+		}
+	})
 }
