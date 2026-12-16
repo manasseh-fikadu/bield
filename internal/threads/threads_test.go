@@ -103,4 +103,16 @@ func TestStore(t *testing.T) {
 	if _, ok := s.Device("laptop", now.Add(agents.StaleAfter+DropAfter+time.Second)); ok {
 		t.Error("threads stayed an hour after the agent went stale")
 	}
+	// A heartbeat after that, with the old hash, doesn't bring them back.
+	s = NewStore()
+	if _, err := s.Report("laptop", []byte(body), now); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(agents.StaleAfter + DropAfter + time.Second)
+	if report, _ := s.Beat("laptop", []byte(`{"v":1,"hash":"`+hash+`","list":[]}`), later); !report {
+		t.Error("a heartbeat an hour after the agent went stale didn't ask for a new report")
+	}
+	if _, ok := s.Device("laptop", later); ok {
+		t.Error("a heartbeat an hour after the agent went stale brought its old threads back")
+	}
 }

@@ -229,8 +229,11 @@ func (h *handler) watchAllCoding(w http.ResponseWriter, r *http.Request) {
 }
 
 // forgetThreads drops a device's threads, once its coding tools aren't
-// watched.
+// watched. A report or heartbeat that's being taken holds h.agentsMu to read
+// and checks again that they're watched, so none can store threads after this.
 func (h *handler) forgetThreads(historyID string) {
+	h.agentsMu.Lock()
+	defer h.agentsMu.Unlock()
 	if _, ok := h.opts.Threads.Device(historyID, time.Now()); ok {
 		h.opts.Threads.Forget(historyID)
 		h.opts.Feed.Poke()

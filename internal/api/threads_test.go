@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -144,5 +146,91 @@ func TestThreads_hub(t *testing.T) {
 	}
 	if reports := opts.Agents.Reports(); len(reports) != 0 {
 		t.Errorf("Bield kept a report of its own machine from an agent: %v", reports)
+	}
+}
+
+// sendGated sends an agent's request whose body waits for release once the
+// handler starts to read it, and returns the response when it's done.
+func sendGated(t *testing.T, h http.Handler, target string, from netip.Addr, secret, body string) (reading, release chan struct{}, done chan *httptest.ResponseRecorder) {
+	t.Helper()
+	g := &gatedReader{r: strings.NewReader(body), reading: make(chan struct{}), release: make(chan struct{})}
+	req := newRequestBody(t, http.MethodPost, target, from, g)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	done = make(chan *httptest.ResponseRecorder)
+	go func() { done <- serve(h, req) }()
+	return g.reading, g.release, done
+}
+
+// A report that was on its way when watching was turned off, or its agent
+// revoked, leaves nothing; so does one that came before.
+func TestThreads_forgotten(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name         string
+		method, path string
+		agentSecret  bool // the request is the agent's own
+		wantOnTheWay int
+	}{
+		{"watching turned off", http.MethodPut, "/api/devices/laptop/coding", false, http.StatusConflict},
+		{"the agent revoked", http.MethodDelete, "/api/devices/laptop/agent", false, http.StatusUnauthorized},
+		{"the agent uninstalled", http.MethodDelete, "/api/agent/enrollment", true, http.StatusUnauthorized},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			st := testStore(t)
+			opts := withStore(t, testTailnet(), st, api.Options{Threads: threads.NewStore()})
+			h := api.New(opts)
+			if err := st.SetCoding(t.Context(), "laptop", true); err != nil {
+				t.Fatal(err)
+			}
+			secret := enrolled(t, st, "laptop")
+			body, _ := threadsReport("idle")
+			if rec := sendAs(t, h, http.MethodPost, "/api/agent/threads", laptopIP, secret, body); rec.Code != http.StatusNoContent {
+				t.Fatalf("report = %d %s, want 204", rec.Code, rec.Body)
+			}
+			reading, release, done := sendGated(t, h, "/api/agent/threads", laptopIP, secret, body)
+			<-reading
+			var rec *httptest.ResponseRecorder
+			if tt.agentSecret {
+				rec = sendAs(t, h, tt.method, tt.path, laptopIP, secret, "")
+			} else {
+				rec = send(t, h, tt.method, tt.path, laptopIP, `{"enabled":false}`)
+			}
+			if rec.Code >= 300 {
+				t.Fatalf("%s %s = %d %s", tt.method, tt.path, rec.Code, rec.Body)
+			}
+			close(release)
+			if rec := <-done; rec.Code != tt.wantOnTheWay {
+				t.Errorf("the report on its way = %d %s, want %d", rec.Code, rec.Body, tt.wantOnTheWay)
+			}
+			if _, ok := opts.Threads.Device("laptop", time.Now()); ok {
+				t.Error("Bield kept the laptop's threads")
+			}
+		})
+	}
+}
+
+// A heartbeat from the machine Bield runs on that was on its way when its
+// agent was revoked doesn't bring threads back.
+func TestThreads_hubRevokedOnTheWay(t *testing.T) {
+	t.Parallel()
+	st := testStore(t)
+	opts := withStore(t, testTailnet(), st, api.Options{Threads: threads.NewStore()})
+	opts.Feed = api.NewFeed(api.FeedOptions{
+		Tailnet: opts.Snapshot, Store: st, Agents: opts.Agents,
+		Host: func() hostmetrics.Reading { return hostmetrics.Reading{} },
+	})
+	h := api.New(opts)
+	if err := st.SetCoding(t.Context(), store.HubID, true); err != nil {
+		t.Fatal(err)
+	}
+	reading, release, done := sendGated(t, h, "/api/agent/heartbeat", bieldIP, enrolled(t, st, "bield"), beatWith("", ""))
+	<-reading
+	if rec := send(t, h, http.MethodDelete, "/api/devices/bield/agent", laptopIP, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE the hub's agent = %d %s, want 204", rec.Code, rec.Body)
+	}
+	close(release)
+	if rec := <-done; rec.Code != http.StatusUnauthorized {
+		t.Errorf("the heartbeat = %d %s, want 401", rec.Code, rec.Body)
 	}
 }

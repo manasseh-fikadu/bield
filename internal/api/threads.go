@@ -14,6 +14,8 @@ import (
 // threads of a few hundred bytes each, with room to spare.
 const maxThreadsReport = 256 << 10
 
+const notWatched = "an admin hasn't turned on watching AI tools for this device, so Bield ignores the report"
+
 // threadsAnswer is what a heartbeat's reply tells an agent that sent a
 // "threads" field (see threads.Beat): whether to post a full report to POST
 // /api/agent/threads, because Bield has none or its hash differs.
@@ -46,7 +48,7 @@ func (h *handler) agentThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.codingEnabled(r, historyID) {
-		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: "an admin hasn't turned on watching AI tools for this device, so Bield ignores the report"})
+		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: notWatched})
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxThreadsReport))
@@ -59,6 +61,11 @@ func (h *handler) agentThreads(w http.ResponseWriter, r *http.Request) {
 	h.agentsMu.RLock()
 	defer h.agentsMu.RUnlock()
 	if !h.stillEnrolled(w, r) {
+		return
+	}
+	// Watching may have been turned off while the report was read.
+	if !h.codingEnabled(r, historyID) {
+		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: notWatched})
 		return
 	}
 	changed, err := h.opts.Threads.Report(historyID, body, time.Now())
@@ -102,7 +109,9 @@ func (h *handler) hubBeat(w http.ResponseWriter, r *http.Request) {
 		if !h.stillEnrolled(w, r) {
 			return
 		}
-		reply.Threads = h.takeThreads(store.HubID, hb.Threads)
+		if h.codingEnabled(r, store.HubID) {
+			reply.Threads = h.takeThreads(store.HubID, hb.Threads)
+		}
 	}
 	h.writeJSON(w, r, http.StatusOK, reply)
 }

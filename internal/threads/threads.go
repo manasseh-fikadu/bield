@@ -154,7 +154,9 @@ func (s *Store) Beat(deviceID string, raw json.RawMessage, now time.Time) (needR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.devices[deviceID]
-	if d == nil {
+	if d == nil || now.Sub(d.seenAt) > agents.StaleAfter+DropAfter {
+		// A device back after DropAfter starts again, and is asked for a
+		// new report.
 		d = &device{}
 		s.devices[deviceID] = d
 	}
