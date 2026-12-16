@@ -18,6 +18,11 @@
 // SSH from the Mac itself, and it signs in with a Mac account's name and
 // password, which the browser sends encrypted for the Mac (see Session.Greet).
 //
+// On a Windows machine that can't host Remote Desktop, it's a VNC server,
+// such as TightVNC, that takes connections only from the machine itself.
+// The hub reaches it the same way, and signs in to it with a VNC password
+// (see OpenVNC).
+//
 // The browser speaks RFB, the VNC protocol, with noVNC, to all but those.
 package desktop
 
@@ -292,6 +297,9 @@ type Session struct {
 	Banner [12]byte
 	proc   Process
 	mac    bool
+	// vnc says the hub signed in to a Windows machine's VNC server, which
+	// OpenVNC opened, with no script on the machine.
+	vnc bool
 	// display is the virtual desktop's, and started says Open started it.
 	display string
 	started bool
@@ -319,8 +327,13 @@ func (s *Session) Virtual() (display string, started bool) { return s.display, s
 // sees them. Greet returns once the Mac has said whether it let the client
 // in, with a *SignInError if it didn't, which the client was told. A Mac
 // that doesn't offer that type is an *UnavailableError, and Greet tells the
-// client why. ctx bounds it all, and closes both streams if it ends first.
+// client why. On a Windows machine's VNC server, which the hub signed in
+// to, it lets the client in without a password. ctx bounds it all, and
+// closes both streams if it ends first.
 func (s *Session) Greet(ctx context.Context, client io.ReadWriteCloser) error {
+	if s.vnc {
+		return within(ctx, client, func() error { return greetVNC(client) })
+	}
 	if !s.mac {
 		_, err := client.Write(s.Banner[:])
 		return err
@@ -344,7 +357,7 @@ func (s *Session) Watch(onInput func()) Watcher {
 		return NewRDPInputWatcher(onInput)
 	}
 	w := NewInputWatcher(onInput)
-	if s.mac {
+	if s.mac || s.vnc {
 		// Greet carried the handshake up to the client's ClientInit.
 		w.handshake = 1
 	}
@@ -365,6 +378,9 @@ func (cs closers) Close() error {
 // Close closes the stream, and stops x11vnc on Linux. A virtual desktop
 // goes on running.
 func (s *Session) Close() error {
+	if s.proc == nil {
+		return s.Conn.Close()
+	}
 	return errors.Join(s.Conn.Close(), s.proc.Close())
 }
 
