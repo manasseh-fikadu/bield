@@ -35,8 +35,10 @@ type codingFlag struct {
 
 // heartbeatReply is what Bield answers a heartbeat with when the device's
 // coding tools are watched. If they're not, it answers 204, as it always did.
+// Threads is there only if the heartbeat had a "threads" field.
 type heartbeatReply struct {
-	Coding codingFlag `json:"coding"`
+	Coding  codingFlag     `json:"coding"`
+	Threads *threadsAnswer `json:"threads,omitempty"`
 }
 
 // codingEnabled reports whether a device's coding tools are watched. If Bield
@@ -114,6 +116,9 @@ func (h *handler) setDeviceCoding(w http.ResponseWriter, r *http.Request) {
 	if err := h.opts.Store.SetCoding(r.Context(), historyID, body.Enabled); err != nil {
 		h.fail(w, r, "change whether coding tools are watched", err)
 		return
+	}
+	if !body.Enabled {
+		h.forgetThreads(historyID)
 	}
 	verb := "Turned off"
 	if body.Enabled {
@@ -214,10 +219,25 @@ func (h *handler) watchAllCoding(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, "change whether coding tools are watched", err)
 			return
 		}
+		if !body.Enabled {
+			h.forgetThreads(key)
+		}
 		changed++
 	}
 	h.logWatchAll(r, body.Enabled, changed)
 	h.writeJSON(w, r, http.StatusOK, WatchedCoding{Changed: changed})
+}
+
+// forgetThreads drops a device's threads, once its coding tools aren't
+// watched. A report or heartbeat that's being taken holds h.agentsMu to read
+// and checks again that they're watched, so none can store threads after this.
+func (h *handler) forgetThreads(historyID string) {
+	h.agentsMu.Lock()
+	defer h.agentsMu.Unlock()
+	if _, ok := h.opts.Threads.Device(historyID, time.Now()); ok {
+		h.opts.Threads.Forget(historyID)
+		h.opts.Feed.Poke()
+	}
 }
 
 // logWatchAll writes one line in the activity log for turning watching on or

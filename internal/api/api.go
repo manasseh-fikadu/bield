@@ -28,6 +28,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/systemd"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 	"github.com/manasseh-fikadu/bield/internal/usage"
 )
 
@@ -56,6 +57,9 @@ type Options struct {
 	Agents *agents.Registry
 	// Usage keeps what uses each device's CPU and memory. Required.
 	Usage *usage.Recorder
+	// Threads keeps the live threads of each device's coding tools, in
+	// memory. Nil is a new one.
+	Threads *threads.Store
 	// Checks runs the checks. Required.
 	Checks *checks.Runner
 	// Alerts keeps the open alerts. Required.
@@ -132,6 +136,9 @@ func newHandler(opts Options) *handler {
 	if opts.Prices == nil {
 		// The same list as the budgets' alerts, so the pages show their numbers.
 		opts.Prices = opts.Feed.opts.Prices
+	}
+	if opts.Threads == nil {
+		opts.Threads = threads.NewStore()
 	}
 	h := &handler{opts: opts, log: opts.Logger, limits: newLimits()}
 	h.editorSessions.log = h.logEditorSession
@@ -281,6 +288,7 @@ func (h *handler) routes(rt *router) {
 	rt.enroll("POST /api/agent/enroll", h.enroll)
 	rt.agent("POST /api/agent/heartbeat", h.heartbeat)
 	rt.agent("POST /api/agent/sessions", h.codingSessions)
+	rt.agent("POST /api/agent/threads", h.agentThreads)
 	rt.agent("DELETE /api/agent/enrollment", h.unenroll)
 
 	rt.read("GET /api/settings", admins, h.settings)

@@ -59,6 +59,9 @@ type Heartbeat struct {
 	Metrics      metrics `json:"metrics"`
 	// Usage is the machine's processes, which package usage reads.
 	Usage json.RawMessage `json:"usage"`
+	// Threads is the states of the coding tools' live threads, which package
+	// threads reads. Agents older than threads leave it out.
+	Threads json.RawMessage `json:"threads"`
 }
 
 type metrics struct {

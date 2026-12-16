@@ -37,8 +37,8 @@ func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		if h.codingEnabled(r, historyID) {
 			// An agent that's here to read the coding tools, which Bield
 			// can't do itself. Its metrics are Bield's own to measure, so
-			// the heartbeat is answered and left out.
-			h.writeJSON(w, r, http.StatusOK, heartbeatReply{Coding: codingFlag{Enabled: true}})
+			// only its threads are taken.
+			h.hubBeat(w, r)
 			return
 		}
 		h.writeJSON(w, r, http.StatusConflict, ErrorBody{Error: measuresItself})
@@ -77,7 +77,9 @@ func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	h.log.Debug("took a heartbeat", "device", d.ID)
 	if h.codingEnabled(r, historyID) {
-		h.writeJSON(w, r, http.StatusOK, heartbeatReply{Coding: codingFlag{Enabled: true}})
+		h.writeJSON(w, r, http.StatusOK, heartbeatReply{
+			Coding: codingFlag{Enabled: true}, Threads: h.takeThreads(historyID, hb.Threads),
+		})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -439,6 +441,7 @@ func (h *handler) revokeAgent(w http.ResponseWriter, r *http.Request) {
 // agent report, the usage under historyID is Bield's own, of the machine it
 // runs on, and stays.
 func (h *handler) forgetReports(ctx context.Context, historyID string) (bool, error) {
+	h.opts.Threads.Forget(historyID)
 	switch err := h.opts.Agents.Forget(ctx, historyID); {
 	case errors.Is(err, store.ErrNoAgent):
 		return false, nil
