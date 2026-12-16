@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -13,6 +16,7 @@ func desktopCommands() []*Command {
 		"With no one logged in, as on a server, it runs a virtual desktop there instead, with a terminal and a browser. " +
 		"On a Mac, it connects to Screen Sharing over SSH, and the browser signs in with an account on the Mac. " +
 		"On Windows, it connects to Remote Desktop over the tailnet through guacd, which needs no SSH, and the browser signs in with an account on the machine. " +
+		"A Windows machine that can't host Remote Desktop, such as one with Windows Home, can run a VNC server, such as TightVNC, that listens only on the machine, which Bield reaches over SSH once it has its password (bield desktop vnc). " +
 		"An admin turns it on for each device first."
 	return []*Command{
 		{
@@ -29,6 +33,20 @@ func desktopCommands() []*Command {
 			Name: "desktop disable", Args: "<device>", Min: 1, Max: 1, Admin: true, Destructive: true, Run: desktopTurn(false),
 			Summary: "stop admins opening a device's desktop",
 			What:    "It closes the desktops open on the device now.",
+		},
+		{
+			Name: "desktop vnc", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDesktopVNC,
+			NoTool:  "the tool call would hand the VNC password to the AI client and its logs; a person types it in",
+			Summary: "open a Windows machine's desktop through its VNC server, with the password on standard input",
+			What: "For a Windows machine that can't host Remote Desktop, such as one with Windows Home. " +
+				"Bield reads the VNC server's password from the first line of standard input, so it stays out of your shell's history, " +
+				"and keeps it in its database to sign in with. Nothing shows it again. VNC Authentication uses at most 8 characters. " +
+				"The server must listen only on 127.0.0.1, which Bield checks over SSH before each connection.",
+		},
+		{
+			Name: "desktop vnc forget", Args: "<device>", Min: 1, Max: 1, Admin: true, Destructive: true, Run: runDesktopVNCForget,
+			Summary: "forget a Windows machine's VNC password, so its desktop opens through Remote Desktop again",
+			What:    "Desktops open through VNC now stay open until they close.",
 		},
 		{
 			Name: "desktop install", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDesktopInstall, Wait: 6 * time.Minute,
@@ -126,6 +144,13 @@ func runDesktop(c *Call) error {
 				install += v.Paint(dim, " (run it on the device: sudo wants a password there)")
 			}
 			v.Field("Install", install)
+		}
+		if ds.VNC != nil {
+			saved := "saved"
+			if ds.VNC.SetBy != "" {
+				saved += " by " + ds.VNC.SetBy
+			}
+			v.Field("VNC password", saved+" "+v.ago(ds.VNC.SetAt)+v.Paint(dim, " (bield desktop vnc forget "+d.Name+" goes back to Remote Desktop)"))
 		}
 		if vd := ds.Virtual; vd != nil {
 			running := v.Paint(dim, "no") + " (it starts when an admin opens it)"
@@ -271,4 +296,57 @@ func runDesktopRemove(c *Call) error {
 		err = errors.New("uninstalling the packages failed")
 	}
 	return err
+}
+
+func runDesktopVNC(c *Call) error {
+	d, err := c.device(c.Args[0])
+	if err != nil {
+		return err
+	}
+	if f, ok := c.Env.Stdin.(*os.File); ok {
+		if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			c.Notef("Type the password of the VNC server on %s, then press Enter. It shows as you type.", d.Name)
+		}
+	}
+	line, err := bufio.NewReader(io.LimitReader(c.Env.Stdin, 1024)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	password := strings.TrimRight(line, "\r\n")
+	if password == "" {
+		return errors.New("no password on standard input")
+	}
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	saved, err := cl.SetDesktopVNC(c.Ctx, d.ID, password)
+	if err != nil {
+		return err
+	}
+	return c.Print(saved, func(v *View) {
+		v.Line("Saved the VNC password of " + d.Name + ": its desktop opens through its VNC server, over SSH")
+	})
+}
+
+func runDesktopVNCForget(c *Call) error {
+	d, err := c.device(c.Args[0])
+	if err != nil {
+		return err
+	}
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	r, err := cl.RemoveDesktopVNC(c.Ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	return c.Print(r, func(v *View) {
+		if r.Removed {
+			v.Line("Forgot the VNC password of " + d.Name + ": its desktop opens through Remote Desktop")
+		} else {
+			v.Line("Bield had no VNC password for " + d.Name)
+		}
+	})
 }

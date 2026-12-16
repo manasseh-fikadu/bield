@@ -3057,6 +3057,10 @@ type DeviceDesktop struct {
 	CanInstall bool   `json:"canInstall"`
 	// Virtual is the virtual desktop, while the Session is virtual.
 	Virtual *VirtualDesktop `json:"virtual,omitempty"`
+	// VNC says an admin gave Bield the password of a Windows machine's VNC
+	// server, so its desktop opens through VNC, over SSH, rather than
+	// Remote Desktop. Bield never sends the password.
+	VNC *DesktopVNC `json:"vnc,omitempty"`
 	// OpenBy are the logins of the admins who have it open now.
 	OpenBy []string `json:"openBy"`
 	// MaxPerDevice and MaxOpen are how many desktops can be open at once, on
@@ -3149,6 +3153,30 @@ const (
 // the desktops open on the device.
 type SetDesktop struct {
 	Enabled bool `json:"enabled"`
+}
+
+// SetDesktopVNC is the body of PUT /api/devices/{id}/desktop/vnc, which
+// gives Bield the password of the VNC server on a Windows machine, such as
+// TightVNC on one with Windows Home, so its desktop opens through it rather
+// than Remote Desktop. The password is 1 to 8 characters, since VNC
+// Authentication uses only the first 8. Bield keeps it in its database, to
+// sign in with, and never sends it back.
+type SetDesktopVNC struct {
+	Password string `json:"password"`
+}
+
+// DesktopVNC is the response to PUT /api/devices/{id}/desktop/vnc: who saved
+// the VNC password Bield has for the machine, and when.
+type DesktopVNC struct {
+	SetBy string    `json:"setBy"`
+	SetAt time.Time `json:"setAt"`
+}
+
+// DesktopVNCRemove is the response to DELETE /api/devices/{id}/desktop/vnc,
+// which forgets the VNC password of a Windows machine, so its desktop opens
+// through Remote Desktop again. Removed says Bield had one.
+type DesktopVNCRemove struct {
+	Removed bool `json:"removed"`
 }
 
 // DesktopInstall is the response to POST /api/devices/{id}/desktop/install,

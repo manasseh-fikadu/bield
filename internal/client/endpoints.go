@@ -470,6 +470,18 @@ func (c *Client) SetDesktop(ctx context.Context, device string, on bool) (s api.
 	return s, c.do(ctx, http.MethodPut, desktopPath(device, ""), nil, api.SetDesktop{Enabled: on}, &s)
 }
 
+// SetDesktopVNC saves the password of a Windows machine's VNC server, so its
+// desktop opens through it rather than Remote Desktop.
+func (c *Client) SetDesktopVNC(ctx context.Context, device, password string) (v api.DesktopVNC, err error) {
+	return v, c.do(ctx, http.MethodPut, desktopPath(device, "/vnc"), nil, api.SetDesktopVNC{Password: password}, &v)
+}
+
+// RemoveDesktopVNC forgets a Windows machine's VNC password, so its desktop
+// opens through Remote Desktop again.
+func (c *Client) RemoveDesktopVNC(ctx context.Context, device string) (r api.DesktopVNCRemove, err error) {
+	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/vnc"), nil, nil, &r)
+}
+
 // InstallDesktop installs x11vnc on a device, or a virtual desktop if no
 // one is logged in to a desktop there, or returns the command for an admin
 // to run there if Bield can't.

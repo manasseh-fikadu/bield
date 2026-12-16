@@ -411,7 +411,7 @@ func desktopMessage(err error) string {
 
 // connectDesktop answers GET /api/devices/{id}/desktop/connect, a WebSocket
 // that carries VNC between noVNC in the browser and x11vnc or Screen Sharing
-// on the device.
+// on the device, or the VNC server of a Windows machine with a VNC password.
 // guard has checked that it comes from one of Bield's own pages. Once the
 // WebSocket is open, why the desktop can't open is said in VNC itself, which
 // noVNC shows, rather than in an HTTP status, which it can't read.
@@ -443,7 +443,20 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	self := h.opts.Snapshot().Status.Self.ID == d.ID
-	if !ssh.Unix(d, self) {
+	var vnc *store.VNCPassword
+	if _, windows := desktop.WindowsAddr(d.OS, d.IPs); windows && !self {
+		v, ok, err := h.opts.Store.VNCPassword(ctx, d.ID)
+		switch {
+		case err != nil:
+			h.log.Error("read a VNC password", "error", err)
+			refuse("Bield couldn't read this machine's VNC password. Try again in a moment")
+			return
+		case !ok:
+			refuse("Bield opens this Windows machine's desktop through Remote Desktop. Reload the page to open it")
+			return
+		}
+		vnc = &v
+	} else if !ssh.Unix(d, self) {
 		refuse("Bield can't log in to this device over SSH, which the desktop needs")
 		return
 	}
@@ -470,9 +483,24 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.desktopSessions.remove(sess)
 
+	name := h.deviceName(r, d.ID)
 	openCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
-	ds, err := h.opts.Desktops.Open(openCtx, d.ID, desktopFit(r.URL.Query()))
+	var ds *desktop.Session
+	if vnc != nil {
+		ds, err = h.openVNC(openCtx, d.ID, vnc.Password)
+	} else {
+		ds, err = h.opts.Desktops.Open(openCtx, d.ID, desktopFit(r.URL.Query()))
+	}
 	cancel()
+	if wrong, ok := errors.AsType[*desktop.VNCPasswordError](err); ok {
+		h.log.Info("couldn't open a desktop", "device", d.ID, "error", err)
+		h.addEvent(ctx, store.Event{
+			Kind: string(EventKindDesktop), DeviceID: d.ID, Actor: c.login(), Level: string(EventLevelWarning),
+			Message: "Couldn't sign in to the desktop of " + name + ": " + wrong.Error(),
+		})
+		refuse("The VNC server on " + name + " turned down the password Bield has for it. An admin saves the one set in its configuration again")
+		return
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			h.log.Info("couldn't open a desktop", "device", d.ID, "error", err)
@@ -485,7 +513,6 @@ func (h *handler) connectDesktop(w http.ResponseWriter, r *http.Request) {
 		refuse("This desktop speaks RDP, not VNC. Reload the page to open it")
 		return
 	}
-	name := h.deviceName(r, d.ID)
 	greetCtx, cancel := context.WithTimeout(ctx, desktopOpenTimeout)
 	err = ds.Greet(greetCtx, nc)
 	cancel()

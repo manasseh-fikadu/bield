@@ -29,7 +29,8 @@ const guacBatch = 16 << 10
 
 // windowsDesktop answers GET /api/devices/{id}/desktop for a Windows machine
 // at addr, whose desktop opens over RDP through guacd: it says whether guacd
-// and Remote Desktop answer.
+// and Remote Desktop answer. With a VNC password, it opens through VNC
+// instead (see vncDesktop).
 func (h *handler) windowsDesktop(w http.ResponseWriter, r *http.Request, d tailnet.Device, addr string, out DeviceDesktop) {
 	out.Session, out.Protocol, out.Server = "windows", DesktopProtocolGuacamole, "Remote Desktop"
 	out.OpenBy = h.desktopSessions.openBy(d.ID)
@@ -40,6 +41,15 @@ func (h *handler) windowsDesktop(w http.ResponseWriter, r *http.Request, d tailn
 	}
 	if enabled {
 		out.Enabled, out.EnabledBy, out.EnabledAt = true, on.EnabledBy, &on.EnabledAt
+	}
+	v, vnc, err := h.opts.Store.VNCPassword(r.Context(), d.ID)
+	if err != nil {
+		h.fail(w, r, "read a VNC password", err)
+		return
+	}
+	if vnc {
+		h.vncDesktop(w, r, d, v, out)
+		return
 	}
 	g := h.opts.Guacd
 	switch {

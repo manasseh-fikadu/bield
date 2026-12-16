@@ -50,6 +50,8 @@ Commands that talk to a running Bield:
   desktop <device>                      show whether a device's desktop can open (admins)
   desktop enable <device>               let admins open a device's desktop (admins)
   desktop disable <device>              stop admins opening a device's desktop (admins)
+  desktop vnc <device>                  open a Windows machine's desktop through its VNC server, with the password on standard input (admins)
+  desktop vnc forget <device>           forget a Windows machine's VNC password, so its desktop opens through Remote Desktop again (admins)
   desktop install <device>              install what a device's desktop needs: x11vnc, wayvnc, KRdp or a virtual desktop (admins)
   desktop stop <device>                 stop a device's virtual desktop (admins)
   desktop remove <device>               remove a device's virtual desktop (admins)

@@ -210,6 +210,8 @@ func (h *handler) routes(rt *router) {
 	rt.write("POST /api/devices/{id}/desktop/install", h.installDesktop)
 	rt.write("POST /api/devices/{id}/desktop/stop", h.stopDesktop)
 	rt.write("DELETE /api/devices/{id}/desktop/virtual", h.removeVirtual)
+	rt.write("PUT /api/devices/{id}/desktop/vnc", h.setDesktopVNC)
+	rt.write("DELETE /api/devices/{id}/desktop/vnc", h.removeDesktopVNC)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)
 	rt.forAdminsInPerson("POST /api/devices/{id}/desktop/rdp", h.openRDP)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/rdp", h.connectRDP)

@@ -33,6 +33,7 @@ func TestOpen_newDatabase(t *testing.T) {
 		"coding_tools", "coding_usage", "container_metrics", "desktops", "device_settings", "direct_paths", "editors",
 		"enrollment_codes", "enrollments", "events", "health", "kv", "metrics", "metrics_rollup",
 		"notification_channels", "notification_state", "pings", "pings_rollup", "roles", "ssh_access", "usage_samples",
+		"vnc_passwords",
 	}; !slices.Equal(got, want) {
 		t.Errorf("tables = %q, want %q", got, want)
 	}

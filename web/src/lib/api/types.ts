@@ -4325,6 +4325,12 @@ export interface DeviceDesktop {
    */
   virtual?: VirtualDesktop;
   /**
+   * VNC says an admin gave Bield the password of a Windows machine's VNC
+   * server, so its desktop opens through VNC, over SSH, rather than
+   * Remote Desktop. Bield never sends the password.
+   */
+  vnc?: DesktopVNC;
+  /**
    * OpenBy are the logins of the admins who have it open now.
    */
   openBy: string[];
@@ -4437,6 +4443,33 @@ export type DesktopState = typeof DesktopStateUnavailable | typeof DesktopStateN
  */
 export interface SetDesktop {
   enabled: boolean;
+}
+/**
+ * SetDesktopVNC is the body of PUT /api/devices/{id}/desktop/vnc, which
+ * gives Bield the password of the VNC server on a Windows machine, such as
+ * TightVNC on one with Windows Home, so its desktop opens through it rather
+ * than Remote Desktop. The password is 1 to 8 characters, since VNC
+ * Authentication uses only the first 8. Bield keeps it in its database, to
+ * sign in with, and never sends it back.
+ */
+export interface SetDesktopVNC {
+  password: string;
+}
+/**
+ * DesktopVNC is the response to PUT /api/devices/{id}/desktop/vnc: who saved
+ * the VNC password Bield has for the machine, and when.
+ */
+export interface DesktopVNC {
+  setBy: string;
+  setAt: string /* RFC 3339 */;
+}
+/**
+ * DesktopVNCRemove is the response to DELETE /api/devices/{id}/desktop/vnc,
+ * which forgets the VNC password of a Windows machine, so its desktop opens
+ * through Remote Desktop again. Removed says Bield had one.
+ */
+export interface DesktopVNCRemove {
+  removed: boolean;
 }
 /**
  * DesktopInstall is the response to POST /api/devices/{id}/desktop/install,
