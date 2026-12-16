@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-15T10:06:00.000Z","type":"session_meta","payload":{"session_id":"019c1000-0000-7000-8000-000000000006","id":"019c1000-0000-7000-8000-000000000006","timestamp":"2026-12-15T10:06:00.000Z","cwd":"/home/demo/shop","originator":"codex_cli_rs","cli_version":"0.178.0","source":"cli","model_provider":"openai","history_mode":"legacy"}}
+{"timestamp":"2026-12-15T10:06:01.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-6","started_at":1797329161}}
+{"timestamp":"2026-12-15T10:06:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"PROMPT-LEAK-codex made-up prompt"}]}}
+{"timestamp":"2026-12-15T10:06:03.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"ls\"]}","call_id":"call_6"}}
+{"timestamp":"2026-12-15T10:06:04.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_6","output":"PROMPT-LEAK-codex made-up output"}}
+{"timestamp":"2026-12-15T10:06:05.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"PROMPT-LEAK-codex made-up reply"}]}}
+{"timestamp":"2026-12-15T10:06:06.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-6","last_agent_message":"PROMPT-LEAK-codex made-up reply","completed_at":1797329169}}
