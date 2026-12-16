@@ -74,8 +74,17 @@ func (e *VNCPasswordError) Error() string {
 }
 
 // vncListenScript writes the local address of each socket that listens on
-// port $A[0], one a line.
-const vncListenScript = `Get-NetTCPConnection -State Listen -LocalPort ([int]$A[0]) -ErrorAction SilentlyContinue|%{Say ($_.LocalAddress+"` + "`" + `n")}`
+// port $A[0], one a line. Get-NetTCPConnection finding no socket is an
+// ObjectNotFound error, which means nothing listens. Any other error stops
+// the script, so a check that couldn't look doesn't pass.
+const vncListenScript = `try {
+  $c = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$A[0]) -ErrorAction Stop)
+} catch {
+  if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+  $c = @()
+}
+$c | ForEach-Object { Say ($_.LocalAddress + "` + "`" + `n") }
+`
 
 // CheckVNCExposed asks a Windows machine, over SSH, which addresses listen
 // on the VNC port, and returns an *UnavailableError with ReasonVNCExposed

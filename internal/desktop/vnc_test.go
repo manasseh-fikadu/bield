@@ -2,7 +2,6 @@ package desktop_test
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -416,16 +415,19 @@ func checkReason(t *testing.T, err error, reason string) {
 
 // fakeNetTCPIP is a NetTCPIP module whose Get-NetTCPConnection lists the
 // sockets listening on port 5900 at the addresses in $env:FAKE_LISTEN. When
-// there are none, Windows' writes an error, which stops a script that stops
-// at its first one, as Bield's do, unless it's told to carry on. A
-// function in a module doesn't see the script's $ErrorActionPreference, so
-// this one throws instead.
+// there are none, it writes an ObjectNotFound error, as Windows' does, and
+// $env:FAKE_ERROR, if it's set, is a PermissionDenied error it writes
+// instead of listing any. Windows' sees the script's
+// $ErrorActionPreference, Stop, but a function in a module doesn't, so this
+// one takes Stop unless it's told otherwise.
 const fakeNetTCPIP = `function Get-NetTCPConnection {
   [CmdletBinding()] param([string]$State, [int]$LocalPort)
+  if (-not $PSBoundParameters.ContainsKey('ErrorAction')) { $ErrorActionPreference = 'Stop' }
   if ($State -ne 'Listen') { throw "asked for $State sockets" }
+  if ($env:FAKE_ERROR) { Write-Error -Message $env:FAKE_ERROR -Category PermissionDenied; return }
   $found = @($env:FAKE_LISTEN -split ',' | Where-Object { $_ -and $LocalPort -eq 5900 })
-  if (-not $found -and $PSBoundParameters['ErrorAction'] -notin 'SilentlyContinue', 'Ignore') {
-    throw "No matching MSFT_NetTCPConnection objects found by CIM query"
+  if (-not $found) {
+    Write-Error -Message "No MSFT_NetTCPConnection objects found with property 'LocalPort' equal to '$LocalPort'." -Category ObjectNotFound
   }
   $found | ForEach-Object { [pscustomobject]@{ LocalAddress = $_; LocalPort = $LocalPort; State = 'Listen' } }
 }
@@ -452,17 +454,22 @@ func TestCheckVNCExposedPowerShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
+		name   string
 		listen string
-		want   string
+		// fail is an error Get-NetTCPConnection gives instead of an answer.
+		fail string
+		want string
 	}{
-		{listen: "127.0.0.1"},
-		{listen: ""},
-		{listen: "127.0.0.1,0.0.0.0", want: desktop.ReasonVNCExposed},
-		{listen: "::", want: desktop.ReasonVNCExposed},
+		{name: "loopback", listen: "127.0.0.1"},
+		{name: "nothing listens", listen: ""},
+		{name: "every IPv4 address", listen: "127.0.0.1,0.0.0.0", want: desktop.ReasonVNCExposed},
+		{name: "every IPv6 address", listen: "::", want: desktop.ReasonVNCExposed},
+		{name: "it couldn't look", fail: "Access denied", want: desktop.ReasonVNCUnchecked},
 	} {
-		t.Run("listens on "+cmp.Or(tt.listen, "nothing"), func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			env := append(os.Environ(), "PSModulePath="+modules+string(os.PathListSeparator)+os.Getenv("PSModulePath"), "FAKE_LISTEN="+tt.listen)
+			env := append(os.Environ(), "PSModulePath="+modules+string(os.PathListSeparator)+os.Getenv("PSModulePath"),
+				"FAKE_LISTEN="+tt.listen, "FAKE_ERROR="+tt.fail)
 			mgr := windowsMachine(t, func(x *sshtest.Exec) int {
 				//nolint:noctx,gosec // G204: Bield's own command, and the handler ends when it does.
 				cmd := exec.Command(pwsh, strings.Fields(x.Command)[1:]...)
