@@ -54,6 +54,8 @@ On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.m
 
 If Bield can't connect, check that the `OpenSSH-Server-In-TCP` rule in Windows Firewall allows the network profile Windows gave the Tailscale adapter.
 
+The terminal, files and VS Code on Windows have been tested on Windows Server 2022 and 2025, in CI, but not yet on Windows 10 or 11 (see [Tried, and not tried](#tried-and-not-tried)). If something doesn't work there, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new) with the Windows version and edition (`winver` shows both, such as Windows 11 Pro 24H2), Bield's version (`bield version`), what you did, step by step, and the message Bield or Windows showed. Leave out passwords, keys and tokens.
+
 ### The machine Bield runs on
 
 Bield reaches its own machine on `127.0.0.1`, and falls back to the machine's tailnet address if sshd only listens there. The card offers **Authorize Bield as `<user>`**, which adds the key to the `authorized_keys` of the user Bield runs as, with one click.

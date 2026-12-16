@@ -210,6 +210,8 @@ Then press **Open desktop** and sign in. Windows checks the name and password. B
 
 With **Fit**, the desktop takes the size of the view and follows it when the window changes. **Paste**, **Ctrl+Alt+Del**, the phone keys and touch work as on other desktops. Sound, file transfer and printers are off.
 
+**Not tried yet.** Windows desktops through Remote Desktop and guacd haven't been tried on a real Windows machine: you may be the first. If yours doesn't open, or misbehaves once it does, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new) with the Windows version and edition (`winver` shows both, such as Windows 11 Pro 24H2), Bield's version (`bield version`), what you did, step by step, and the message Bield or Windows showed. Leave out passwords, keys and tokens.
+
 ### Running guacd
 
 guacd has to run on the same machine as Bield, in the same network, since it connects to Remote Desktop through Bield on `127.0.0.1` (see [Where it connects](#where-it-connects)). With Docker, on the host's network and bound to loopback, so nothing else can reach it:
