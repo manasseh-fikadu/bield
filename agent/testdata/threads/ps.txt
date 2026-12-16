@@ -1,0 +1,31 @@
+    1     0 Wed Dec 16 07:00:00 2026 /sbin/init
+  900     1 Wed Dec 16 08:58:00 2026 tmux new-session -d -s work
+ 3900     1 Wed Dec 16 08:59:00 2026 sshd: demo@pts/3
+ 3901  3900 Wed Dec 16 08:59:01 2026 -bash
+ 4001   900 Wed Dec 16 08:58:01 2026 -bash
+ 4002   900 Wed Dec 16 08:58:02 2026 -zsh
+ 4003   900 Wed Dec 16 08:58:03 2026 -bash
+ 4004   900 Wed Dec 16 08:58:04 2026 -bash
+ 4005   900 Wed Dec 16 08:58:05 2026 bash
+ 4006   900 Wed Dec 16 08:58:06 2026 bash
+ 4007   900 Wed Dec 16 08:58:07 2026 bash
+ 4101  4001 Wed Dec 16 09:00:01 2026 claude
+ 4111  4101 Wed Dec 16 09:00:40 2026 /bin/bash -c make test
+ 4102  4002 Wed Dec 16 09:00:02 2026 claude --resume 7c1a0000-0000-4000-8000-000000000002
+ 4103  3901 Wed Dec 16 09:00:03 2026 claude
+ 4104  3901 Wed Dec 16 09:00:04 2026 claude
+ 4105  3901 Wed Dec 16 09:00:05 2026 claude
+ 4201  4003 Wed Dec 16 10:01:00 2026 codex
+ 4202  4004 Wed Dec 16 10:08:00 2026 codex resume 019c1000-0000-7000-8000-000000000003
+ 4203  3901 Wed Dec 16 10:02:00 2026 codex
+ 4204  3901 Wed Dec 16 10:04:00 2026 codex
+ 4205  3901 Wed Dec 16 10:05:00 2026 codex resume --last
+ 4210     1 Wed Dec 16 10:00:30 2026 codex app-server --listen unix://
+ 4301     1 Wed Dec 16 10:00:40 2026 opencode serve --service
+ 4302  4005 Wed Dec 16 10:00:41 2026 opencode /home/demo/shop
+ 4303  3901 Wed Dec 16 10:05:30 2026 opencode -s ses_7f3a0000000000000000000005
+ 4401  4006 Wed Dec 16 10:01:00 2026 pi
+ 4402  3901 Wed Dec 16 10:02:00 2026 pi --session 019c0000-0000-7000-8000-000000000002
+ 4403  3901 Wed Dec 16 10:03:00 2026 pi -c
+ 4404  3901 Wed Dec 16 10:04:00 2026 pi
+ 4500  4007 Wed Dec 16 10:06:00 2026 vim todo.md

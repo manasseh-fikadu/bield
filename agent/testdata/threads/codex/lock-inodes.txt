@@ -1,0 +1,6 @@
+1048601 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000001.lock
+1048602 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000002.lock
+1048603 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000003.lock
+1048604 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000004.lock
+1048605 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000005.lock
+1048607 /home/demo/.codex/thread-writer-locks/019c1000-0000-7000-8000-000000000007.lock
