@@ -1707,6 +1707,420 @@ sessions_once() {
   if ls "$SDIR"/chunk.*.json >/dev/null 2>&1; then sess_post; else mv -f "$SDIR/agg.new" "$SDIR/sent.tsv"; fi
 }
 
+# Threads: the sessions of Claude Code, Codex, OpenCode and Pi whose process is alive, and what each
+# is doing, by the rules in agent/testdata/threads/README.md. A session is listed only when those
+# rules tie a running process to it, so one they can't tie is left out. Only states, IDs, titles,
+# folder names and times are taken from the files, never what a person typed or a model answered,
+# and Claude Code's last-prompt lines, OpenCode's service.json and Codex's SQLite are not read.
+# The report is the body of POST /api/agent/threads:
+#   {"v":1,"threads":[{"id","tool","state","title","project","startedAt","lastActivityAt","pid",
+#     "pidStart","tmux"}],"leftOut":N}
+# with at most THREADS_MAX threads, the most recently active first. Times are Unix seconds, and
+# pidStart is the process's start in clock ticks from /proc, or else as ps shows it. THREADS_PROC
+# is where /proc is, for the tests.
+THREADS_MAX=100
+THREADS_PROC="${THREADS_PROC:-/proc}"
+# Separates the fields of the files the threads reader keeps while it runs.
+US=$'\037'
+
+# Shared by the threads programs, in the style of SESS_AWK. Strings stay as JSON has them, escapes
+# and all; esc() makes one from a raw string.
+# shellcheck disable=SC2016
+THR_AWK='
+# The string after the first "k":" in s, up to its closing quote, or "".
+function jget(s, k,    i, r) {
+  i = index(s, "\"" k "\":\"")
+  if (!i) return ""
+  r = substr(s, i + length(k) + 4, 2000)
+  if (!match(r, /^([^"\\]|\\.)*"/)) return ""
+  return jfix(substr(r, 1, RLENGTH - 1))
+}
+# s with the escapes JSON has kept, any other backslash escaped and control characters as spaces.
+function jfix(s,    o, i, c) {
+  gsub(/[\001-\037\177]/, " ", s)
+  o = ""
+  while ((i = index(s, "\\"))) {
+    o = o substr(s, 1, i - 1); c = substr(s, i + 1, 1)
+    if (c != "" && index("\"\\/bfnrt", c)) { o = o "\\" c; s = substr(s, i + 2) }
+    else if (c == "u" && substr(s, i + 2, 4) ~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { o = o substr(s, i, 6); s = substr(s, i + 6) }
+    else { o = o "\\\\"; s = substr(s, i + 1) }
+  }
+  return o s
+}
+# The digits after the first "k": in s, or "".
+function jnum(s, k,    i, r) {
+  i = index(s, "\"" k "\":")
+  if (!i) return ""
+  r = substr(s, i + length(k) + 3, 24)
+  return match(r, /^[0-9]+/) ? substr(r, 1, RLENGTH) : ""
+}
+# A raw string as the inside of a JSON string. 600 bytes are more than 120 characters.
+function esc(s,    o, i, c) {
+  s = substr(s, 1, 600); o = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\\" || c == "\"") o = o "\\" c
+    else if (c < " " || c == "\177") o = o " "
+    else o = o c
+  }
+  return o
+}
+# The first n characters of s, the inside of a JSON string: an escape, or the bytes of one UTF-8
+# character, counts as one.
+function cut(s, n,    o, i, l, k, d) {
+  l = length(s); i = 1; o = ""
+  while (i <= l && n-- > 0) {
+    k = 1; d = substr(s, i, 1)
+    if (d == "\\") k = (substr(s, i + 1, 1) == "u") ? 6 : 2
+    else if (d >= "\300") while (i + k <= l && (d = substr(s, i + k, 1)) >= "\200" && d < "\300") k++
+    o = o substr(s, i, k); i += k
+  }
+  return o
+}
+function base(p) { sub(/\/+$/, "", p); sub(/.*\//, "", p); return p }
+# Seconds since the epoch of a time such as 2026-11-01T07:59:33.587Z, or 0.
+function epoch(t,    y, m, d, era, yoe, doy, days) {
+  if (t !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return 0
+  y = substr(t, 1, 4) + 0; m = substr(t, 6, 2) + 0; d = substr(t, 9, 2) + 0
+  if (m <= 2) y--
+  era = int(y / 400); yoe = y - era * 400
+  doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+  days = era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468
+  return ((days * 24 + substr(t, 12, 2)) * 60 + substr(t, 15, 2)) * 60 + substr(t, 18, 2)
+}
+'
+
+# What the end of a Claude Code transcript says: waiting (a question to the user is open), open (a
+# tool runs), busy (the model has a prompt or a tool result to answer), end (the turn ended) or
+# nothing. It reads message lines only, which start with parentUuid; other lines, of any type,
+# are skipped.
+# shellcheck disable=SC2016
+THR_CLAUDE_AWK='
+index($0, "{\"parentUuid\":") != 1 || index($0, "\"isSidechain\":true") || index($0, "\"isMeta\":true") { next }
+index($0, "\"role\":\"assistant\"") {
+  r = jget($0, "stop_reason"); last = "assistant"; stop = (r != "" && r != "tool_use")
+  s = $0; k = "\"type\":\"tool_use\",\"id\":\""
+  while ((i = index(s, k))) {
+    s = substr(s, i + length(k)); id = substr(s, 1, index(s, "\"") - 1); s = substr(s, length(id) + 2)
+    n = (index(s, ",\"name\":\"") == 1) ? substr(s, 10) : ""
+    open[id] = substr(n, 1, index(n, "\"") - 1)
+  }
+  next
+}
+index($0, "\"role\":\"user\"") {
+  s = $0; k = "\"tool_use_id\":\""; last = "prompt"
+  while ((i = index(s, k))) { s = substr(s, i + length(k)); delete open[substr(s, 1, index(s, "\"") - 1)]; last = "result" }
+}
+END {
+  for (id in open) { o = 1; if (open[id] == "AskUserQuestion" || open[id] == "ExitPlanMode") w = 1 }
+  if (w) print "waiting"; else if (o) print "open"; else if (last == "prompt" || last == "result") print "busy"; else if (last == "assistant" && stop) print "end"
+}'
+
+# What a Codex rollout says: 1 for a sub-agent (else 0), the folder, the start, and working,
+# waiting, idle or nothing.
+# shellcheck disable=SC2016
+THR_CODEX_AWK='
+index($0, "\"type\":\"session_meta\",\"payload\":{") {
+  if (!meta) {
+    meta = 1; p = substr($0, index($0, "\"payload\":{"))
+    isub = index(p, "\"source\":{\"subagent\"") || index(p, "\"parent_thread_id\":\"")
+    cwd = jget(p, "cwd"); ts = epoch(jget($0, "timestamp"))
+  }
+  next
+}
+{
+  k = "\"payload\":{\"type\":\""; i = index($0, k)
+  if (!i) next
+  p = substr($0, i + length(k)); t = substr(p, 1, index(p, "\"") - 1)
+  if (t == "task_started") { turn = 1; done = 0 }
+  else if (t == "task_complete" || t == "turn_aborted") { turn = 0; done = 1; split("", open) }
+  else if (t == "function_call" || t == "custom_tool_call") open[jget(p, "call_id")] = jget(p, "name")
+  else if (t == "function_call_output" || t == "custom_tool_call_output") delete open[jget(p, "call_id")]
+}
+END {
+  for (c in open) { o = 1; if (open[c] == "request_user_input") w = 1 }
+  s = w ? "waiting" : (turn || o) ? "working" : done ? "idle" : ""
+  printf "%d%s%s%s%.0f%s%s\n", isub ? 1 : 0, us, cwd, us, ts, us, s
+}'
+
+# What a Pi session file says: its ID, working, idle or nothing (Pi never waits), its name, the
+# folder and the start. An empty name clears the one before.
+# shellcheck disable=SC2016
+THR_PI_AWK='
+index($0, "{\"type\":\"session\",") == 1 { if (id == "") { id = jget($0, "id"); ts = epoch(jget($0, "timestamp")); cwd = jget($0, "cwd") }; next }
+index($0, "{\"type\":\"session_info\",") == 1 { if (index($0, "\"name\":\"")) name = jget($0, "name"); next }
+index($0, "{\"type\":\"message\",") == 1 {
+  k = "\"message\":{\"role\":\""; i = index($0, k)
+  if (i) { r = substr($0, i + length(k)); role = substr(r, 1, index(r, "\"") - 1); stop = jget($0, "stopReason") }
+}
+END {
+  s = ""
+  if (role == "user" || role == "toolResult" || (role == "assistant" && stop == "toolUse")) s = "working"
+  else if (role == "assistant" && (stop == "stop" || stop == "error" || stop == "aborted" || stop == "length")) s = "idle"
+  printf "%s%s%s%s%s%s%s%s%.0f\n", id, us, s, us, name, us, base(cwd), us, ts
+}'
+
+# Each OpenCode session that is not a sub-agent or archived: ID, state, title, folder, created and
+# updated. Waiting is a running question tool; a permission prompt looks the same as working.
+THR_OC_SQL="SELECT s.id, CASE WHEN s.time_busy > coalesce(s.time_idle, -1) THEN CASE WHEN EXISTS (SELECT 1 FROM session_part p WHERE p.session_id = s.id AND p.type = 'tool' AND json_extract(p.data, '\$.state.status') = 'running' AND json_extract(p.data, '\$.name') = 'question') THEN 'waiting' ELSE 'working' END ELSE 'idle' END, replace(replace(replace(coalesce(s.title, ''), char(9), ' '), char(10), ' '), char(13), ' '), replace(replace(replace(s.directory, char(9), ' '), char(10), ' '), char(13), ' '), CAST(s.time_created / 1000 AS INTEGER), CAST(s.time_updated / 1000 AS INTEGER) FROM session_v2 s WHERE s.parent_id IS NULL AND s.time_archived IS NULL"
+
+# The report from the candidate threads on stdin, the most recently active first. A candidate
+# whose process is not running, is not the tool's, or started at another time than the session
+# says, is left out. A process that names the session after one of the candidate's flags
+# (resume, -s ...) wins over the process the candidate has.
+# shellcheck disable=SC2016
+THR_REPORT_AWK='
+FILENAME == psf {
+  tool[$1] = $3; up[$1] = $2; ticks[$1] = $4; lstart[$1] = $5
+  if ($3 != "") {
+    n = split($6, a, " ")
+    for (i = 2; i <= n; i++) {
+      if (i < n && !(($3, a[i], a[i + 1]) in by)) by[$3, a[i], a[i + 1]] = $1
+      j = index(a[i], "=")
+      if (j > 1 && !(($3, substr(a[i], 1, j - 1), substr(a[i], j + 1)) in by)) by[$3, substr(a[i], 1, j - 1), substr(a[i], j + 1)] = $1
+    }
+  }
+  next
+}
+FILENAME == panef { pane[$1] = $2; next }
+{
+  t = $1; id = $2; p = $3
+  if (id !~ /^[!-~]+$/ || length(id) > 128 || index(id, "\"") || index(id, "\\") || ((t, id) in seen)) next
+  n = split($10, f, ",")
+  for (i = 1; i <= n; i++) if ((t, f[i], id) in by) { p = by[t, f[i], id]; break }
+  if (p !~ /^[1-9][0-9]*$/ || p + 0 > 2147483647 || !(p in tool) || tool[p] != t) next
+  if ($4 != "" && ticks[p] != "" && $4 != ticks[p]) next
+  if ($5 != "working" && $5 != "waiting" && $5 != "idle") next
+  seen[t, id] = 1
+  if (++count > max) { left++; next }
+  tm = ""; q = p
+  for (k = 0; k < 100 && q != ""; k++) { if (q in pane) { tm = pane[q]; break }; q = (q in up) ? up[q] : "" }
+  pr = cut(jfix($7), 120); ti = cut(jfix($6), 120)
+  if (ti == "") ti = cut((pr != "" ? pr " \302\267 " : "") substr(id, 1, 8), 120)
+  st = ($8 ~ /^(0|[1-9][0-9]*)$/) ? $8 : 0; la = ($9 ~ /^(0|[1-9][0-9]*)$/) ? $9 : 0
+  out = out (count > 1 ? "," : "") "{\"id\":\"" id "\",\"tool\":\"" t "\",\"state\":\"" $5 "\",\"title\":\"" ti "\",\"project\":\"" pr "\",\"startedAt\":" st ",\"lastActivityAt\":" la ",\"pid\":" p ",\"pidStart\":" (ticks[p] != "" ? ticks[p] : "\"" cut(esc(lstart[p]), 32) "\"") ",\"tmux\":\"" cut(tm, 120) "\"}"
+}
+END { printf "{\"v\":1,\"threads\":[%s],\"leftOut\":%d}\n", out, left + 0 }'
+
+# The processes: pid, parent, tool (claude, codex, opencode, pi or empty), start in clock ticks
+# from /proc (empty if it can't be read), start as ps shows it, and the command line.
+thr_ps() {
+  LC_ALL=C ps -Aww -o pid=,ppid=,lstart=,args= 2>/dev/null | LC_ALL=C awk -v proc="$THREADS_PROC" -v us="$US" '
+    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && NF >= 8 {
+      a = $0
+      for (i = 1; i <= 7; i++) sub(/^ *[^ ]+ +/, "", a)
+      t = $8; sub(/.*\//, "", t)
+      if (t != "claude" && t != "codex" && t != "opencode" && t != "pi") t = ""
+      ticks = ""
+      if (t != "") {
+        f = proc "/" $1 "/stat"
+        if ((getline l < f) > 0) { sub(/.*\) /, "", l); split(l, s, " "); if (s[20] ~ /^[0-9]+$/) ticks = s[20] }
+        close(f)
+      }
+      print $1 us $2 us t us ticks us $3 " " $4 " " $5 " " $6 " " $7 us a
+    }'
+}
+
+# The tmux panes of this user: the pid of the pane's process and its target.
+thr_panes() {
+  command -v tmux >/dev/null 2>&1 || return 0
+  tmux list-panes -a -F '#{pane_pid} #{session_name}:#{window_index}.#{pane_index}' 2>/dev/null |
+    LC_ALL=C awk -v us="$US" "$THR_AWK"'$1 ~ /^[0-9]+$/ { p = $1; sub(/^[0-9]+ /, ""); print p us esc($0) }'
+}
+
+# The folder a process runs in.
+thr_cwd() {
+  if [ -d "$THREADS_PROC/$1" ]; then
+    readlink "$THREADS_PROC/$1/cwd" 2>/dev/null
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
+  fi
+}
+
+# Whether a process of a tool runs.
+thr_running() { awk -F "$US" -v t="$1" '$3 == t { f = 1; exit } END { exit !f }' "$THR/ps.tsv"; }
+
+# working if a file changed in the last 30 seconds, else idle: for a session whose files don't say.
+thr_recent() { if [ $((THR_NOW - ${1:-0})) -lt 30 ]; then echo working; else echo idle; fi; }
+
+# The candidate threads print one per line: tool, ID, pid, the start in clock ticks the session
+# says its process has (or empty), state, title, project folder, started, last activity, and the
+# flags a command line names the session after.
+
+# Claude Code writes sessions/<pid>.json for each running session; the .key file next to it is
+# never read. The transcript says what the turn is doing, and holds a title set with /rename.
+thr_claude() {
+  local c="$1" pid id cwd started want name status updated t m title tstate state mt last
+  ls "$c"/sessions/*.json >/dev/null 2>&1 || return 0
+  LC_ALL=C awk -v us="$US" "$THR_AWK"'
+    function row() { print jnum(s, "pid") us jget(s, "sessionId") us jget(s, "cwd") us jnum(s, "startedAt") us jget(s, "procStart") us jget(s, "name") us jget(s, "status") us jnum(s, "updatedAt"); s = "" }
+    FNR == 1 && NR > 1 { row() }
+    { s = s $0 }
+    END { if (NR) row() }' "$c"/sessions/*.json > "$THR/claude"
+  while IFS="$US" read -r pid id cwd started want name status updated; do
+    case "$id" in "" | *[!A-Za-z0-9._-]*) continue ;; esac
+    m=$(printf '%s' "$cwd" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')
+    t="$c/projects/$m/$id.jsonl"
+    [ -f "$t" ] || t=$(find "$c/projects" -mindepth 2 -maxdepth 2 -name "$id.jsonl" 2>/dev/null | head -n 1)
+    tstate="" title="" mt=0
+    if [ -n "$t" ] && [ -f "$t" ]; then
+      tstate=$(tail -n 1000 "$t" | grep '^{"parentUuid":' | LC_ALL=C awk "$THR_AWK$THR_CLAUDE_AWK")
+      title=$(grep '^{"type":"custom-title"' "$t" | tail -n 1 | LC_ALL=C awk "$THR_AWK"'{ print jget($0, "customTitle") }')
+      mt=$(sess_mtime "$t")
+    fi
+    case "$tstate" in
+      waiting) state=waiting ;;
+      *)
+        case "$status" in
+          busy) state=working ;;
+          idle) state=idle ;;
+          *) case "$tstate" in open | busy) state=working ;; end) state=idle ;; *) state=$(thr_recent "$mt") ;; esac ;;
+        esac
+        ;;
+    esac
+    last=${mt:-0}
+    [ -n "$updated" ] && [ $((updated / 1000)) -gt "$last" ] && last=$((updated / 1000))
+    [ -n "$title" ] || title=$name
+    cwd=${cwd%/}
+    printf '%s\n' "claude$US$id$US$pid$US$want$US$state$US$title$US${cwd##*/}$US$((${started:-0} / 1000))$US$last$US"
+  done < "$THR/claude"
+}
+
+# "id<US>pid" of each Codex session whose lock a process holds: from /proc/locks by inode, or from
+# lsof where there is no /proc.
+thr_codex_holders() {
+  local d="$1/thread-writer-locks"
+  if [ -r "$THREADS_PROC/locks" ]; then
+    # ls -i is the one portable way to get the inodes; the names are checked below.
+    # shellcheck disable=SC2012
+    ls -1i "$d" 2>/dev/null | LC_ALL=C awk -v us="$US" -v locks="$THREADS_PROC/locks" '
+      $2 ~ /\.lock$/ { sub(/\.lock$/, "", $2); id[$1] = $2 }
+      END {
+        while ((getline l < locks) > 0) {
+          n = split(l, f, " ")
+          if (n < 6 || f[2] == "->") continue
+          m = split(f[6], a, ":")
+          if ((a[m] in id) && !(a[m] in done)) { done[a[m]] = 1; print id[a[m]] us f[5] }
+        }
+      }'
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -Fpn +d "$d" 2>/dev/null | LC_ALL=C awk -v us="$US" '
+      /^p/ { p = substr($0, 2) }
+      /^n/ && /\.lock$/ { n = $0; sub(/.*\//, "", n); sub(/\.lock$/, "", n); if (!(n in done)) { done[n] = 1; print n us p } }'
+  fi
+}
+
+# Codex holds a lock on thread-writer-locks/<id>.lock while a process writes the session: a TUI,
+# or the app-server for all of them. Only "codex resume <id>" on a command line says which TUI.
+# Titles come from session_index.jsonl, where the newest line wins.
+thr_codex() {
+  local x="$1" id pid r row isub cwd ts tstate state title mt
+  [ -d "$x/thread-writer-locks" ] || return 0
+  thr_codex_holders "$x" > "$THR/holders"
+  [ -s "$THR/holders" ] || return 0
+  find "$x/sessions" -type f -name 'rollout-*.jsonl' > "$THR/rollouts" 2>/dev/null
+  while IFS="$US" read -r id pid; do
+    case "$id" in "" | *[!A-Za-z0-9._-]*) continue ;; esac
+    r=$(grep -F -- "-$id.jsonl" "$THR/rollouts" | tail -n 1)
+    [ -n "$r" ] || continue
+    row=$(grep -E '"type":"session_meta"|"payload":\{"type":"(task_started|task_complete|turn_aborted|function_call|function_call_output|custom_tool_call|custom_tool_call_output)"' "$r" |
+      LC_ALL=C awk -v us="$US" "$THR_AWK$THR_CODEX_AWK")
+    IFS="$US" read -r isub cwd ts tstate <<EOF
+$row
+EOF
+    [ "$isub" = 1 ] && continue
+    mt=$(sess_mtime "$r")
+    case "$tstate" in working | waiting | idle) state=$tstate ;; *) state=$(thr_recent "$mt") ;; esac
+    title=""
+    [ -f "$x/session_index.jsonl" ] && title=$(grep -F "\"id\":\"$id\"" "$x/session_index.jsonl" | tail -n 1 | LC_ALL=C awk "$THR_AWK"'{ print jget($0, "thread_name") }')
+    cwd=${cwd%/}
+    printf '%s\n' "codex$US$id$US$pid$US$US$state$US$title$US${cwd##*/}$US$ts$US$mt${US}resume"
+  done < "$THR/holders"
+}
+
+# OpenCode's server (opencode serve) runs every session, and a TUI started with -s or --session
+# runs that one. A title OpenCode made up from the time is no title.
+thr_opencode() {
+  local d="$1" db srv
+  srv=$(awk -F "$US" '$3 == "opencode" && (" " $6 " ") ~ / serve / { print $1; exit }' "$THR/ps.tsv")
+  for db in "$d"/opencode.db "$d"/opencode-*.db; do
+    [ -f "$db" ] || continue
+    sess_sql "$db" "$THR_OC_SQL" | LC_ALL=C awk -F "$TAB" -v us="$US" -v pid="${srv:-0}" "$THR_AWK"'
+      NF >= 6 {
+        t = $3
+        if (t ~ /^(New|Child) session - [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) t = ""
+        print "opencode" us $1 us pid us "" us $2 us esc(t) us esc(base($4)) us $5 us $6 us "-s,--session"
+      }'
+  done
+}
+
+# Pi names the session on its command line with --session, or else starts or continues the newest
+# one in the folder it runs in, which says which only when one such pi runs there.
+thr_pi() {
+  local d="$1" pid mode v cwd n f row id state title proj started mt
+  awk -F "$US" -v us="$US" '$3 == "pi" {
+      n = split($6, a, " "); m = "cwd"; v = ""; skip = 0
+      for (i = 2; i <= n; i++) {
+        if (a[i] == "--session" && i < n) { m = "id"; v = a[i + 1] }
+        else if (index(a[i], "--session=") == 1) { m = "id"; v = substr(a[i], 11) }
+        else if (a[i] == "-r" || a[i] == "--resume" || a[i] == "--no-session" || a[i] == "--session-dir" || index(a[i], "--session-dir=") == 1) skip = 1
+      }
+      if (!skip) print $1 us m us v
+    }' "$THR/ps.tsv" > "$THR/pi"
+  [ -s "$THR/pi" ] || return 0
+  while IFS="$US" read -r pid mode v; do
+    printf '%s\n' "$pid$US$mode$US$v$US$(thr_cwd "$pid")"
+  done < "$THR/pi" > "$THR/picwd"
+  # Adds how many pi in the same folder pick their session by folder.
+  awk -F "$US" -v us="$US" 'NR == FNR { if ($2 == "cwd") n[$4]++; next } { print $0 us n[$4] + 0 }' "$THR/picwd" "$THR/picwd" > "$THR/pirows"
+  while IFS="$US" read -r pid mode v cwd n; do
+    f=""
+    if [ "$mode" = id ]; then
+      case "$v" in
+        /*) f=$v ;;
+        */*) f="$cwd/$v" ;;
+        "" | *[!A-Za-z0-9._-]*) ;;
+        *) f=$(find "$d" -mindepth 2 -maxdepth 2 -name "*_$v.jsonl" 2>/dev/null | head -n 1) ;;
+      esac
+    elif [ -n "$cwd" ]; then
+      [ "$n" = 1 ] || continue
+      v=$(printf '%s' "${cwd#/}" | tr '/\\:' '---')
+      # shellcheck disable=SC2012
+      f=$(ls -t "$d/--$v--"/*.jsonl 2>/dev/null | head -n 1)
+    fi
+    [ -n "$f" ] && [ -f "$f" ] || continue
+    row=$(LC_ALL=C awk -v us="$US" "$THR_AWK$THR_PI_AWK" "$f")
+    IFS="$US" read -r id state title proj started <<EOF
+$row
+EOF
+    mt=$(sess_mtime "$f")
+    [ -n "$state" ] || state=$(thr_recent "$mt")
+    printf '%s\n' "pi$US$id$US$pid$US$US$state$US$title$US$proj$US$started$US$mt$US"
+  done < "$THR/pirows"
+}
+
+# Prints the threads report.
+threads_print() {
+  local THR tool dir rc
+  THR=$(mktemp -d "${TMPDIR:-/tmp}/bield-threads.XXXXXX") || return 1
+  THR_NOW=$(date +%s)
+  thr_ps > "$THR/ps.tsv"
+  thr_panes > "$THR/panes"
+  sess_dirs | while IFS="$TAB" read -r tool dir; do
+    case "$tool" in
+      claude) thr_running claude && thr_claude "${dir%/projects}" ;;
+      codex) thr_running codex && thr_codex "${dir%/sessions}" ;;
+      opencode) thr_running opencode && thr_opencode "$dir" ;;
+      pi) thr_running pi && thr_pi "$dir" ;;
+    esac
+  done > "$THR/cand.tsv"
+  LC_ALL=C sort -t "$US" -k9,9nr -k1,1 -k2,2 "$THR/cand.tsv" |
+    LC_ALL=C awk -F "$US" -v us="$US" -v max="$THREADS_MAX" -v psf="$THR/ps.tsv" -v panef="$THR/panes" "$THR_AWK$THR_REPORT_AWK" "$THR/ps.tsv" "$THR/panes" -
+  rc=$?
+  rm -rf "$THR"
+  return $rc
+}
+
 CODING=0
 NEXT_SCAN=0
 SCAN_PID=""
@@ -1742,6 +2156,13 @@ fi
 # the files say now; BIELD_AGENT_STATE says where to keep what it has read.
 if [ "${1:-}" = "--sessions-print" ]; then
   sess_collect && sess_report print
+  exit $?
+fi
+
+# Reads the live threads of the coding tools on this machine and prints the report instead of
+# sending it.
+if [ "${1:-}" = "--threads-print" ]; then
+  threads_print
   exit $?
 fi
 
