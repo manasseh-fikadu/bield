@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.10.2 - 2026-12-16
+
+This release adds an agent for Windows, with commands that install and remove it, and opens the desktop of a Windows Home machine through TightVNC. The Windows agent has only run on Windows Server in CI, and the desktop through VNC hasn't been tried on a real Windows machine yet. Bield adds a table to its database when it starts, which needs no action from you.
+
 ### Added
 
 - An agent for Windows, `agent/agent.ps1`, which sends the same heartbeat as `agent.sh` from Windows PowerShell 5.1, with nothing to install. `-Print` shows what a machine would send ([#162](https://github.com/manasseh-fikadu/bield/issues/162)).

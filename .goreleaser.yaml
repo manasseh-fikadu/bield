@@ -88,26 +88,30 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release logs in to Windows machines over SSH, for the terminal, the file manager and VS Code in the browser ([#161](https://github.com/manasseh-fikadu/bield/issues/161)).
+    This release adds an agent for Windows, with one command that installs it and one that removes it ([#162](https://github.com/manasseh-fikadu/bield/issues/162)), and opens the desktop of a Windows Home machine through TightVNC ([#163](https://github.com/manasseh-fikadu/bield/issues/163)). The Windows agent has only run on Windows Server 2022 and 2025 in CI, and the desktop through VNC hasn't been tried on a real Windows machine yet, so please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/new/choose).
 
-    - **SSH to Windows** goes through Windows's own OpenSSH Server. The SSH access card shows the PowerShell commands that turn it on and add Bield's key, for an administrator's account or any other. Bield runs Windows PowerShell there, whatever the account's default shell is. See [Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/ssh.md#windows).
-    - **The terminal and the file manager** work on Windows. A folder downloads as a `.zip`. Windows has no tmux, so a terminal ends with its tab, and there's no disks list or **Stopping what runs** there yet.
-    - **VS Code in the browser** works on Windows on x86-64. Windows OpenSSH can't forward sockets, so code-server listens on a port of `127.0.0.1`, with a new token and certificate for each start, so other users of the machine can't use it or stand in for it. See [On a Windows machine](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/vscode.md#on-a-windows-machine).
-    - **VS Code's own extensions**, such as Git, GitHub, JSON and npm, load as soon as you trust the home folder, on every system. The first time you opened it, they stayed off until you reloaded the page ([#169](https://github.com/manasseh-fikadu/bield/issues/169)).
+    - **An agent for Windows**, `agent.ps1`, sends the same heartbeat as the macOS and Linux agent from Windows PowerShell 5.1, with nothing to install, so Windows machines get metrics too. **Add agent** and a Windows machine's page show a PowerShell command, run as administrator, that installs it as a scheduled task running as SYSTEM from boot, and the Agents page shows the one that removes it. **Install over SSH** and **Uninstall** work on Windows machines as well. See [Installing it on Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#installing-it-on-windows).
+    - **Windows Home desktops** open through TightVNC listening only on the machine, over SSH, since Home can't host Remote Desktop. An admin saves TightVNC's password once, on the Desktop card or with `bield desktop vnc`, and Bield never shows it again. It's kept in Bield's database the way a notification channel's password is. Bield doesn't connect while the VNC port is open to other addresses. See [Windows Home: TightVNC](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#windows-home-tightvnc).
+    - **The Desktop card** of a Windows machine says that Windows Home can't host Remote Desktop, and that the desktop takes Windows Pro, Enterprise, Education or Server.
 
-    The agent and the database are unchanged.
+    The macOS and Linux agent is unchanged, at 1.5.1. Bield adds a table to its database when it starts, for the VNC passwords, which needs no action from you.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - Go tests against Windows's own OpenSSH Server and Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip.
-    - VS Code on both: installing, starting, staying up after the SSH session ends, the page, its WebSocket with and without the token, stopping and removing.
-    - VS Code in Chromium on Windows Server 2025, as an administrator and as another account: the page opened and its terminal ran as that account.
-    - The extensions fix in Chromium on Linux, with a fresh code-server 4.145.2 in a folder that has code-server in it.
+    - The Windows agent in Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: its heartbeat against the fields of `agent.sh`, and the install command pasted into `cmd` against a stub Bield: enrolling, the scheduled task running as SYSTEM from boot and sending heartbeats, then the uninstall command removing the task, the folder and the enrollment.
+    - Go tests for installing and uninstalling over SSH on a made-up Windows machine, and PowerShell's parser on the install scripts.
+    - The VNC sign-in against a fake TightVNC server at RFB 3.3, 3.7 and 3.8, with right, wrong and no passwords, and the check that the VNC port listens only on loopback, against a fake machine's answers. The API with a fake Windows machine: saving, changing and forgetting the password, which never shows in its answers or the activity log.
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
 
-    Metrics and the agent for Windows machines, the desktop of Windows Home, and OIDC sign-in aren't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    ### What has not been run
+
+    - A real Windows 10 or 11 machine, for the agent, its install and uninstall, and SSH, and Windows in a language other than English.
+    - A real Windows Home machine with TightVNC, and the Desktop card's password dialogs on screen, since the demo has no Windows machine.
+    - Remote Desktop through guacd on a real Windows machine, as the [v0.10.0 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.10.0) say.
+
+    The Windows agent doesn't read AI usage yet, and OIDC sign-in isn't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
     ## Install
 
