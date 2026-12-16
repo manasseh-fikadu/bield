@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -48,8 +49,12 @@ const threadsData = "testdata/threads"
 type threadsMachine struct {
 	home, proc, bin string
 	ps, panes       string // what the fake ps and tmux print
+	db              string // the real path of the OpenCode database, which 4301 has open
 	ticks           map[string]string
 }
+
+// threadsNow is the time the tests run at: 2026-12-16T12:00:00Z, two hours after the fixtures.
+const threadsNow = 1797422400
 
 func newThreadsMachine(t *testing.T) *threadsMachine {
 	t.Helper()
@@ -71,6 +76,7 @@ c = sqlite3.connect(sys.argv[1]); c.executescript(open(sys.argv[2]).read()); c.c
 	if out, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", script, filepath.Join(oc, "opencode.db"), filepath.Join(oc, "opencode.sql")).CombinedOutput(); err != nil { //nolint:gosec // G204: python3 is the one on PATH.
 		t.Skipf("python3 can't make the database: %v\n%s", err, out)
 	}
+	m.db = realPath(t, filepath.Join(oc, "opencode.db"))
 	if err := os.Remove(filepath.Join(oc, "opencode.sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +99,7 @@ c = sqlite3.connect(sys.argv[1]); c.executescript(open(sys.argv[2]).read()); c.c
 	copyFile(t, filepath.Join(threadsData, "ps.txt"), m.ps)
 	copyFile(t, filepath.Join(threadsData, "tmux-panes.txt"), m.panes)
 	m.makeProc(t)
+	m.hold(t, "4301", m.db)
 	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncat '"+m.ps+"'\n")
 	writeExec(t, filepath.Join(m.bin, "tmux"), "#!/bin/sh\n[ \"$1\" = list-panes ] || exit 1\n[ -s '"+m.panes+"' ] || exit 1\ncat '"+m.panes+"'\n")
 	return m
@@ -149,9 +156,51 @@ func (m *threadsMachine) makeProc(t *testing.T) {
 	writeFile(t, filepath.Join(m.proc, "locks"), locks.String())
 }
 
+// hold sets the files a process of the fake /proc has open, as /proc/<pid>/fd links them.
+func (m *threadsMachine) hold(t *testing.T, pid string, paths ...string) {
+	t.Helper()
+	fd := filepath.Join(m.proc, pid, "fd")
+	if err := os.RemoveAll(fd); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(fd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range paths {
+		if err := os.Symlink(p, filepath.Join(fd, strconv.Itoa(3+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// addProc adds a process, started at 10:00:00, to ps.txt and the fake /proc.
+func (m *threadsMachine) addProc(t *testing.T, pid, ppid, cwd, args string) {
+	t.Helper()
+	ticks := strconv.Itoa(600000000 + atoi(t, pid))
+	m.ticks[pid] = ticks
+	writeFile(t, filepath.Join(m.proc, pid, "stat"), fmt.Sprintf("%s (%s) S %s%s %s 0 0\n", pid, "a (b) c", ppid, strings.Repeat(" 0", 17), ticks))
+	if err := os.Symlink(cwd, filepath.Join(m.proc, pid, "cwd")); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, m.ps, fmt.Sprintf("%5s %5s Wed Dec 16 10:00:00 2026 %s\n", pid, ppid, args))
+}
+
+// dropProc takes processes out of ps.txt, as if they had ended.
+func (m *threadsMachine) dropProc(t *testing.T, pids ...string) {
+	t.Helper()
+	var keep []string
+	for _, l := range lines(t, m.ps) {
+		if !slices.Contains(pids, strings.Fields(l)[0]) {
+			keep = append(keep, l)
+		}
+	}
+	writeFile(t, m.ps, strings.Join(keep, "\n")+"\n")
+}
+
 func (m *threadsMachine) env(extra ...string) []string {
 	return agentEnv(m.home, filepath.Join(filepath.Dir(m.home), "state"), append([]string{
 		"PATH=" + m.bin + string(os.PathListSeparator) + os.Getenv("PATH"), "THREADS_PROC=" + m.proc,
+		"THREADS_NOW=" + strconv.Itoa(threadsNow), "TZ=UTC",
 	}, extra...)...)
 }
 
@@ -295,13 +344,7 @@ func TestThreads_goneProcess(t *testing.T) {
 	m := newThreadsMachine(t)
 	// 4101 has ended, and 4102's pid now belongs to a claude started later, so its sessions file
 	// is stale. The OpenCode server has ended, so only the session a TUI names stays.
-	var keep []string
-	for _, l := range lines(t, m.ps) {
-		if f := strings.Fields(l); f[0] != "4101" && f[0] != "4301" {
-			keep = append(keep, l)
-		}
-	}
-	writeFile(t, m.ps, strings.Join(keep, "\n")+"\n")
+	m.dropProc(t, "4101", "4301")
 	stat := filepath.Join(m.proc, "4102", "stat")
 	b, err := os.ReadFile(stat) //nolint:gosec // G304: a file the test made.
 	if err != nil {
@@ -348,6 +391,14 @@ func TestThreads_noPromptText(t *testing.T) {
 	appendKeep(t, filepath.Join(m.home, ".pi", "agent", "sessions", "--home-demo-notes--", "2026-12-16T10-04-00-000Z_019c0000-0000-7000-8000-000000000004.jsonl"),
 		`{"type":"message","id":"e4000005","parentId":"e4000004","timestamp":"2026-12-16T10:04:04.000Z","message":{"role":"user","content":"`+pasted+` {\"type\":\"session_info\",\"name\":\"PROMPT-LEAK\"}","timestamp":1797415444000}}`,
 		`{"type":"message","id":"e4000006","parentId":"e4000005","timestamp":"2026-12-16T10:04:04.000Z","message":{"role":"assistant","content":[{"type":"text","text":"`+pasted+`"}],"stopReason":"stop","timestamp":1797415444000}}`)
+	// OpenCode keeps prompts and replies in its database, Codex its titles and first prompts in
+	// state_5.sqlite, and OpenCode's service.json holds the server's password.
+	runSQL(t, m.db, `INSERT INTO session_message VALUES ('msg_01930000000000000000000109', 'ses_7f3a0000000000000000000004', 'user', 9, 1797415448000, 1797415448000, '{"content":[{"type":"text","text":"`+pasted+` \"name\":\"question\",\"status\":\"running\""}]}');
+INSERT INTO session_part VALUES ('msg_01930000000000000000000109', 'ses_7f3a0000000000000000000004', 1, 'text', NULL, 1797415448000, 1797415448000, '{"type":"text","text":"`+pasted+`"}');`)
+	runSQL(t, filepath.Join(m.home, ".codex", "state_5.sqlite"), `CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT);
+INSERT INTO threads VALUES ('019c1000-0000-7000-8000-000000000004', NULL, '`+pasted+`', '`+pasted+`');`)
+	writeFile(t, filepath.Join(m.home, ".local", "state", "opencode", "service.json"),
+		`{"id":"made-up-service","version":"2.5.1","url":"http://127.0.0.1:4096","pid":4301,"password":"PROMPT-LEAK-password-made-up"}`)
 	r, raw := m.print(t)
 	if strings.Contains(raw, "PROMPT-LEAK") {
 		t.Errorf("the report has prompt or reply text in it:\n%s", raw)
@@ -457,7 +508,7 @@ func TestThreads_recentFiles(t *testing.T) {
 			if err := os.Chtimes(transcript, at, at); err != nil {
 				t.Fatal(err)
 			}
-			r, _ := m.print(t)
+			r, _ := m.print(t, "THREADS_NOW=")
 			for _, th := range r.Threads {
 				if th.ID == "7c1a0000-0000-4000-8000-000000000003" {
 					if th.State != tc.want {
@@ -482,6 +533,7 @@ func TestThreads_homes(t *testing.T) {
 	if err := os.MkdirAll(m.home, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	m.hold(t, "4301", realPath(t, filepath.Join(other, ".local", "share", "opencode", "opencode.db")))
 	t.Run("BIELD_SESSION_HOMES", func(t *testing.T) {
 		r, _ := m.print(t, "BIELD_SESSION_HOMES="+m.home+" "+other)
 		checkThreads(t, m, r, fixtureThreads)
@@ -491,6 +543,153 @@ func TestThreads_homes(t *testing.T) {
 			"XDG_DATA_HOME="+filepath.Join(other, ".local", "share"), "PI_CODING_AGENT_DIR="+filepath.Join(other, ".pi", "agent"))
 		checkThreads(t, m, r, fixtureThreads)
 	})
+}
+
+// fixturesWith is fixtureThreads with the threads of one pid left out, or given another pid.
+func fixturesWith(pid, to int64) []threadRow {
+	var rows []threadRow
+	for _, th := range fixtureThreads {
+		switch {
+		case th.pid != pid:
+			rows = append(rows, th)
+		case to != 0:
+			th.pid = to
+			rows = append(rows, th)
+		}
+	}
+	return rows
+}
+
+// A pi that picks its session in a menu, or keeps its sessions elsewhere, may be on the newest
+// session of its folder, so another pi in that folder can't be told to be on it either, and it
+// isn't listed itself. One that keeps no session doesn't count.
+func TestThreads_piPicks(t *testing.T) {
+	for _, tc := range []struct {
+		name, args string
+		alone      bool // 4404 has ended
+		want       []threadRow
+	}{
+		{"-r", "pi -r", false, fixturesWith(4404, 0)},
+		{"--resume", "pi --resume", false, fixturesWith(4404, 0)},
+		{"--session-dir", "pi --session-dir /home/demo/pi-sessions", false, fixturesWith(4404, 0)},
+		{"--session-dir=", "pi --session-dir=/home/demo/pi-sessions", false, fixturesWith(4404, 0)},
+		{"--no-session", "pi --no-session", false, fixtureThreads},
+		{"-r alone", "pi -r", true, fixturesWith(4404, 0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newThreadsMachine(t)
+			if tc.alone {
+				m.dropProc(t, "4404")
+			}
+			m.addProc(t, "4405", "3901", "/home/demo/notes", tc.args)
+			r, _ := m.print(t)
+			checkThreads(t, m, r, tc.want)
+		})
+	}
+}
+
+// A database's sessions belong to the one OpenCode server that has it open: not to another
+// user's, nor to one of several, nor to a process with serve only somewhere in its words.
+func TestThreads_openCodeServer(t *testing.T) {
+	other := "/home/someone/.local/share/opencode/opencode.db"
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, m *threadsMachine)
+		want  []threadRow
+	}{
+		{"another user's server too", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.addProc(t, "4320", "1", "/home/someone", "opencode serve --service")
+			m.hold(t, "4320", other)
+		}, fixtureThreads},
+		{"only another user's server", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.hold(t, "4301", other)
+		}, fixturesWith(4301, 0)},
+		{"a server with nothing open", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.hold(t, "4301")
+		}, fixturesWith(4301, 0)},
+		{"one standalone server", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.dropProc(t, "4301")
+			m.addProc(t, "4321", "3901", "/home/demo/shop", "opencode --standalone")
+			m.addProc(t, "4322", "4321", "/home/demo/shop", "opencode serve --stdio --port 0")
+			m.hold(t, "4322", m.db)
+		}, fixturesWith(4301, 4322)},
+		{"two standalone servers", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.dropProc(t, "4301")
+			for _, pid := range []string{"4321", "4323"} {
+				srv := strconv.Itoa(atoi(t, pid) + 1)
+				m.addProc(t, pid, "3901", "/home/demo/shop", "opencode --standalone")
+				m.addProc(t, srv, pid, "/home/demo/shop", "opencode serve --stdio --port 0")
+				m.hold(t, srv, m.db)
+			}
+		}, fixturesWith(4301, 0)},
+		{"serve in a prompt", func(t *testing.T, m *threadsMachine) {
+			t.Helper()
+			m.dropProc(t, "4301")
+			m.addProc(t, "4310", "3901", "/home/demo/shop", "opencode run fix the serve script")
+			m.hold(t, "4310", m.db)
+		}, fixturesWith(4301, 0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newThreadsMachine(t)
+			tc.setup(t, m)
+			r, _ := m.print(t)
+			checkThreads(t, m, r, tc.want)
+		})
+	}
+}
+
+// An idle OpenCode session is listed only if it was updated after the later of the server's
+// start and 24 hours ago, or a TUI names it. A busy one always is.
+func TestThreads_openCodeWindow(t *testing.T) {
+	session := func(n int, title string, updated int64, busy bool) string {
+		b, i := updated-1, updated
+		if busy {
+			b, i = updated, updated-1
+		}
+		return fmt.Sprintf(`INSERT INTO session_v2 (id, project_id, parent_id, slug, directory, title, version, agent, model, time_created, time_updated, time_busy, time_idle, idle_outcome, time_suspended) VALUES ('ses_7f3a00000000000000000000%02d', 'prj_demoshop', NULL, 'made-up-slug', '/home/demo/shop', '%s', '2.5.1', 'build', '{"id":"claude-opus-5-5","providerID":"anthropic"}', %d000, %d000, %d000, %d000, 'succeeded', NULL);`,
+			n, title, updated-60, updated, b, i)
+	}
+	const old = 1700000000 // 2023-11-14
+	row := func(n int, state, title string, pid, updated int64) threadRow {
+		return threadRow{"opencode", fmt.Sprintf("ses_7f3a00000000000000000000%02d", n), state, title, "shop", pid, "", updated - 60, updated}
+	}
+	t.Run("server started today", func(t *testing.T) {
+		m := newThreadsMachine(t)
+		runSQL(t, m.db, session(11, "Old and idle", old, false)+
+			session(12, "Idle from before the server", 1797415230, false)+ // 10:00:30, the server started at 10:00:40
+			session(13, "Old and busy", old, true)+
+			session(14, "Old and named", old, false))
+		m.addProc(t, "4304", "3901", "/home/demo/shop", "opencode --session ses_7f3a0000000000000000000014")
+		r, _ := m.print(t)
+		checkThreads(t, m, r, append(slices.Clone(fixtureThreads),
+			row(13, "working", "Old and busy", 4301, old), row(14, "idle", "Old and named", 4304, old)))
+	})
+	t.Run("server started days ago", func(t *testing.T) {
+		m := newThreadsMachine(t)
+		writeFile(t, m.ps, strings.Replace(strings.Join(lines(t, m.ps), "\n")+"\n", "Wed Dec 16 10:00:40 2026 opencode serve", "Sun Dec 13 10:00:40 2026 opencode serve", 1))
+		day := int64(threadsNow - 86400)
+		runSQL(t, m.db, session(11, "Idle a day and a minute", day-60, false)+session(12, "Idle a minute under a day", day+60, false))
+		r, _ := m.print(t)
+		checkThreads(t, m, r, append(slices.Clone(fixtureThreads), row(12, "idle", "Idle a minute under a day", 4301, day+60)))
+	})
+}
+
+// A question asked earlier in a Claude Code transcript and never answered doesn't make it waiting
+// once the model has moved on: only the last tool use counts.
+func TestThreads_claudeOldQuestion(t *testing.T) {
+	m := newThreadsMachine(t)
+	appendKeep(t, filepath.Join(m.home, ".claude", "projects", "-home-demo-shop", "7c1a0000-0000-4000-8000-000000000004.jsonl"),
+		`{"parentUuid":"a2","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_q9","name":"AskUserQuestion","input":{}}],"stop_reason":"tool_use"},"uuid":"a3","timestamp":"2026-12-16T09:30:10.000Z"}`,
+		`{"parentUuid":"a3","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_b9","name":"Bash","input":{}}],"stop_reason":"tool_use"},"uuid":"a4","timestamp":"2026-12-16T09:30:11.000Z"}`,
+		`{"parentUuid":"a4","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_b9","content":"done"}]},"uuid":"r4","timestamp":"2026-12-16T09:30:12.000Z"}`,
+		`{"parentUuid":"r4","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"PROMPT-LEAK-claude made-up reply"}],"stop_reason":"end_turn"},"uuid":"a5","timestamp":"2026-12-16T09:30:13.000Z"}`)
+	r, _ := m.print(t)
+	checkThreads(t, m, r, fixtureThreads)
 }
 
 // The time of the last "timestamp" in a file, or of the last startedAt or updatedAt of a Claude
@@ -519,6 +718,26 @@ func appendKeep(t *testing.T, path string, add ...string) {
 	appendTo(t, path, strings.Join(add, "\n")+"\n")
 	if err := os.Chtimes(path, fi.ModTime(), fi.ModTime()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// realPath is a path with its symbolic links followed, as pwd -P and /proc/<pid>/fd have it.
+func realPath(t *testing.T, path string) string {
+	t.Helper()
+	p, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// runSQL runs statements on an SQLite database, making it if it isn't there.
+func runSQL(t *testing.T, db, sql string) {
+	t.Helper()
+	script := `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()`
+	if out, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", script, db, sql).CombinedOutput(); err != nil { //nolint:gosec // G204: python3 is the one on PATH.
+		t.Fatalf("python3: %v\n%s", err, out)
 	}
 }
 

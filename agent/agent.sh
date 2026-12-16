@@ -1717,7 +1717,7 @@ sessions_once() {
 #     "pidStart","tmux"}],"leftOut":N}
 # with at most THREADS_MAX threads, the most recently active first. Times are Unix seconds, and
 # pidStart is the process's start in clock ticks from /proc, or else as ps shows it. THREADS_PROC
-# is where /proc is, for the tests.
+# is where /proc is, and THREADS_NOW the time it is, for the tests.
 THREADS_MAX=100
 THREADS_PROC="${THREADS_PROC:-/proc}"
 # Separates the fields of the files the threads reader keeps while it runs.
@@ -1790,10 +1790,10 @@ function epoch(t,    y, m, d, era, yoe, doy, days) {
 }
 '
 
-# What the end of a Claude Code transcript says: waiting (a question to the user is open), open (a
-# tool runs), busy (the model has a prompt or a tool result to answer), end (the turn ended) or
-# nothing. It reads message lines only, which start with parentUuid; other lines, of any type,
-# are skipped.
+# What the end of a Claude Code transcript says: waiting (the last tool use is an open question to
+# the user), open (a tool runs), busy (the model has a prompt or a tool result to answer), end
+# (the turn ended) or nothing. It reads message lines only, which start with parentUuid; other
+# lines, of any type, are skipped.
 # shellcheck disable=SC2016
 THR_CLAUDE_AWK='
 index($0, "{\"parentUuid\":") != 1 || index($0, "\"isSidechain\":true") || index($0, "\"isMeta\":true") { next }
@@ -1803,7 +1803,7 @@ index($0, "\"role\":\"assistant\"") {
   while ((i = index(s, k))) {
     s = substr(s, i + length(k)); id = substr(s, 1, index(s, "\"") - 1); s = substr(s, length(id) + 2)
     n = (index(s, ",\"name\":\"") == 1) ? substr(s, 10) : ""
-    open[id] = substr(n, 1, index(n, "\"") - 1)
+    open[id] = substr(n, 1, index(n, "\"") - 1); lt = id
   }
   next
 }
@@ -1812,7 +1812,8 @@ index($0, "\"role\":\"user\"") {
   while ((i = index(s, k))) { s = substr(s, i + length(k)); delete open[substr(s, 1, index(s, "\"") - 1)]; last = "result" }
 }
 END {
-  for (id in open) { o = 1; if (open[id] == "AskUserQuestion" || open[id] == "ExitPlanMode") w = 1 }
+  for (id in open) o = 1
+  if ((lt in open) && (open[lt] == "AskUserQuestion" || open[lt] == "ExitPlanMode")) w = 1
   if (w) print "waiting"; else if (o) print "open"; else if (last == "prompt" || last == "result") print "busy"; else if (last == "assistant" && stop) print "end"
 }'
 
@@ -1862,6 +1863,7 @@ END {
 
 # Each OpenCode session that is not a sub-agent or archived: ID, state, title, folder, created and
 # updated. Waiting is a running question tool; a permission prompt looks the same as working.
+# thr_opencode keeps those that are busy or were updated since the server started.
 THR_OC_SQL="SELECT s.id, CASE WHEN s.time_busy > coalesce(s.time_idle, -1) THEN CASE WHEN EXISTS (SELECT 1 FROM session_part p WHERE p.session_id = s.id AND p.type = 'tool' AND json_extract(p.data, '\$.state.status') = 'running' AND json_extract(p.data, '\$.name') = 'question') THEN 'waiting' ELSE 'working' END ELSE 'idle' END, replace(replace(replace(coalesce(s.title, ''), char(9), ' '), char(10), ' '), char(13), ' '), replace(replace(replace(s.directory, char(9), ' '), char(10), ' '), char(13), ' '), CAST(s.time_created / 1000 AS INTEGER), CAST(s.time_updated / 1000 AS INTEGER) FROM session_v2 s WHERE s.parent_id IS NULL AND s.time_archived IS NULL"
 
 # The report from the candidate threads on stdin, the most recently active first. A candidate
@@ -2038,19 +2040,63 @@ EOF
   done < "$THR/holders"
 }
 
-# OpenCode's server (opencode serve) runs every session, and a TUI started with -s or --session
-# runs that one. A title OpenCode made up from the time is no title.
+# Whether a process has a file open, by the file's real path.
+thr_holds() {
+  local f
+  if [ -d "$THREADS_PROC/$1" ]; then
+    for f in "$THREADS_PROC/$1"/fd/*; do
+      [ "$(readlink "$f" 2>/dev/null)" = "$2" ] && return 0
+    done
+    return 1
+  fi
+  command -v lsof >/dev/null 2>&1 && lsof -a -p "$1" -Fn 2>/dev/null | grep -Fqx "n$2"
+}
+
+# When a process started, in seconds since the epoch, from the start ps shows (BSD or GNU date).
+thr_started() {
+  local l
+  l=$(awk -F "$US" -v p="$1" '$1 == p { print $5; exit }' "$THR/ps.tsv")
+  [ -n "$l" ] || return 0
+  LC_ALL=C date -j -f '%a %b %d %T %Y' "$l" +%s 2>/dev/null || LC_ALL=C date -d "$l" +%s 2>/dev/null
+}
+
+# An OpenCode server (opencode serve, as a service or one --standalone TUI's) runs the sessions of
+# the database it has open, and a TUI started with -s or --session runs that one. A database that
+# no server or several have open has only the sessions a TUI names. A session is left out unless
+# it's busy, a TUI names it, or it was updated after the later of the server's start and 24 hours
+# ago. A title OpenCode made up from the time is no title.
 thr_opencode() {
-  local d="$1" db srv
-  srv=$(awk -F "$US" '$3 == "opencode" && (" " $6 " ") ~ / serve / { print $1; exit }' "$THR/ps.tsv")
+  local d="$1" db real srvs p srv n since start
+  srvs=$(awk -F "$US" '$3 == "opencode" { split($6, a, " "); if (a[2] == "serve") print $1 }' "$THR/ps.tsv")
   for db in "$d"/opencode.db "$d"/opencode-*.db; do
     [ -f "$db" ] || continue
-    sess_sql "$db" "$THR_OC_SQL" | LC_ALL=C awk -F "$TAB" -v us="$US" -v pid="${srv:-0}" "$THR_AWK"'
-      NF >= 6 {
+    real="$(cd "$d" && pwd -P)/${db##*/}"
+    srv=0 n=0
+    for p in $srvs; do
+      if thr_holds "$p" "$real"; then srv=$p n=$((n + 1)); fi
+    done
+    [ "$n" = 1 ] || srv=0
+    since=$((THR_NOW - 86400))
+    if [ "$srv" != 0 ]; then
+      start=$(thr_started "$srv")
+      case "$start" in "" | *[!0-9]*) ;; *) [ "$start" -gt "$since" ] && since=$start ;; esac
+    fi
+    sess_sql "$db" "$THR_OC_SQL" | LC_ALL=C awk -F "$TAB" -v us="$US" -v pid="$srv" -v since="$since" -v psf="$THR/ps.tsv" "$THR_AWK"'
+      FILENAME == psf {
+        if (split($0, f, us) >= 6 && f[3] == "opencode") {
+          m = split(f[6], a, " ")
+          for (i = 2; i <= m; i++) {
+            if ((a[i] == "-s" || a[i] == "--session") && i < m) named[a[i + 1]] = 1
+            else if (index(a[i], "--session=") == 1) named[substr(a[i], 11)] = 1
+          }
+        }
+        next
+      }
+      NF >= 6 && ($2 != "idle" || $6 + 0 > since + 0 || ($1 in named)) {
         t = $3
         if (t ~ /^(New|Child) session - [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T/) t = ""
         print "opencode" us $1 us pid us "" us $2 us esc(t) us esc(base($4)) us $5 us $6 us "-s,--session"
-      }'
+      }' "$THR/ps.tsv" -
   done
 }
 
@@ -2059,20 +2105,23 @@ thr_opencode() {
 thr_pi() {
   local d="$1" pid mode v cwd n f row id state title proj started mt
   awk -F "$US" -v us="$US" '$3 == "pi" {
-      n = split($6, a, " "); m = "cwd"; v = ""; skip = 0
+      n = split($6, a, " "); m = "cwd"; v = ""; skip = 0; pick = 0
       for (i = 2; i <= n; i++) {
         if (a[i] == "--session" && i < n) { m = "id"; v = a[i + 1] }
         else if (index(a[i], "--session=") == 1) { m = "id"; v = substr(a[i], 11) }
-        else if (a[i] == "-r" || a[i] == "--resume" || a[i] == "--no-session" || a[i] == "--session-dir" || index(a[i], "--session-dir=") == 1) skip = 1
+        else if (a[i] == "--no-session") skip = 1
+        else if (a[i] == "-r" || a[i] == "--resume" || a[i] == "--session-dir" || index(a[i], "--session-dir=") == 1) pick = 1
       }
+      if (pick) { m = "other"; v = "" }
       if (!skip) print $1 us m us v
     }' "$THR/ps.tsv" > "$THR/pi"
   [ -s "$THR/pi" ] || return 0
   while IFS="$US" read -r pid mode v; do
     printf '%s\n' "$pid$US$mode$US$v$US$(thr_cwd "$pid")"
   done < "$THR/pi" > "$THR/picwd"
-  # Adds how many pi in the same folder pick their session by folder.
-  awk -F "$US" -v us="$US" 'NR == FNR { if ($2 == "cwd") n[$4]++; next } { print $0 us n[$4] + 0 }' "$THR/picwd" "$THR/picwd" > "$THR/pirows"
+  # Adds how many pi in the same folder may be on its newest session. A pi that picks its session
+  # in a menu, or keeps its sessions elsewhere (other), may be, so it counts but isn't listed.
+  awk -F "$US" -v us="$US" 'NR == FNR { if ($2 != "id") n[$4]++; next } { print $0 us n[$4] + 0 }' "$THR/picwd" "$THR/picwd" > "$THR/pirows"
   while IFS="$US" read -r pid mode v cwd n; do
     f=""
     if [ "$mode" = id ]; then
@@ -2082,7 +2131,7 @@ thr_pi() {
         "" | *[!A-Za-z0-9._-]*) ;;
         *) f=$(find "$d" -mindepth 2 -maxdepth 2 -name "*_$v.jsonl" 2>/dev/null | head -n 1) ;;
       esac
-    elif [ -n "$cwd" ]; then
+    elif [ "$mode" = cwd ] && [ -n "$cwd" ]; then
       [ "$n" = 1 ] || continue
       v=$(printf '%s' "${cwd#/}" | tr '/\\:' '---')
       # shellcheck disable=SC2012
@@ -2103,7 +2152,7 @@ EOF
 threads_print() {
   local THR tool dir rc
   THR=$(mktemp -d "${TMPDIR:-/tmp}/bield-threads.XXXXXX") || return 1
-  THR_NOW=$(date +%s)
+  THR_NOW=${THREADS_NOW:-$(date +%s)}
   thr_ps > "$THR/ps.tsv"
   thr_panes > "$THR/panes"
   sess_dirs | while IFS="$TAB" read -r tool dir; do
