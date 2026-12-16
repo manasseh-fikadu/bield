@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -9,13 +10,22 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
-	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/desktop"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
+	"github.com/manasseh-fikadu/bield/internal/ssh/sshtest"
+	"github.com/manasseh-fikadu/bield/internal/store"
+	"github.com/manasseh-fikadu/bield/internal/tailnet"
 )
 
 // VNC Authentication's answers to the challenge 00 01 … 0f, from OpenSSL's
@@ -313,81 +323,194 @@ func TestOpenVNC(t *testing.T) {
 
 func TestCheckVNCExposed(t *testing.T) {
 	t.Parallel()
-	v4, v6 := netip.MustParseAddr("100.64.0.7"), netip.MustParseAddr("fd7a:115c:a1e0::7")
-	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	tests := []struct {
 		name string
-		// answers are the addresses where something listens.
-		answers []string
-		exposed bool
+		// says is what the machine says listens on port 5900, and code
+		// the script's exit code.
+		says string
+		code int
+		want string // the reason, or "" for nil
 	}{
-		{name: "only loopback, so nothing answers"},
-		{name: "on the tailnet's IPv4 address", answers: []string{"100.64.0.7:5900"}, exposed: true},
-		{name: "on the tailnet's IPv6 address only", answers: []string{"[fd7a:115c:a1e0::7]:5900"}, exposed: true},
+		{name: "only loopback", says: "127.0.0.1\n"},
+		{name: "IPv4 and IPv6 loopback", says: "127.0.0.1\n::1\n"},
+		{name: "IPv4 loopback as IPv6", says: "::ffff:127.0.0.1\n"},
+		{name: "nothing listens, which OpenVNC reports", says: ""},
+		// A firewall or an ACL that stops the hub's connections doesn't
+		// hide these.
+		{name: "every IPv4 address", says: "0.0.0.0\n", want: desktop.ReasonVNCExposed},
+		{name: "every IPv6 address", says: "::\n", want: desktop.ReasonVNCExposed},
+		{name: "the tailnet address", says: "100.64.0.7\n", want: desktop.ReasonVNCExposed},
+		{name: "loopback and the LAN", says: "127.0.0.1\n192.168.1.20\n", want: desktop.ReasonVNCExposed},
+		{name: "a link-local address", says: "fe80::1%12\n", want: desktop.ReasonVNCExposed},
+		{name: "not an address", says: "localhost\n", want: desktop.ReasonVNCUnchecked},
+		{name: "the script failed", says: "127.0.0.1\n", code: 1, want: desktop.ReasonVNCUnchecked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			var dialed []string
-			dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
-				dialed = append(dialed, network+" "+addr)
+			var args []string
+			r := &fakeRemote{ps: func(ctx context.Context, _ string, a []string) (ssh.Result, error) {
 				if _, ok := ctx.Deadline(); !ok {
-					t.Error("CheckVNCExposed dialed without a deadline")
+					t.Error("CheckVNCExposed asked without a deadline")
 				}
-				if slices.Contains(tt.answers, addr) {
-					_, c := net.Pipe()
-					return c, nil
-				}
-				return nil, refused
-			}
-			err := desktop.CheckVNCExposed(t.Context(), dial, []netip.Addr{v4, v6})
-			u, ok := errors.AsType[*desktop.UnavailableError](err)
-			switch {
-			case tt.exposed && (!ok || u.Reason != desktop.ReasonVNCExposed):
-				t.Errorf("CheckVNCExposed = %v, want ReasonVNCExposed", err)
-			case !tt.exposed && err != nil:
-				t.Errorf("CheckVNCExposed = %v, want nil", err)
-			}
-			if !tt.exposed && !slices.Equal(dialed, []string{"tcp 100.64.0.7:5900", "tcp [fd7a:115c:a1e0::7]:5900"}) {
-				t.Errorf("dialed %q, want port 5900 on both addresses", dialed)
+				args = a
+				return ssh.Result{Stdout: []byte(tt.says), Code: tt.code}, nil
+			}}
+			err := desktop.NewManager(r, nil).CheckVNCExposed(t.Context(), "windows")
+			checkReason(t, err, tt.want)
+			if !slices.Equal(args, []string{"5900"}) {
+				t.Errorf("asked about ports %q, want 5900", args)
 			}
 		})
 	}
+
+	t.Run("no answer in time", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := &fakeRemote{ps: func(ctx context.Context, _ string, _ []string) (ssh.Result, error) {
+				<-ctx.Done()
+				return ssh.Result{}, ctx.Err()
+			}}
+			start := time.Now()
+			err := desktop.NewManager(r, nil).CheckVNCExposed(t.Context(), "windows")
+			checkReason(t, err, desktop.ReasonVNCUnchecked)
+			if waited := time.Since(start); waited != 30*time.Second {
+				t.Errorf("waited %v, want 30s", waited)
+			}
+		})
+	})
+
+	t.Run("SSH fails", func(t *testing.T) {
+		t.Parallel()
+		r := &fakeRemote{ps: func(context.Context, string, []string) (ssh.Result, error) { return ssh.Result{}, ssh.ErrNotSetUp }}
+		if err := desktop.NewManager(r, nil).CheckVNCExposed(t.Context(), "windows"); !errors.Is(err, ssh.ErrNotSetUp) {
+			t.Errorf("CheckVNCExposed = %v, want ssh.ErrNotSetUp", err)
+		}
+	})
 
 	t.Run("ends with ctx", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return nil, ctx.Err() }
-		if err := desktop.CheckVNCExposed(ctx, dial, []netip.Addr{v4, v6}); !errors.Is(err, context.Canceled) {
+		r := &fakeRemote{ps: func(ctx context.Context, _ string, _ []string) (ssh.Result, error) { return ssh.Result{}, ctx.Err() }}
+		if err := desktop.NewManager(r, nil).CheckVNCExposed(ctx, "windows"); !errors.Is(err, context.Canceled) {
 			t.Errorf("CheckVNCExposed = %v, want context.Canceled", err)
 		}
 	})
+}
 
-	t.Run("a real listener answers", func(t *testing.T) {
-		t.Parallel()
-		var lc net.ListenConfig
-		ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+// checkReason fails t unless err is an *UnavailableError with reason, or
+// nil if reason is "".
+func checkReason(t *testing.T, err error, reason string) {
+	t.Helper()
+	if reason == "" {
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("CheckVNCExposed = %v, want nil", err)
 		}
-		defer func() { _ = ln.Close() }()
-		go func() {
-			for {
-				c, err := ln.Accept()
-				if err != nil {
-					return
+		return
+	}
+	if u, ok := errors.AsType[*desktop.UnavailableError](err); !ok || u.Reason != reason {
+		t.Errorf("CheckVNCExposed = %v, want %q", err, reason)
+	}
+}
+
+// fakeNetTCPIP is a NetTCPIP module whose Get-NetTCPConnection lists the
+// sockets listening on port 5900 at the addresses in $env:FAKE_LISTEN. When
+// there are none, Windows' writes an error, which stops a script that stops
+// at its first one, as Bield's do, unless it's told to carry on. A
+// function in a module doesn't see the script's $ErrorActionPreference, so
+// this one throws instead.
+const fakeNetTCPIP = `function Get-NetTCPConnection {
+  [CmdletBinding()] param([string]$State, [int]$LocalPort)
+  if ($State -ne 'Listen') { throw "asked for $State sockets" }
+  $found = @($env:FAKE_LISTEN -split ',' | Where-Object { $_ -and $LocalPort -eq 5900 })
+  if (-not $found -and $PSBoundParameters['ErrorAction'] -notin 'SilentlyContinue', 'Ignore') {
+    throw "No matching MSFT_NetTCPConnection objects found by CIM query"
+  }
+  $found | ForEach-Object { [pscustomobject]@{ LocalAddress = $_; LocalPort = $LocalPort; State = 'Listen' } }
+}
+`
+
+// The script runs in PowerShell, through Bield's SSH, on a machine with a
+// fake Get-NetTCPConnection: in Windows PowerShell on Windows, and
+// elsewhere in PowerShell 7, pwsh, if this machine has it.
+func TestCheckVNCExposedPowerShell(t *testing.T) {
+	t.Parallel()
+	name := "pwsh"
+	if runtime.GOOS == "windows" {
+		name = "powershell.exe"
+	}
+	pwsh, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("PowerShell (%s) isn't installed", name)
+	}
+	modules := t.TempDir()
+	if err := os.Mkdir(filepath.Join(modules, "NetTCPIP"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modules, "NetTCPIP", "NetTCPIP.psm1"), []byte(fakeNetTCPIP), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		listen string
+		want   string
+	}{
+		{listen: "127.0.0.1"},
+		{listen: ""},
+		{listen: "127.0.0.1,0.0.0.0", want: desktop.ReasonVNCExposed},
+		{listen: "::", want: desktop.ReasonVNCExposed},
+	} {
+		t.Run("listens on "+cmp.Or(tt.listen, "nothing"), func(t *testing.T) {
+			t.Parallel()
+			env := append(os.Environ(), "PSModulePath="+modules+string(os.PathListSeparator)+os.Getenv("PSModulePath"), "FAKE_LISTEN="+tt.listen)
+			mgr := windowsMachine(t, func(x *sshtest.Exec) int {
+				//nolint:noctx,gosec // G204: Bield's own command, and the handler ends when it does.
+				cmd := exec.Command(pwsh, strings.Fields(x.Command)[1:]...)
+				cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = x.Stdin, x.Stdout, x.Stderr, env
+				if exit, ok := errors.AsType[*exec.ExitError](cmd.Run()); ok {
+					t.Logf("PowerShell exited with %d", exit.ExitCode())
+					return exit.ExitCode()
 				}
-				_ = c.Close()
-			}
-		}()
-		// Port 5900 on the machine's address is the listener here.
-		var d net.Dialer
-		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return d.DialContext(ctx, network, ln.Addr().String())
-		}
-		if err := desktop.CheckVNCExposed(t.Context(), dial, []netip.Addr{v4}); err == nil {
-			t.Error("CheckVNCExposed = nil for a server that answers")
-		}
+				return 0
+			})
+			checkReason(t, desktop.NewManager(desktop.SSH(mgr), nil).CheckVNCExposed(t.Context(), "pc"), tt.want)
+		})
+	}
+}
+
+// windowsMachine returns a Manager with SSH access to a Windows machine,
+// pc, whose sshd runs commands with run.
+func windowsMachine(t *testing.T, run sshtest.Handler) *ssh.Manager {
+	t.Helper()
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	pc := sshtest.New()
+	t.Cleanup(pc.Close)
+	pc.Handle(run)
+	status := tailnet.Status{
+		State: tailnet.StateRunning,
+		Self:  tailnet.Device{ID: "bield", DNSName: "bield.example.ts.net", OS: "linux", Online: true},
+		Peers: []tailnet.Device{{ID: "pc", HostName: "pc", OS: "windows", Online: true, IPs: []netip.Addr{netip.MustParseAddr("100.64.0.6")}}},
+	}
+	mgr := ssh.NewManager(ssh.Options{
+		KeyDir:  t.TempDir(),
+		Store:   st,
+		Tailnet: func() tailnet.Snapshot { s := status; return tailnet.Snapshot{Status: &s} },
+		Dial:    sshtest.Route(map[string]*sshtest.Server{"100.64.0.6": pc}),
 	})
+	if err := mgr.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	key, err := mgr.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc.Authorize(key.PublicKey())
+	if _, err := mgr.SetUp(t.Context(), "pc", "alice", ssh.DefaultPort, "admin@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	return mgr
 }

@@ -20,8 +20,8 @@
 //
 // On a Windows machine that can't host Remote Desktop, it's a VNC server,
 // such as TightVNC, that takes connections only from the machine itself.
-// The hub reaches it the same way, and signs in to it with a VNC password
-// (see OpenVNC).
+// The hub checks that it listens only there (see CheckVNCExposed), reaches
+// it the same way, and signs in to it with a VNC password (see OpenVNC).
 //
 // The browser speaks RFB, the VNC protocol, with noVNC, to all but those.
 package desktop
@@ -50,13 +50,15 @@ type Process interface {
 	Close() error
 }
 
-// Remote runs scripts on machines and opens their Unix sockets and ports,
-// over SSH. SSH makes one of an *ssh.Manager.
+// Remote runs scripts on machines, sh ones and PowerShell ones on Windows,
+// and opens their Unix sockets and ports, over SSH. SSH makes one of an
+// *ssh.Manager.
 type Remote interface {
 	Exec(ctx context.Context, deviceID, script string, args ...string) (ssh.Result, error)
 	Start(ctx context.Context, deviceID, script string, args ...string) (Process, error)
 	DialUnix(ctx context.Context, deviceID, path string) (net.Conn, error)
 	DialTCP(ctx context.Context, deviceID, addr string) (net.Conn, error)
+	ExecPowerShell(ctx context.Context, deviceID, script string, args ...string) (ssh.Result, error)
 }
 
 // ScreenSharingAddr is where a Mac's Screen Sharing listens, as the Mac

@@ -150,6 +150,8 @@ type fakeRemote struct {
 	dial    func(path string) (net.Conn, error)
 	dialTCP func(addr string) (net.Conn, error)
 	exec    func(script string, args []string) ssh.Result
+	// ps answers ExecPowerShell.
+	ps func(ctx context.Context, script string, args []string) (ssh.Result, error)
 }
 
 func (r *fakeRemote) Exec(_ context.Context, _, script string, args ...string) (ssh.Result, error) {
@@ -169,6 +171,11 @@ func (r *fakeRemote) DialUnix(_ context.Context, _, path string) (net.Conn, erro
 
 func (r *fakeRemote) DialTCP(_ context.Context, _, addr string) (net.Conn, error) {
 	return r.dialTCP(addr)
+}
+
+func (r *fakeRemote) ExecPowerShell(ctx context.Context, _, script string, args ...string) (ssh.Result, error) {
+	r.scripts = append(r.scripts, script)
+	return r.ps(ctx, script, args)
 }
 
 // vncServer returns a connection to a server that says banner, then echoes.

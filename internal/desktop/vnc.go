@@ -6,10 +6,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"net"
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/ssh"
@@ -38,16 +38,22 @@ const (
 	securityVNC  = 2
 )
 
-// vncProbeTimeout is how long CheckVNCExposed waits for each address.
-const vncProbeTimeout = 3 * time.Second
+// vncCheckTimeout is how long CheckVNCExposed waits for the machine to
+// say what listens on the VNC port: Windows PowerShell can take seconds to
+// start.
+const vncCheckTimeout = 30 * time.Second
 
 // Reasons a Windows machine's VNC desktop can't open.
 const (
-	// ReasonVNCExposed is a VNC server that answers on the machine's
-	// tailnet address, so it listens on more than the machine itself.
-	ReasonVNCExposed = "The VNC server on this machine answers on its tailnet address, so it listens on every network the machine is on. " +
-		"Bield only connects to one that takes connections from the machine itself: in TightVNC's configuration, " +
-		"on the Access Control tab, turn on Allow only loopback connections, then check again"
+	// ReasonVNCExposed is a VNC server that listens on an address other
+	// than the machine's loopback one.
+	ReasonVNCExposed = "The VNC server on this machine listens on more than the machine itself, so other machines on its networks can reach it. " +
+		"Bield only connects to one that listens on 127.0.0.1: in TightVNC's configuration, on the Access Control tab, " +
+		"turn on Allow loopback connections, then Allow only loopback connections, and check again"
+	// ReasonVNCUnchecked is a machine that didn't say what listens on the
+	// VNC port, so Bield can't tell whether its VNC server is exposed.
+	ReasonVNCUnchecked = "Bield couldn't ask this machine what listens on port 5900, so it doesn't know whether the VNC server takes connections from other machines. " +
+		"Check that Bield's SSH access to it works, then check again"
 	// ReasonVNCNoForward is a VNC server Bield couldn't reach through SSH.
 	ReasonVNCNoForward = "Bield couldn't reach the VNC server on this machine: its SSH server didn't forward port 5900. " +
 		"Check that the VNC server runs as a service, and that sshd_config doesn't turn off AllowTcpForwarding"
@@ -67,22 +73,43 @@ func (e *VNCPasswordError) Error() string {
 	return "the VNC server turned down the password: " + e.Reason
 }
 
-// CheckVNCExposed connects to the VNC port on each of a Windows machine's
-// tailnet addresses, ips, with dial, and returns an *UnavailableError with
-// ReasonVNCExposed if one answers: a VNC server that takes connections only
-// from the machine itself doesn't. It closes what it connects to without a
-// word. An address that doesn't answer, by refusing or in time, is fine.
-func CheckVNCExposed(ctx context.Context, dial func(ctx context.Context, network, addr string) (net.Conn, error), ips []netip.Addr) error {
-	for _, ip := range ips {
-		dctx, cancel := context.WithTimeout(ctx, vncProbeTimeout)
-		conn, err := dial(dctx, "tcp", netip.AddrPortFrom(ip, VNCPort).String())
-		cancel()
-		if err == nil {
-			_ = conn.Close()
-			return &UnavailableError{Reason: ReasonVNCExposed}
+// vncListenScript writes the local address of each socket that listens on
+// port $A[0], one a line.
+const vncListenScript = `Get-NetTCPConnection -State Listen -LocalPort ([int]$A[0]) -ErrorAction SilentlyContinue|%{Say ($_.LocalAddress+"` + "`" + `n")}`
+
+// CheckVNCExposed asks a Windows machine, over SSH, which addresses listen
+// on the VNC port, and returns an *UnavailableError with ReasonVNCExposed
+// if one isn't a loopback address. Asking the machine rather than
+// connecting from outside finds a VNC server that listens on every
+// address even when a firewall or a tailnet ACL stops the hub's own
+// connections, since the machine's other networks may still reach it. An
+// answer Bield can't read, or none in time, is ReasonVNCUnchecked, so
+// Bield doesn't connect when it can't tell. Nothing listening is fine
+// here: OpenVNC reports that.
+func (m *Manager) CheckVNCExposed(ctx context.Context, deviceID string) error {
+	cctx, cancel := context.WithTimeout(ctx, vncCheckTimeout)
+	defer cancel()
+	res, err := m.remote.ExecPowerShell(cctx, deviceID, vncListenScript, strconv.Itoa(VNCPort))
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case cctx.Err() != nil:
+		m.log.Warn("the machine didn't say what listens on its VNC port in time", "device", deviceID)
+		return &UnavailableError{Reason: ReasonVNCUnchecked}
+	case err != nil:
+		return err
+	case res.Code != 0:
+		m.log.Warn("the machine didn't say what listens on its VNC port", "device", deviceID, "code", res.Code, "stderr", string(res.Stderr))
+		return &UnavailableError{Reason: ReasonVNCUnchecked}
+	}
+	for f := range strings.FieldsSeq(string(res.Stdout)) {
+		addr, err := netip.ParseAddr(f)
+		if err != nil {
+			m.log.Warn("the machine said something about its VNC port that isn't an address", "device", deviceID, "answer", f)
+			return &UnavailableError{Reason: ReasonVNCUnchecked}
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if !addr.Unmap().IsLoopback() {
+			return &UnavailableError{Reason: ReasonVNCExposed}
 		}
 	}
 	return nil
