@@ -363,8 +363,9 @@ func TestAgentSetup(t *testing.T) {
 		t.Fatalf("GET /api/agent = %d %s", rec.Code, rec.Body)
 	}
 	want := api.AgentSetup{
-		Version:          agent.Version,
-		UninstallCommand: "curl -fsSL https://" + bieldHost + "/api/agent/uninstall.sh | bash",
+		Version:                 agent.Version,
+		UninstallCommand:        "curl -fsSL https://" + bieldHost + "/api/agent/uninstall.sh | bash",
+		WindowsUninstallCommand: agent.WindowsCommand("https://" + bieldHost + "/api/agent/windows/uninstall"),
 	}
 	if got != want {
 		t.Errorf("GET /api/agent = %+v, want %+v", got, want)
@@ -374,6 +375,10 @@ func TestAgentSetup(t *testing.T) {
 	rec = serve(h, newRequest(t, http.MethodGet, "/api/agent/uninstall.sh", serverIP))
 	if rec.Code != http.StatusOK || rec.Body.String() != agent.Uninstall() {
 		t.Errorf("GET /api/agent/uninstall.sh = %d, want 200 and the script", rec.Code)
+	}
+	rec = serve(h, newRequest(t, http.MethodGet, "/api/agent/windows/uninstall", serverIP))
+	if rec.Code != http.StatusOK || rec.Body.String() != agent.UninstallWindows() || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("GET /api/agent/windows/uninstall = %d %s, want 200 and the script, as text", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
 
@@ -394,6 +399,9 @@ func TestEnrollmentCode(t *testing.T) {
 	code, ok2 := strings.CutSuffix(code, " | bash")
 	if !ok || !ok2 || len(code) < 20 {
 		t.Fatalf("install command = %q, want %s<code> | bash", got.InstallCommand, prefix)
+	}
+	if want := agent.WindowsCommand("https://" + bieldHost + "/api/agent/windows/install/" + code); got.WindowsInstallCommand != want {
+		t.Errorf("Windows install command = %q, want %q, with the same code", got.WindowsInstallCommand, want)
 	}
 	if got.CreatedAt.Before(before) || !got.ExpiresAt.Equal(got.CreatedAt.Add(store.EnrollmentCodeLife)) {
 		t.Errorf("code made at %v and expires at %v, want an hour after it was made, after %v", got.CreatedAt, got.ExpiresAt, before)
@@ -578,6 +586,54 @@ func TestInstallScript(t *testing.T) {
 	script := serve(api.New(opts), newRequest(t, http.MethodGet, "/api/agent/install/"+used, laptopIP)).Body.String()
 	if want := "Tailscale which machine this is, so run the command again"; !strings.Contains(script, want) || strings.Contains(script, "agent.sh") {
 		t.Errorf("the install script when Tailscale fails doesn't refuse with %q:\n%.300s", want, script)
+	}
+}
+
+// The Windows install script checks the code as the one for macOS and Linux
+// does, and refuses in PowerShell.
+func TestWindowsInstallScript(t *testing.T) {
+	t.Parallel()
+	st := testStore(t)
+	h := api.New(withStore(t, testTailnet(), st, api.Options{}))
+	fresh := newCode(t, st, time.Now())
+	used := newCode(t, st, time.Now())
+	if _, _, err := st.Enroll(t.Context(), used, "laptop", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pwsh, _ := exec.LookPath("pwsh")
+	for _, tt := range []struct {
+		name          string
+		code          string
+		from          netip.Addr
+		want, refusal string
+	}{
+		{name: "a fresh code", code: fresh, from: serverIP, want: "\n$Code = '" + fresh + "'\n"},
+		{name: "the hub's URL", code: fresh, from: serverIP, want: "\n$ServerUrl = 'http://" + bieldHost + "'\n"},
+		{name: "a code another machine used", code: used, from: phoneIP, refusal: "another machine used this install command"},
+		{name: "an unknown code", code: "UNKNOWN", from: laptopIP, refusal: "doesn't know the code"},
+	} {
+		rec := serve(h, newRequest(t, http.MethodGet, "/api/agent/windows/install/"+tt.code, tt.from))
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: GET = %d %s", tt.name, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		script := strings.ReplaceAll(rec.Body.String(), "\r\n", "\n")
+		if tt.refusal == "" {
+			if !strings.Contains(script, tt.want) {
+				t.Errorf("%s: the script doesn't have %q", tt.name, tt.want)
+			}
+			continue
+		}
+		if strings.Contains(script, "$AgentVersion") {
+			t.Errorf("%s: GET answered with the install script, want a script that refuses", tt.name)
+		}
+		if pwsh == "" {
+			continue
+		}
+		cmd := exec.CommandContext(t.Context(), pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script) //nolint:gosec // G204: PowerShell, found on the PATH, running Bield's refusal.
+		out, err := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.HasPrefix(string(out), "Bield won't install the agent: ") || !strings.Contains(string(out), tt.refusal) {
+			t.Errorf("%s: the script exits %d (%v) and says %q, want 1 and a message with %q", tt.name, code, err, out, tt.refusal)
+		}
 	}
 }
 

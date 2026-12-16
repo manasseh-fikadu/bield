@@ -2,7 +2,9 @@
 	A button that makes a new command to install the agent, and shows it in a
 	dialog until a machine enrolls with it and reports. With `device`, the
 	command is for that device: to add the agent, or to enroll it again,
-	which also updates it. If Bield can log in to the device over SSH, the
+	which also updates it, and it's the one for its OS. Without one, the
+	dialog shows the command for macOS and Linux and the one for Windows,
+	which share the code. If Bield can log in to the device over SSH, the
 	dialog offers to run the install there. Only admins can make one.
 -->
 <script lang="ts">
@@ -97,9 +99,19 @@
 		}
 		return device.agent ? `Enroll ${device.name}'s agent again` : `Add the agent to ${device.name}`;
 	});
+	/** Which install commands to show: for the device's OS, or both. */
+	const shown = $derived<'unix' | 'windows' | 'both'>(
+		!device ? 'both' : device.os.toLowerCase() === 'windows' ? 'windows' : 'unix'
+	);
 	const description = $derived(
-		`Run this on ${device ? device.name : 'the machine to add'}, on macOS or Linux. ` +
-			'It installs the agent for the user who runs it, without root.'
+		shown === 'windows'
+			? `Run this on ${device?.name} in PowerShell as administrator. ` +
+					'It installs the agent as a scheduled task that runs from boot.'
+			: shown === 'unix'
+				? `Run this on ${device?.name}, on macOS or Linux. ` +
+					'It installs the agent for the user who runs it, without root.'
+				: 'Run one of these on the machine to add. On macOS and Linux, it installs the agent for the ' +
+					'user who runs it, without root. On Windows, it needs PowerShell as administrator.'
 	);
 
 	/** The hub's clock, as of its latest snapshot. */
@@ -158,7 +170,16 @@
 			</div>
 			<p class="mb-2 text-[12px] text-fg-subtle">Or run this on the machine yourself:</p>
 		{/if}
-		<CodeLine command={code.installCommand} />
+		{#if shown === 'both'}
+			<p class="mb-1.5 text-[12px] text-fg-subtle">On macOS or Linux:</p>
+			<CodeLine command={code.installCommand} />
+			<p class="mt-3 mb-1.5 text-[12px] text-fg-subtle">
+				On Windows, in PowerShell as administrator:
+			</p>
+			<CodeLine command={code.windowsInstallCommand} />
+		{:else}
+			<CodeLine command={shown === 'windows' ? code.windowsInstallCommand : code.installCommand} />
+		{/if}
 		<p class="mt-2 text-[12px] text-fg-subtle">
 			It works on one machine until {timeOfDay(code.expiresAt)}. If the install fails, fix what it
 			says and run it again on the same machine.

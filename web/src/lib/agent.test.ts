@@ -114,7 +114,8 @@ describe('agentRuns', () => {
 	test.each([
 		{ os: 'linux', want: true },
 		{ os: 'macOS', want: true },
-		{ os: 'windows', want: false },
+		{ os: 'windows', want: true },
+		{ os: 'iOS', want: false },
 		{ os: '', want: false }
 	])('$os', ({ os, want }) => {
 		expect(agentRuns(os)).toBe(want);

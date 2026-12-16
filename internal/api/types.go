@@ -993,18 +993,27 @@ type Point struct {
 type AgentSetup struct {
 	// Version is the version of the agent that Bield serves.
 	Version string `json:"version"`
-	// UninstallCommand removes the agent from the machine it runs on, for
-	// the user who runs it.
+	// UninstallCommand removes the agent from the macOS or Linux machine it
+	// runs on, for the user who runs it.
 	UninstallCommand string `json:"uninstallCommand"`
+	// WindowsUninstallCommand removes the agent from a Windows machine. It
+	// runs in PowerShell or cmd, as an administrator.
+	WindowsUninstallCommand string `json:"windowsUninstallCommand"`
 }
 
-// AgentCode is the response to POST /api/agent/codes: a command that
-// installs the agent on a macOS or Linux machine, or updates it, for the user
-// who runs it. It holds a new enrollment code, which works on one machine:
-// the first that uses it. That machine can use it again until it expires,
-// such as after a failed install, unless an admin revokes its agent.
+// AgentCode is the response to POST /api/agent/codes: the commands that
+// install the agent on a machine, or update it. Both hold the same new
+// enrollment code, which works on one machine: the first that uses it. That
+// machine can use it again until it expires, such as after a failed install,
+// unless an admin revokes its agent.
 type AgentCode struct {
+	// InstallCommand installs the agent on a macOS or Linux machine, for the
+	// user who runs it.
 	InstallCommand string `json:"installCommand" bield:"secret"`
+	// WindowsInstallCommand installs the agent on a Windows machine, as a
+	// scheduled task that runs it from boot. It runs in PowerShell or cmd, as
+	// an administrator.
+	WindowsInstallCommand string `json:"windowsInstallCommand" bield:"secret"`
 	// CreatedAt and ExpiresAt are by the hub's clock.
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`

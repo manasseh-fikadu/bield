@@ -6,7 +6,8 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
-- An agent for Windows, `agent/agent.ps1`, which sends the same heartbeat as `agent.sh` from Windows PowerShell 5.1, with nothing to install. `-Print` shows what a machine would send. There's no install command for it yet ([#162](https://github.com/manasseh-fikadu/bield/issues/162)).
+- An agent for Windows, `agent/agent.ps1`, which sends the same heartbeat as `agent.sh` from Windows PowerShell 5.1, with nothing to install. `-Print` shows what a machine would send ([#162](https://github.com/manasseh-fikadu/bield/issues/162)).
+- **Add agent** and a Windows machine's page show a PowerShell command that installs the agent there, as a scheduled task that runs it as SYSTEM from boot, and the Agents page shows the command that removes it. Both need PowerShell as administrator, and **Install over SSH** and **Uninstall** work on Windows machines too. They've run on Windows Server in CI, but not yet on a real Windows 10 or 11 machine ([#162](https://github.com/manasseh-fikadu/bield/issues/162)).
 - Bield opens the desktop of a Windows Home machine, which can't host Remote Desktop, through TightVNC listening only on the machine, over SSH. An admin saves TightVNC's password once, on the Desktop card or with `bield desktop vnc`, and Bield never shows it again. Bield doesn't connect while the VNC port is open to other addresses. [The guide](https://manasseh-fikadu.github.io/bield/docs/desktop/#windows-home-tightvnc) sets TightVNC up. It hasn't been tried on a real Windows Home machine yet ([#163](https://github.com/manasseh-fikadu/bield/issues/163)).
 
 ### Changed

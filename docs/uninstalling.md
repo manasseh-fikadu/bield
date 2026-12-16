@@ -12,7 +12,13 @@ An agent keeps running and sends heartbeats to an address that no longer answers
 curl -fsSL https://bield.example.ts.net/api/agent/uninstall.sh | bash
 ```
 
-It stops the agent, tells Bield to forget it, and deletes the agent's files. The Agents page in Bield has an **Uninstall** button for machines it has SSH access to, which does the same. See [The agent](agent.md#uninstalling).
+On Windows, in PowerShell as administrator:
+
+```powershell
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm -UseBasicParsing 'https://bield.example.ts.net/api/agent/windows/uninstall' | iex"
+```
+
+Either one stops the agent, tells Bield to forget it, and deletes the agent's files. The Agents page in Bield has an **Uninstall** button for machines it has SSH access to, which does the same. See [The agent](agent.md#uninstalling).
 
 If Bield is already gone, the agent still has to go. On Linux:
 
@@ -37,6 +43,13 @@ On macOS:
 launchctl bootout "gui/$(id -u)/dev.bield.agent"
 rm -f ~/Library/LaunchAgents/dev.bield.agent.plist ~/Library/Logs/bield-agent.log
 rm -rf ~/.config/bield-agent "$HOME/Library/Application Support/bield-agent"
+```
+
+On Windows, in PowerShell as administrator:
+
+```powershell
+Unregister-ScheduledTask -TaskName bield-agent -Confirm:$false
+Remove-Item -Recurse -Force "$env:ProgramFiles\bield-agent"
 ```
 
 ## 2. Remove Bield

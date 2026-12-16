@@ -276,12 +276,20 @@
 					now
 				)}, and its first heartbeat hasn't come yet."
 			>
-				<p class="p-4 text-[13px] text-fg-muted">
-					On {device.name}, its log says why: on macOS,
-					<code class="font-mono text-[12px]">~/Library/Logs/bield-agent.log</code>, and on Linux,
-					<code class="font-mono text-[12px]">journalctl --user -u bield-agent</code>, or
-					<code class="font-mono text-[12px]">journalctl -u bield-agent</code> if root installed it.
-				</p>
+				{#if device.os.toLowerCase() === 'windows'}
+					<p class="p-4 text-[13px] text-fg-muted">
+						On {device.name}, in PowerShell as administrator,
+						<code class="font-mono text-[12px]">Get-ScheduledTaskInfo bield-agent</code> shows when the
+						agent's scheduled task last ran and how it ended.
+					</p>
+				{:else}
+					<p class="p-4 text-[13px] text-fg-muted">
+						On {device.name}, its log says why: on macOS,
+						<code class="font-mono text-[12px]">~/Library/Logs/bield-agent.log</code>, and on Linux,
+						<code class="font-mono text-[12px]">journalctl --user -u bield-agent</code>, or
+						<code class="font-mono text-[12px]">journalctl -u bield-agent</code> if root installed it.
+					</p>
+				{/if}
 			</Card>
 		</div>
 	{:else if !device.measuredBy}
@@ -295,10 +303,18 @@
 				<div class="space-y-3 p-4 text-[13px] text-fg-muted">
 					{#if agentRuns(device.os)}
 						<AdminOnly>
-							<p>
-								Run one command on {device.name}, or let Bield run it over SSH once it can log in.
-								It installs a small background service for your user, without root.
-							</p>
+							{#if device.os.toLowerCase() === 'windows'}
+								<p>
+									Run one command on {device.name} in PowerShell as administrator, or let Bield run it
+									over SSH once it can log in as an administrator. It installs a scheduled task that runs
+									the agent from boot.
+								</p>
+							{:else}
+								<p>
+									Run one command on {device.name}, or let Bield run it over SSH once it can log in.
+									It installs a small background service for your user, without root.
+								</p>
+							{/if}
 							<AddAgent {device} label="Install the agent" variant="primary" />
 							{#snippet fallback()}
 								<p>An admin can install the agent from the {@render agentsLink()} page.</p>
@@ -306,8 +322,8 @@
 						</AdminOnly>
 					{:else}
 						<p>
-							The agent runs on macOS and Linux. On {osLabel(device.os)}, Bield shows what Tailscale
-							knows.
+							The agent runs on macOS, Linux and Windows. On {osLabel(device.os)}, Bield shows what
+							Tailscale knows.
 						</p>
 					{/if}
 				</div>

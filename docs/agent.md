@@ -32,7 +32,7 @@ Open **Devices**, then **Agents**, and press **Add agent**. Or open the machine'
 curl -fsSL https://bield.example.ts.net/api/agent/install/<code> | bash
 ```
 
-Run it on the machine, as the user that should run the agent. It needs no root and no `sudo`. The code in it works on one machine, for an hour. The dialog waits and tells you when the machine reports.
+Run it on the machine, as the user that should run the agent. It needs no root and no `sudo`. The code in it works on one machine, for an hour. The dialog waits and tells you when the machine reports. For a Windows machine, the dialog shows a PowerShell command instead (see [Windows](#windows)), and **Add agent** on the Agents page shows both.
 
 If Bield has [SSH access](ssh.md) to the machine, the dialog you open from the machine's page, or from its row on the Agents page, also offers **Install over SSH**, which runs the same install there for you.
 
@@ -64,13 +64,46 @@ The agent reads `SERVER_URL`, `SECRET` and `INTERVAL` from its settings file. [T
 
 On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none, and it doesn't read [AI usage](coding.md) yet.
 
-There's no install command for Windows yet, so the Agents page still shows Windows machines as **Not supported**. To see what a Windows machine would send, copy `agent/agent.ps1` from the Bield repository to it, and run this in PowerShell, in the folder you put it in:
+### Installing it on Windows
+
+**Add agent** shows a second command, for Windows, with the same code in it:
+
+```powershell
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm -UseBasicParsing 'https://bield.example.ts.net/api/agent/windows/install/<code>' | iex"
+```
+
+Run it in PowerShell as administrator (right-click **Windows PowerShell** and choose **Run as administrator**), or in a Command Prompt opened the same way. It needs an administrator because the agent runs from boot as a scheduled task, whoever is logged in, which only an administrator can set up. Without one, it stops before it changes anything, and says so. The machine's page shows only this command for a Windows machine, and **Install over SSH** runs it there if Bield logs in as an administrator.
+
+The installer:
+
+1. Trades the code for a secret, as on Linux and macOS.
+2. Saves `agent.ps1` and its settings and secret, `env`, in `C:\Program Files\bield-agent`. Only SYSTEM and administrators can read that folder.
+3. Sends a first heartbeat, and stops if that fails, with the reason.
+4. Sets up the scheduled task `bield-agent`, which runs the agent as SYSTEM at startup, with no time limit, and tries again every minute if the task fails, and starts it.
+
+There's no log file. To see how the agent is doing, in PowerShell as administrator:
+
+```powershell
+Get-ScheduledTask bield-agent
+Get-ScheduledTaskInfo bield-agent
+```
+
+The first says whether the task is running, and the second when it last ran and how it ended. To send one heartbeat and see what Bield answers:
+
+```powershell
+$env:BIELD_AGENT_CONF = "$env:ProgramFiles\bield-agent\env"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\bield-agent\agent.ps1" -Once
+```
+
+The installer and the uninstaller have run on Windows Server 2022 and 2025 in Bield's CI, but not yet on a real Windows 10 or 11 machine. If they fail on one, [open an issue](https://github.com/manasseh-fikadu/bield/issues) with what they printed.
+
+To try the agent without installing it, copy `agent/agent.ps1` from the Bield repository to the machine, and run this in PowerShell, in the folder you put it in:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 ```
 
-`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from `%LOCALAPPDATA%\bield-agent\env`, with one `NAME=value` a line, which wins.
+`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from a settings file, with one `NAME=value` a line, which wins: the file `BIELD_AGENT_CONF` names, which the scheduled task sets to the one in `C:\Program Files\bield-agent`, or else `%LOCALAPPDATA%\bield-agent\env`.
 
 ## The Agents page
 
@@ -78,7 +111,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 | --- | --- |
 | Built in | Bield runs here and measures the machine itself. |
 | Not installed | The machine can run an agent, and has none. |
-| Not supported | Bield has no agent for this operating system. Agents run on Linux and macOS, so phones, tablets and Windows machines show this. |
+| Not supported | Bield has no agent for this operating system. Agents run on Linux, macOS and Windows, so phones and tablets show this. |
 | Waiting for a heartbeat | The code was used, and nothing has arrived yet. |
 | Reporting | Heartbeats arrive. |
 | Stopped reporting | The machine is online, and no heartbeat has come for 90 seconds. The Agent stopped rule opens an alert. |
@@ -102,6 +135,14 @@ curl -fsSL https://bield.example.ts.net/api/agent/uninstall.sh | bash
 
 It stops the service, tells Bield to forget the agent, and removes the script and its settings. If Bield can't be reached, it says so, and you revoke the agent on the Agents page.
 
+On Windows, in PowerShell as administrator:
+
+```powershell
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm -UseBasicParsing 'https://bield.example.ts.net/api/agent/windows/uninstall' | iex"
+```
+
+It removes the scheduled task and `C:\Program Files\bield-agent`, and tells Bield to forget the agent. The Agents page shows both commands.
+
 ## How Bield knows who is talking
 
 An agent's heartbeat carries its secret, and Bield checks two things: the secret, and the machine it comes from. Bield asks Tailscale which machine each connection is from. It never believes an IP address or host name in the heartbeat. A secret copied to another machine is refused. Bield keeps only a hash of codes and secrets, so a copy of the database doesn't give anyone a secret.
@@ -115,5 +156,5 @@ Bield refuses an agent on a machine it measures itself, with a 409. If you run B
 - Run the installer again, and read what it prints. It says why a code fails: expired, used by another machine, or revoked.
 - Check the machine can reach Bield: `curl -I https://bield.example.ts.net` from it.
 - Read the log (see the table above).
-- Run `bash ~/.local/share/bield-agent/agent.sh --once` on Linux. It sends one heartbeat and prints the result, which includes Bield's error message.
+- Run `bash ~/.local/share/bield-agent/agent.sh --once` on Linux. It sends one heartbeat and prints the result, which includes Bield's error message. On Windows, run `agent.ps1 -Once` as in [Installing it on Windows](#installing-it-on-windows).
 - Look at the [FAQ](faq.md).

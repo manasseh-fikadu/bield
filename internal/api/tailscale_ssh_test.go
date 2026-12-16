@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -176,6 +178,63 @@ func TestAgent_uninstallOverSSH(t *testing.T) {
 	}
 	if strings.Contains(command, "/api/agent/install/") {
 		t.Errorf("the command was %q, want no enrollment code", command)
+	}
+}
+
+// On a Windows machine, Bield runs the PowerShell scripts, in PowerShell.
+func TestAgent_overSSHOnWindows(t *testing.T) {
+	t.Parallel()
+	e := newSSHEnv(t, testStore(t), nil)
+	status, err := e.tn.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range status.Peers {
+		if status.Peers[i].ID == "laptop" {
+			status.Peers[i].OS = "windows"
+		}
+	}
+	e.tn.SetStatus(*status)
+	e.setUp(t)
+	var args []string
+	e.sshd.Handle(func(x *sshtest.Exec) int {
+		in, err := io.ReadAll(x.Stdin)
+		if err != nil {
+			return 1
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(in)))
+		if err != nil || !strings.Contains(string(raw), "Invoke-WebRequest -UseBasicParsing -Uri $A[0]") {
+			_, _ = x.Stderr.Write([]byte("not the PowerShell script"))
+			return 1
+		}
+		args = nil
+		for a := range strings.SplitSeq(scriptArgs.FindStringSubmatch(string(raw))[1], ",") {
+			b, _ := base64.StdEncoding.DecodeString(strings.Trim(a, "'"))
+			args = append(args, string(b))
+		}
+		_, _ = x.Stdout.Write([]byte("Done.\n"))
+		return 0
+	})
+
+	rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/agent/install", laptopIP, "")
+	var got api.AgentRun
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !got.OK || got.Output != "Done." {
+		t.Fatalf("POST install = %d %s, want 200 and ok", rec.Code, rec.Body)
+	}
+	code, ok := strings.CutPrefix(args[0], "http://bield.example.ts.net/api/agent/windows/install/")
+	if !ok || len(args) != 2 || args[1] != "http://bield.example.ts.net" {
+		t.Fatalf("the script's arguments were %q, want the Windows install script, with a code, and Bield's address", args)
+	}
+	if err := e.st.CheckEnrollmentCode(t.Context(), code, "laptop", time.Now()); err != nil {
+		t.Errorf("the code from the script's arguments: %v, want it good for the laptop", err)
+	}
+
+	rec = send(t, e.h, http.MethodPost, "/api/devices/laptop/agent/uninstall", laptopIP, "")
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !got.OK {
+		t.Fatalf("POST uninstall = %d %s, want 200 and ok", rec.Code, rec.Body)
+	}
+	if len(args) != 2 || args[0] != "http://bield.example.ts.net/api/agent/windows/uninstall" {
+		t.Errorf("the script's arguments were %q, want the Windows uninstall script", args)
 	}
 }
 

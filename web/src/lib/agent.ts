@@ -6,7 +6,7 @@ import type { Status } from './status.js';
 
 /** Whether the agent runs on an OS, as Tailscale names it. */
 export function agentRuns(os: string): boolean {
-	return ['linux', 'macos'].includes(os.toLowerCase());
+	return ['linux', 'macos', 'windows'].includes(os.toLowerCase());
 }
 
 export interface AgentState {

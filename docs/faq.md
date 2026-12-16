@@ -69,7 +69,7 @@ Bield serves HTTPS when the tailnet has HTTPS certificates turned on. Turn on Ma
 
 ### Which systems does it run on?
 
-The release archives are for Linux and macOS, on amd64 and arm64, and the Docker image is for Linux. Bield measures the machine it runs on, and watches its systemd, only on Linux. Docker works wherever Bield can reach the socket. On a Mac it still manages the tailnet, and the [agent](agent.md) reports the Mac's metrics. There's no Windows build, and no agent for Windows, iOS or Android, though those devices show up in the device list.
+The release archives are for Linux and macOS, on amd64 and arm64, and the Docker image is for Linux. Bield measures the machine it runs on, and watches its systemd, only on Linux. Docker works wherever Bield can reach the socket. On a Mac it still manages the tailnet, and the [agent](agent.md) reports the Mac's metrics. There's no Windows build, but the [agent](agent.md#windows) runs on Windows. There's no agent for iOS or Android, though those devices show up in the device list.
 
 ## Signing in and roles
 

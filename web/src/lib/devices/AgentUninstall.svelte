@@ -18,7 +18,10 @@
 		machine.
 	</p>
 	<div class="mt-4 mb-2 font-medium text-fg-muted">Uninstall</div>
+	<p class="mb-1.5 text-[12px] text-fg-subtle">On macOS or Linux:</p>
 	<CodeLine command={s.uninstallCommand} />
+	<p class="mt-3 mb-1.5 text-[12px] text-fg-subtle">On Windows, in PowerShell as administrator:</p>
+	<CodeLine command={s.windowsUninstallCommand} />
 	<p class="mt-2 text-[12px] text-fg-subtle">
 		Run it on the machine. It also tells Bield to forget the agent.
 	</p>

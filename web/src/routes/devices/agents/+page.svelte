@@ -162,16 +162,17 @@
 	<Card title="How it works">
 		<div class="space-y-3 p-4 text-[13px] text-fg-muted">
 			<p>
-				Add agent makes an install command for macOS or Linux. It works on one machine for an hour,
-				and installs the agent for the user who runs it, without root. On a machine Bield can log in
-				to over SSH, it can run the install for you.
+				Add agent makes an install command for macOS or Linux, and one for Windows. It works on one
+				machine for an hour. On macOS and Linux, it installs the agent for the user who runs it,
+				without root. On Windows, it needs PowerShell as administrator. On a machine Bield can log
+				in to over SSH, it can run the install for you.
 			</p>
 			<p class="flex items-start gap-2.5">
 				<KeyRound class="mt-0.5 size-4 shrink-0 text-fg-faint" />
 				<span>
-					The agent trades the command's code for a secret of its own, which only its user can read.
-					Bield takes its heartbeats only from the machine it enrolled on, as Tailscale says, and
-					stops taking them when an admin revokes it.
+					The agent trades the command's code for a secret of its own, which only its user can read,
+					or on Windows, only administrators. Bield takes its heartbeats only from the machine it
+					enrolled on, as Tailscale says, and stops taking them when an admin revokes it.
 				</span>
 			</p>
 			<p>
@@ -180,7 +181,9 @@
 				systemd user service:
 				<code class="font-mono text-[12px]">journalctl --user -u bield-agent</code>, or a system
 				service if root installed it:
-				<code class="font-mono text-[12px]">journalctl -u bield-agent</code>.
+				<code class="font-mono text-[12px]">journalctl -u bield-agent</code>. On Windows it's the
+				scheduled task <code class="font-mono text-[12px]">bield-agent</code>, which runs as SYSTEM
+				from boot.
 			</p>
 			<AdminOnly>
 				<AgentUninstall />

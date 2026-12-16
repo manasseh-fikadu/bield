@@ -96,8 +96,9 @@ const (
 	measuresItself = "Bield runs on this machine and measures it itself, so it doesn't need the agent"
 )
 
-// newEnrollmentCode answers POST /api/agent/codes with a command that
-// installs the agent on one machine, with a new enrollment code in it.
+// newEnrollmentCode answers POST /api/agent/codes with the commands that
+// install the agent on one machine, with a new enrollment code in them: one
+// for macOS and Linux, and one for Windows.
 func (h *handler) newEnrollmentCode(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	code, expires, err := h.opts.Store.NewEnrollmentCode(r.Context(), callerOf(r).login(), now)
@@ -106,10 +107,12 @@ func (h *handler) newEnrollmentCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.logAction(r, EventKindAgent, "", "Made an install command for the agent")
+	base := h.appURL(r)
 	h.writeJSON(w, r, http.StatusCreated, AgentCode{
-		InstallCommand: "curl -fsSL " + shellWord(h.appURL(r)+"/api/agent/install/"+code) + " | bash",
-		CreatedAt:      now,
-		ExpiresAt:      expires,
+		InstallCommand:        "curl -fsSL " + shellWord(base+"/api/agent/install/"+code) + " | bash",
+		WindowsInstallCommand: agent.WindowsCommand(base + "/api/agent/windows/install/" + code),
+		CreatedAt:             now,
+		ExpiresAt:             expires,
 	})
 }
 
@@ -137,6 +140,27 @@ rm -f "$tmp"
 exit "$code"
 } 2>&1`
 
+// runRemoteWindows is runRemote for a Windows machine, in PowerShell (see
+// ssh.ExecPowerShell), where $A[0] is where to download the script from and
+// $A[1] is Bield's address. Windows PowerShell 5.1 offers TLS 1.2 only when
+// asked, and runs a script only from a file whose name ends in .ps1. What the
+// script writes to stderr goes with the rest, as with 2>&1 in runRemote.
+const runRemoteWindows = `[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('bield-agent-' + [guid]::NewGuid().ToString('N') + '.ps1')
+try {
+  Invoke-WebRequest -UseBasicParsing -Uri $A[0] -OutFile $tmp
+} catch {
+  Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+  Warn "This machine could not download the script from $($A[1])"
+  exit 1
+}
+$ErrorActionPreference = 'Continue'
+$out = & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $tmp 2>&1 | ForEach-Object { [string]$_ }
+$code = $LASTEXITCODE
+Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+Say ((@($out) -join [char]10) + [char]10)
+exit $code`
+
 // installAgent answers POST /api/devices/{id}/agent/install, which installs
 // the agent on the device over SSH with a new enrollment code, as the user
 // Bield logs in as. The device enrolls from its own node like any other, so
@@ -161,7 +185,11 @@ func (h *handler) installAgent(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "make an enrollment code", err)
 		return
 	}
-	h.runOnDevice(w, r, d, "install", "/api/agent/install/"+code)
+	path := "/api/agent/install/"
+	if h.onWindows(d) {
+		path = "/api/agent/windows/install/"
+	}
+	h.runOnDevice(w, r, d, "install", path+code)
 }
 
 // uninstallAgent answers POST /api/devices/{id}/agent/uninstall, which
@@ -172,16 +200,34 @@ func (h *handler) uninstallAgent(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	h.runOnDevice(w, r, d, "uninstall", "/api/agent/uninstall.sh")
+	path := "/api/agent/uninstall.sh"
+	if h.onWindows(d) {
+		path = "/api/agent/windows/uninstall"
+	}
+	h.runOnDevice(w, r, d, "uninstall", path)
+}
+
+// onWindows reports whether d is a Windows machine, where the agent's scripts
+// are PowerShell ones.
+func (h *handler) onWindows(d tailnet.Device) bool {
+	return ssh.Windows(d, h.opts.Snapshot().Status.Self.ID == d.ID)
 }
 
 // runOnDevice downloads the script at path from Bield on d, and runs it,
-// over SSH. what is "install" or "uninstall".
+// over SSH, in PowerShell on Windows. what is "install" or "uninstall".
 func (h *handler) runOnDevice(w http.ResponseWriter, r *http.Request, d tailnet.Device, what, path string) {
 	base := h.appURL(r)
 	ctx, cancel := context.WithTimeout(r.Context(), remoteTimeout)
 	defer cancel()
-	res, err := h.opts.SSH.Exec(ctx, d.ID, runRemote, base+path, base)
+	var (
+		res ssh.Result
+		err error
+	)
+	if h.onWindows(d) {
+		res, err = h.opts.SSH.ExecPowerShell(ctx, d.ID, runRemoteWindows, base+path, base)
+	} else {
+		res, err = h.opts.SSH.Exec(ctx, d.ID, runRemote, base+path, base)
+	}
 	if errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil {
 		err = fmt.Errorf("the %s didn't finish in %v: %w", what, remoteTimeout, err)
 	}
@@ -222,8 +268,31 @@ func tail(s string) string {
 // script comes with a 200, since the install command pipes curl -f into
 // bash, so bash would see nothing at all of an error status.
 func (h *handler) installScript(w http.ResponseWriter, r *http.Request) {
+	refusal, code := h.installRefusal(r)
+	if refusal != "" {
+		writeScript(w, "#!/bin/sh\necho "+shellWord("Bield won't install the agent: "+refusal+".")+" >&2\nexit 1\n")
+		return
+	}
+	writeScript(w, agent.Install(h.appURL(r), code))
+}
+
+// windowsInstallScript answers GET /api/agent/windows/install/{code} with the
+// PowerShell script that installs the agent on Windows, as installScript does
+// on macOS and Linux. The script that refuses comes with a 200 too, so that
+// what it says is what PowerShell shows.
+func (h *handler) windowsInstallScript(w http.ResponseWriter, r *http.Request) {
+	refusal, code := h.installRefusal(r)
+	if refusal != "" {
+		writePowerShell(w, "[Console]::Error.WriteLine("+agent.PowerShellQuote("Bield won't install the agent: "+refusal+".")+")\r\nexit 1\r\n")
+		return
+	}
+	writePowerShell(w, agent.InstallWindows(h.appURL(r), code))
+}
+
+// installRefusal says why Bield won't install the agent with the code in r's
+// path on the machine that asks, or nothing if it will, and returns the code.
+func (h *handler) installRefusal(r *http.Request) (refusal, code string) {
 	c, code := callerOf(r), r.PathValue("code")
-	refusal := ""
 	if ok, _ := h.limits.enroll.allow(limitKey(c, r.RemoteAddr), time.Now()); !ok {
 		// A script that says so, like the other refusals: curl -f would hide a 429.
 		refusal = "this machine asked for too many install commands in a row, so wait a moment and run the command again"
@@ -234,11 +303,7 @@ func (h *handler) installScript(w http.ResponseWriter, r *http.Request) {
 	} else if err := h.opts.Store.CheckEnrollmentCode(r.Context(), code, c.node, time.Now()); err != nil {
 		_, refusal = h.codeDenial(err)
 	}
-	if refusal != "" {
-		writeScript(w, "#!/bin/sh\necho "+shellWord("Bield won't install the agent: "+refusal+".")+" >&2\nexit 1\n")
-		return
-	}
-	writeScript(w, agent.Install(h.appURL(r), code))
+	return refusal, code
 }
 
 // uninstallScript answers GET /api/agent/uninstall.sh with the script that
@@ -247,13 +312,28 @@ func (h *handler) uninstallScript(w http.ResponseWriter, _ *http.Request) {
 	writeScript(w, agent.Uninstall())
 }
 
+// windowsUninstallScript answers GET /api/agent/windows/uninstall with the
+// PowerShell script that removes the agent from Windows.
+func (h *handler) windowsUninstallScript(w http.ResponseWriter, _ *http.Request) {
+	writePowerShell(w, agent.UninstallWindows())
+}
+
+// writePowerShell answers with a PowerShell script, as plain text, which is
+// what Invoke-RestMethod hands on as a string.
+func writePowerShell(w http.ResponseWriter, script string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(script)) //nolint:gosec // G705: a script, not a page, as its Content-Type and nosniff say.
+}
+
 func writeScript(w http.ResponseWriter, script string) {
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	// A failed write means the client went away, and there's no one left to
 	// tell.
-	_, _ = w.Write([]byte(script))
+	_, _ = w.Write([]byte(script)) //nolint:gosec // G705: a script, not a page, as its Content-Type and nosniff say.
 }
 
 // enroll answers POST /api/agent/enroll, which install.sh sends with its
@@ -316,8 +396,9 @@ func (h *handler) unenroll(w http.ResponseWriter, r *http.Request) {
 // that removes it.
 func (h *handler) agentSetup(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, r, http.StatusOK, AgentSetup{
-		Version:          agent.Version,
-		UninstallCommand: "curl -fsSL " + shellWord(h.appURL(r)+"/api/agent/uninstall.sh") + " | bash",
+		Version:                 agent.Version,
+		UninstallCommand:        "curl -fsSL " + shellWord(h.appURL(r)+"/api/agent/uninstall.sh") + " | bash",
+		WindowsUninstallCommand: agent.WindowsCommand(h.appURL(r) + "/api/agent/windows/uninstall"),
 	})
 }
 

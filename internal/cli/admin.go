@@ -16,8 +16,8 @@ func adminCommands() []*Command {
 		{
 			Name: "enroll", Admin: true, Run: runEnroll,
 			Summary: "make an install command that adds a machine's agent",
-			What: "Prints a command to run on the machine. It works on one machine, for an hour. The agent reports the machine's " +
-				"CPU, memory, disk and Docker to Bield.",
+			What: "Prints a command to run on a macOS or Linux machine, and on stderr the one for Windows. " +
+				"It works on one machine, for an hour. The agent reports the machine's CPU, memory, disk and Docker to Bield.",
 		},
 		{
 			Name: "settings", Admin: true, ReadOnly: true, Run: runSettings,
@@ -71,6 +71,9 @@ func runEnroll(c *Call) error {
 		// The command alone on stdout, so a script can run it or pass it on.
 		v.Line(code.InstallCommand)
 		c.Notef("Run this on the machine to add. It works on one machine, until %s.", clock(code.ExpiresAt))
+		if code.WindowsInstallCommand != "" {
+			c.Notef("On Windows, run this in PowerShell as administrator instead:\n%s", code.WindowsInstallCommand)
+		}
 	})
 }
 

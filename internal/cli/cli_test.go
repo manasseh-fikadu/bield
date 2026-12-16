@@ -341,8 +341,11 @@ func TestRun_settingsAndAccess(t *testing.T) {
 
 	r = run(t, s, apitest.LaptopIP, "enroll")
 	r.want(t, 0, "/api/agent/install/", "works on one machine")
-	if strings.Contains(r.stdout, "works on one machine") {
-		t.Errorf("enroll printed its note on stdout: %q", r.stdout)
+	if strings.Contains(r.stdout, "works on one machine") || strings.Contains(r.stdout, "windows") {
+		t.Errorf("enroll printed its notes on stdout: %q", r.stdout)
+	}
+	if !strings.Contains(r.stderr, "/api/agent/windows/install/") {
+		t.Errorf("enroll's notes are %q, want the Windows command in them", r.stderr)
 	}
 }
 

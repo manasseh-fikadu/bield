@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Package agent holds the agent script and the script that installs it,
-// which the hub serves to the machines that run the agent.
+// Package agent holds the agent scripts and the scripts that install them,
+// which the hub serves to the machines that run the agent: agent.sh on Linux
+// and macOS, and agent.ps1 on Windows.
 package agent
 
 import (
@@ -20,6 +21,15 @@ var (
 	uninstaller string
 	//go:embed layout.sh
 	layout string
+
+	//go:embed agent.ps1
+	windowsScript string
+	//go:embed install.ps1
+	windowsInstaller string
+	//go:embed uninstall.ps1
+	windowsUninstaller string
+	//go:embed layout.ps1
+	windowsLayout string
 )
 
 // Version is the version of the agent that the hub serves, such as 1.3.0.
@@ -41,6 +51,34 @@ func Install(serverURL, code string) string {
 // hub to forget it.
 func Uninstall() string {
 	return strings.Replace(uninstaller, "__LAYOUT__", strings.TrimRight(layout, "\n"), 1)
+}
+
+// InstallWindows returns the PowerShell script that installs the agent on a
+// Windows machine and has it report to the hub at serverURL, as Install does
+// on Linux and macOS.
+func InstallWindows(serverURL, code string) string {
+	return strings.NewReplacer(
+		"__SERVER_URL__", PowerShellQuote(serverURL),
+		"__CODE__", PowerShellQuote(code),
+		"__LAYOUT__", strings.TrimRight(windowsLayout, "\r\n"),
+		"__AGENT_SCRIPT__", strings.TrimRight(windowsScript, "\r\n"),
+	).Replace(windowsInstaller)
+}
+
+// UninstallWindows returns the PowerShell script that removes the agent from
+// a Windows machine, and asks the agent's hub to forget it.
+func UninstallWindows() string {
+	return strings.Replace(windowsUninstaller, "__LAYOUT__", strings.TrimRight(windowsLayout, "\r\n"), 1)
+}
+
+// WindowsCommand returns the command that downloads the PowerShell script at
+// url and runs it in Windows PowerShell, which works the same pasted into
+// PowerShell or cmd. Windows PowerShell 5.1 offers TLS 1.2 only when asked
+// (3072 is its number), and a script it runs in a process of its own can
+// exit without closing the window.
+func WindowsCommand(url string) string {
+	return `powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; ` +
+		`irm -UseBasicParsing ` + PowerShellQuote(url) + ` | iex"`
 }
 
 // Older reports whether version is older than the agent the hub serves. A
@@ -74,6 +112,14 @@ func parse(version string) ([3]int, bool) {
 		v[i] = n
 	}
 	return v, true
+}
+
+// PowerShellQuote quotes s as a string for PowerShell, which reads curly
+// single quotes as quotes too, so each kind is doubled. s can't have a double
+// quote, which would end the command WindowsCommand makes: it's a URL or an
+// enrollment code, and a URL escapes one.
+func PowerShellQuote(s string) string {
+	return "'" + strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b").Replace(s) + "'"
 }
 
 // shellQuote quotes s as one word for a POSIX shell.
