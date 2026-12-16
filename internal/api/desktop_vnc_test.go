@@ -130,6 +130,7 @@ func TestDesktop_vncPassword(t *testing.T) {
 	}{
 		{name: "empty", target: "laptop", body: `{"password":""}`, code: http.StatusBadRequest},
 		{name: "too long", target: "laptop", body: `{"password":"123456789"}`, code: http.StatusBadRequest},
+		{name: "not ASCII", target: "laptop", body: `{"password":"pässwd"}`, code: http.StatusBadRequest},
 		{name: "not Windows", target: "phone", body: `{"password":"abc"}`, code: http.StatusConflict},
 		{name: "unknown", target: "nope", body: `{"password":"abc"}`, code: http.StatusNotFound},
 	} {

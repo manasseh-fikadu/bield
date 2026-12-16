@@ -20,6 +20,8 @@ import type {
 	DesktopRDP,
 	DesktopRemove,
 	DesktopStop,
+	DesktopVNC,
+	DesktopVNCRemove,
 	DesktopWindowsOpen,
 	DeviceDesktop,
 	DeviceEditor,
@@ -45,6 +47,7 @@ import type {
 	RecentResults,
 	Role,
 	SetDesktop,
+	SetDesktopVNC,
 	SetDeviceSettings,
 	SettingsView,
 	SetSSH,
@@ -355,6 +358,20 @@ export function installDesktop(id: string): Promise<DesktopInstall> {
 /** Stops a device's virtual desktop, with every program open on it. Admins only. */
 export function stopDesktop(id: string): Promise<DesktopStop> {
 	return mutate('POST', desktopPath(id, '/stop'));
+}
+
+/**
+ * Saves the password of a Windows machine's VNC server, so its desktop
+ * opens through that server over SSH rather than Remote Desktop. Bield never
+ * sends it back. Admins only.
+ */
+export function setDesktopVNC(id: string, password: string): Promise<DesktopVNC> {
+	return mutate('PUT', desktopPath(id, '/vnc'), { password } satisfies SetDesktopVNC);
+}
+
+/** Forgets a Windows machine's VNC password, so its desktop opens through Remote Desktop again. Admins only. */
+export function removeDesktopVNC(id: string): Promise<DesktopVNCRemove> {
+	return mutate('DELETE', desktopPath(id, '/vnc'));
 }
 
 /**

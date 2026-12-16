@@ -1,8 +1,9 @@
 <!--
 	A device's desktop in the browser: whether admins may open it, whether it
 	can open, what installs x11vnc on Linux, wayvnc or KRdp on Wayland, or a
-	virtual desktop on a machine no one is logged in to, whether that runs, and who has it open. The
-	desktop opens on a page of its own. Only admins see it.
+	virtual desktop on a machine no one is logged in to, whether that runs, and who has it open. A
+	Windows machine opens through Remote Desktop, or through its VNC server once an admin saves that
+	server's password here. The desktop opens on a page of its own. Only admins see it.
 -->
 <script lang="ts">
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -11,8 +12,10 @@
 	import {
 		getDesktop,
 		installDesktop,
+		removeDesktopVNC,
 		removeVirtualDesktop,
 		setDesktop,
+		setDesktopVNC,
 		stopDesktop
 	} from '#lib/api/client.js';
 	import type { Device, DesktopInstall, DesktopRemove, DeviceDesktop } from '#lib/api/types.js';
@@ -23,6 +26,8 @@
 	import CodeLine from '#lib/ui/CodeLine.svelte';
 	import DataRow from '#lib/ui/DataRow.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
+	import Field from '#lib/ui/Field.svelte';
+	import Input from '#lib/ui/Input.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
@@ -43,23 +48,33 @@
 	const deviceId = $derived(device.id);
 
 	let loadError = $state<string | null>(null);
-	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | null>(null);
+	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | 'vnc' | null>(null);
 	let confirmOff = $state(false);
 	let installOpen = $state(false);
 	let installed = $state.raw<DesktopInstall | null>(null);
 	let stopOpen = $state(false);
 	let removeOpen = $state(false);
 	let removed = $state.raw<DesktopRemove | null>(null);
+	let vncOpen = $state(false);
+	let forgetVNCOpen = $state(false);
+	/** The VNC password being typed, which is cleared once it's sent. */
+	let vncPassword = $state('');
 
 	const openBy = $derived(desktop?.openBy.join(', ') ?? '');
 	const virtual = $derived(desktop?.session === 'virtual' ? desktop.virtual : undefined);
 	/** What serves the desktop, which is what an install installs. */
 	const server = $derived(desktop?.server || 'x11vnc');
+	const windows = $derived(desktop?.session === 'windows');
+	/** A Windows machine whose desktop opens through its VNC server, as on Windows Home. */
+	const windowsVNC = $derived(windows && desktop?.vnc !== undefined);
 	const through = $derived(
-		desktop?.protocol === 'guacamole'
-			? `${server} over RDP, through guacd`
-			: `${server} over ${desktop?.protocol === 'rdp' ? 'RDP' : 'VNC'}`
+		windowsVNC
+			? 'Its VNC server, over SSH'
+			: desktop?.protocol === 'guacamole'
+				? `${server} over RDP, through guacd`
+				: `${server} over ${desktop?.protocol === 'rdp' ? 'RDP' : 'VNC'}`
 	);
+	const vncGuide = 'https://manasseh-fikadu.github.io/bield/docs/desktop/#windows-home-tightvnc';
 
 	/** Counts the requests for an answer, so one that a newer request overtook is dropped. */
 	let seq = 0;
@@ -134,6 +149,39 @@
 			if (removed.ok && !removed.manual) {
 				removeOpen = false;
 			}
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function saveVNC(e: SubmitEvent) {
+		e.preventDefault();
+		const id = deviceId;
+		if (!vncPassword) {
+			return;
+		}
+		busy = 'vnc';
+		try {
+			await setDesktopVNC(id, vncPassword);
+			vncPassword = '';
+			vncOpen = false;
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function forgetVNC() {
+		const id = deviceId;
+		busy = 'vnc';
+		try {
+			await removeDesktopVNC(id);
+			forgetVNCOpen = false;
 		} catch {
 			// The client showed the error as a toast.
 		} finally {
@@ -219,6 +267,14 @@
 				{#if desktop.server && desktop.session !== 'macos'}
 					<DataRow label="Through">
 						{through}
+					</DataRow>
+				{/if}
+				{#if desktop.vnc}
+					<DataRow label="VNC password">
+						<span class="whitespace-normal">
+							Saved{desktop.vnc.setBy ? ` by ${desktop.vnc.setBy}` : ''}
+							{ago(desktop.vnc.setAt, now)}
+						</span>
 					</DataRow>
 				{/if}
 				{#if virtual && desktop.state === 'ready'}
@@ -311,18 +367,43 @@
 						which Bield reads on the device and doesn't keep. GNOME shows that the screen is shared.
 					</p>
 				{/if}
-				{#if desktop.session === 'windows' && desktop.state === 'ready'}
+				{#if windows && !windowsVNC && desktop.state === 'ready'}
 					<!-- Bield can't tell the edition. When Remote Desktop doesn't answer, the reason says the same. -->
 					<p class="text-[12px] text-fg-subtle">
 						Windows Home can't host Remote Desktop: it needs Windows Pro, Enterprise, Education or
 						Server.
 					</p>
-				{/if}
-				{#if desktop.session === 'windows' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
 						Opening it asks for the name and password of an account on the machine, which Windows
 						checks. Bield doesn't keep them. Windows locks the machine's own screen while it's open.
 					</p>
+				{/if}
+				{#if windowsVNC && desktop.state === 'ready'}
+					<p class="text-[12px] text-fg-subtle">
+						Bield signs in to the VNC server with the password saved for it, and never shows it. The
+						VNC server shares the screen as it is, so whoever is at the machine sees what you do.
+					</p>
+				{/if}
+				{#if windowsVNC}
+					<div class="flex flex-wrap gap-2">
+						<Button onclick={() => ((vncPassword = ''), (vncOpen = true))}>
+							Change VNC password
+						</Button>
+						<Button variant="ghost" onclick={() => (forgetVNCOpen = true)}>Forget it</Button>
+					</div>
+				{:else if windows}
+					<p class="text-[12px] text-fg-subtle">
+						On Windows Home, Bield can open the desktop through a VNC server, such as TightVNC, that
+						listens only on the machine and that Bield reaches over SSH. <a
+							href={vncGuide}
+							target="_blank"
+							rel="noreferrer"
+							class="underline underline-offset-4 hover:text-fg-muted"
+						>
+							Set one up
+						</a>, then save its password here.
+					</p>
+					<Button onclick={() => ((vncPassword = ''), (vncOpen = true))}>Use a VNC server</Button>
 				{/if}
 				{#if desktop.session === 'macos' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
@@ -354,6 +435,58 @@
 	<p class="text-[13px] text-fg-muted">
 		Admins can't open it again until someone turns it back on.
 	</p>
+</Dialog>
+
+<Dialog
+	bind:open={vncOpen}
+	title={windowsVNC
+		? `Change the VNC password of ${device.name}?`
+		: `Open the desktop of ${device.name} through its VNC server?`}
+>
+	<form id="desktop-vnc" class="space-y-3 text-[13px] text-fg-muted" onsubmit={saveVNC}>
+		<p>
+			Type the password set in the VNC server on {device.name}, such as TightVNC's password for
+			remote access. Bield keeps it to sign in with and never shows it again.
+		</p>
+		<p class="text-[12px] text-fg-subtle">
+			Bield reaches the server over SSH, so {device.name} needs OpenSSH Server and SSH access set up,
+			and it opens the desktop only while the server listens on nothing but the machine itself. VNC passwords
+			are at most 8 characters, in plain ASCII.
+		</p>
+		<Field label="VNC password">
+			<Input
+				type="password"
+				bind:value={vncPassword}
+				maxlength={8}
+				autocomplete="off"
+				spellcheck="false"
+				required
+			/>
+		</Field>
+	</form>
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (vncOpen = false)}>Cancel</Button>
+		<Button
+			variant="primary"
+			type="submit"
+			form="desktop-vnc"
+			loading={busy === 'vnc'}
+			disabled={!vncPassword}
+		>
+			Save
+		</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={forgetVNCOpen} title="Forget the VNC password of {device.name}?">
+	<p class="text-[13px] text-fg-muted">
+		Its desktop opens through Remote Desktop again, which Windows Home can't host. Desktops open now
+		stay open.
+	</p>
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (forgetVNCOpen = false)}>Cancel</Button>
+		<Button variant="danger" loading={busy === 'vnc'} onclick={forgetVNC}>Forget</Button>
+	{/snippet}
 </Dialog>
 
 <Dialog

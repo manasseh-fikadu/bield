@@ -50,7 +50,7 @@ Bield logs in to Windows 10, Windows 11 and Windows Server through Windows's own
 
 Whatever the account's default shell is, `cmd.exe` or PowerShell, Bield runs its commands in Windows PowerShell 5.1, which every Windows 10 and 11 has. It sends each script on standard input, so `cmd.exe`'s limit of 8191 characters for a command doesn't cut it short.
 
-On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.md#on-a-windows-machine). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward, and installing an agent over SSH doesn't work on Windows yet. A Windows desktop doesn't need SSH at all: see [Desktops in the browser](desktop.md).
+On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.md#on-a-windows-machine). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward, and installing an agent over SSH doesn't work on Windows yet. A Windows desktop through Remote Desktop doesn't need SSH at all, but one through TightVNC, on Windows Home, does: see [Desktops in the browser](desktop.md#windows).
 
 If Bield can't connect, check that the `OpenSSH-Server-In-TCP` rule in Windows Firewall allows the network profile Windows gave the Tailscale adapter.
 

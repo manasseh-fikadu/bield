@@ -1,6 +1,6 @@
 # Desktops in the browser
 
-Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. On [Windows](#windows), it's Remote Desktop, through Apache Guacamole's guacd. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
+Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. On [Windows](#windows), it's Remote Desktop, through Apache Guacamole's guacd, or on Windows Home, [TightVNC](#windows-home-tightvnc) over SSH. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
 
 It's for fixing something on a machine from the same page you watch it on. It doesn't do audio, file transfer, more than one monitor, or the login screen.
 
@@ -12,7 +12,7 @@ It's for fixing something on a machine from the same page you watch it on. It do
 - **x11vnc** on the machine. The **Desktop** card offers to install it.
 - **The desktop turned on** for the machine, by an admin. It's off for every machine until someone turns it on.
 
-A Mac needs SSH access, Screen Sharing on, and the desktop turned on; see [Macs](#macs). A Windows machine needs no SSH access, but guacd next to Bield; see [Windows](#windows).
+A Mac needs SSH access, Screen Sharing on, and the desktop turned on; see [Macs](#macs). A Windows machine needs no SSH access, but guacd next to Bield; see [Windows](#windows). Windows Home needs SSH access and TightVNC instead; see [Windows Home: TightVNC](#windows-home-tightvnc).
 
 ## Install x11vnc
 
@@ -200,7 +200,7 @@ A Windows machine's desktop is its Remote Desktop, which speaks RDP. Bield reach
 
 What it needs:
 
-- **Windows Pro, Enterprise, Education or Server.** Windows Home can't be a Remote Desktop host. Bield can't tell the edition, so the Desktop card says so under **Open desktop**, and in the reason it gives when Remote Desktop doesn't answer on port 3389, which is what Home does.
+- **Windows Pro, Enterprise, Education or Server.** Windows Home can't be a Remote Desktop host: use [TightVNC](#windows-home-tightvnc) there. Bield can't tell the edition, so the Desktop card says so under **Open desktop**, and in the reason it gives when Remote Desktop doesn't answer on port 3389, which is what Home does.
 - **Remote Desktop on**, in **Settings → System → Remote Desktop**. Turning it on adds a Windows Firewall rule for port 3389. If the card says Remote Desktop isn't answering on a machine that isn't Home, check that the rule is on for the network profile of the Tailscale adapter.
 - **An account on the machine with a password.** Sign in with its name, such as `alice`, `DOMAIN\alice` or a Microsoft account's email, and its password, not a PIN. An account set to sign in only with Windows Hello can't sign in over Remote Desktop.
 - **guacd on Bield's machine**, and Bield started with `--guacd 127.0.0.1:4822` (or `BIELD_GUACD`). See below.
@@ -226,6 +226,40 @@ Then add `--guacd 127.0.0.1:4822` to Bield's command, or `BIELD_GUACD=127.0.0.1:
 
 Remote Desktop listens on port 3389 of the Windows machine. That's Windows; Bield only connects to it on the machine's tailnet address, from the hub. guacd can't reach the tailnet when Bield runs its own Tailscale node, so for each desktop Bield connects to Remote Desktop itself, listens on a new port on `127.0.0.1`, and tells guacd to connect there. It takes the first connection, within 30 seconds, and stops listening, and passes the bytes between it and Remote Desktop until either side closes. The traffic to the Windows machine is inside WireGuard, which is why guacd doesn't check Remote Desktop's own certificate, which Windows makes itself.
 
+### Windows Home: TightVNC
+
+Windows Home can't host Remote Desktop, but it can run a VNC server. Once an admin gives Bield the password of [TightVNC](https://www.tightvnc.com/) 2.8 on the machine, Bield opens its desktop through TightVNC rather than Remote Desktop. TightVNC listens only on the machine itself, on `127.0.0.1` port 5900, and Bield reaches it over SSH, as it does a Mac's Screen Sharing. It doesn't need guacd. Bield doesn't install, update or set up TightVNC: you install it by hand, as below, and Bield only connects to it.
+
+What it needs:
+
+- **OpenSSH Server, and Bield's SSH access** to the machine, as in [Windows](ssh.md#windows). Bield forwards port 5900 through it, which Windows OpenSSH allows unless `AllowTcpForwarding no` is in `C:\ProgramData\ssh\sshd_config`.
+- **TightVNC Server 2.8 as a service**, with a password, listening only on loopback. The steps follow.
+- **The desktop turned on** for the machine, by an admin, as for any other.
+
+To set up TightVNC, signed in to the machine as an administrator:
+
+1. Download TightVNC 2.8's installer for 64-bit Windows from [its download page](https://www.tightvnc.com/download.php) (2.8.91 when this was written). The page leads with TightVNC 4 now, which these steps and Bield haven't been tried with.
+2. Run it. TightVNC Viewer isn't needed, so the **Custom** setup can leave it out. Keep **Register TightVNC Server as a system service (recommended)** on, and turn off **Add exception for TightVNC to Windows Firewall**: nothing needs to reach port 5900 from outside the machine.
+3. At the end, the installer asks for passwords. Under **Password for Remote Access**, pick **Require password-based authentication** and enter a password. That's the one Bield needs. It's at most 8 characters, since VNC passwords are, in plain ASCII: no accented letters. The **Administrative Password** is for TightVNC's own settings, and Bield doesn't use it.
+4. Open the service's settings: right-click TightVNC's icon in the notification area and pick **Configuration...**, or in the Start menu, open **TightVNC Service - Control Interface** first if there's no icon.
+5. On the **Server** tab, keep **Accept incoming connections** on, with **Main server port** 5900, and keep a **Primary password** set. Turn off **Serve Java Viewer to Web clients**: that web server, on port 5800, listens on every address whatever the settings below say.
+6. On the **Access Control** tab, under **Loopback Connections**, turn on **Allow loopback connections**, then **Allow only loopback connections**, and press **OK**. The first matters as much: TightVNC turns away connections from the machine itself unless it's on, and that's where SSH's forward comes from. With the second, TightVNC listens only on `127.0.0.1`.
+7. Check, in PowerShell:
+
+   ```powershell
+   Get-NetTCPConnection -State Listen -LocalPort 5900 | Select-Object LocalAddress
+   ```
+
+   It should say only `127.0.0.1`. Bield asks the machine the same, over SSH, each time it shows the Desktop card and before each open, and doesn't connect while anything else listens on port 5900, such as `0.0.0.0`, which is every address.
+
+[TightVNC's MSI guide](https://www.tightvnc.com/doc/win/TightVNC_2.7_for_Windows_Installing_from_MSI_Packages.pdf) has the same settings as `msiexec` properties for a silent install (`SET_ALLOWLOOPBACK`, `SET_LOOPBACKONLY` and `SET_ACCEPTHTTPCONNECTIONS` among them), though a password typed in a command stays in PowerShell's history.
+
+Then, on the machine's Desktop card in Bield, press **Use a VNC server** and type the same password, or run `bield desktop vnc <device>` and type it there (see [the command line](cli.md)). Bield keeps it in its database, like the secrets of its [notification channels](notifications.md), signs in to TightVNC with it in the browser's place, and never shows it again or writes it in a log. The activity log says who saved, changed or forgot it, and when a sign-in fails. The card's **Forget it**, or `bield desktop vnc forget <device> --yes`, goes back to Remote Desktop.
+
+Unlike Remote Desktop, TightVNC shows the machine's own screen as it is, so whoever sits at the machine sees what you do, and you see the sign-in screen if no one is signed in. VNC's own sign-in is weak, and nothing in VNC is encrypted, which is why TightVNC listens only on the machine and Bield reaches it through SSH.
+
+**Not tried yet.** TightVNC through Bield hasn't been tried on a real Windows Home machine, only against a fake VNC server in Bield's tests. If yours doesn't open, or misbehaves once it does, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new) with the Windows version and edition (`winver` shows both, such as Windows 11 Home 24H2), the TightVNC version, Bield's version (`bield version`), what the `Get-NetTCPConnection` command above says, what you did, step by step, and the message Bield showed. Leave out passwords, keys and tokens.
+
 ## Licences
 
 The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), with the zlib code it vendors (pako) under the MIT licence. Its files carry no "Incompatible With Secondary Licenses" notice, so MPL 2.0 lets them be part of a larger work under the AGPL-3.0, as Bield's binary is, while those files themselves stay under the MPL. Their source is in `web/node_modules/@novnc/novnc` after `bun install`, and at <https://github.com/novnc/noVNC>.
@@ -233,3 +267,5 @@ The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](
 IronRDP, which speaks RDP in the browser, is under the MIT licence or the Apache License 2.0. Its WebAssembly build is in `web/src/lib/desktop/ironrdp`, with both licences and the commit it was built from, and `make ironrdp` builds it again in Docker.
 
 guacamole-common-js, Guacamole's JavaScript client for Windows desktops, is under the Apache License 2.0, which the AGPL-3.0 is compatible with. Its build is in `web/src/lib/desktop/guacamole`, with Apache's licence and notice and the release it came from, and `make guacamole` builds it again from that release's source. guacd isn't part of Bield: it's a separate program, under the same licence.
+
+TightVNC isn't part of Bield either. It's a separate program, under the GNU General Public License version 2, or a commercial licence from its makers, that you install yourself: Bield doesn't bundle or download it, and only speaks VNC to it.

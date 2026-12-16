@@ -48,6 +48,10 @@ func (h *handler) setDesktopVNC(w http.ResponseWriter, r *http.Request) {
 	if !h.readJSON(w, r, &body) {
 		return
 	}
+	if !plainASCII(body.Password) {
+		h.writeJSON(w, r, http.StatusBadRequest, ErrorBody{Error: "A VNC password takes only plain ASCII letters, digits, spaces and symbols: VNC Authentication reads it as bytes, and an accented letter takes more than one"})
+		return
+	}
 	if body.Password == "" || len(body.Password) > desktop.MaxVNCPassword {
 		h.writeJSON(w, r, http.StatusBadRequest, ErrorBody{Error: "A VNC password is 1 to 8 characters: VNC Authentication uses only the first 8"})
 		return
@@ -68,6 +72,17 @@ func (h *handler) setDesktopVNC(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logAction(r, EventKindDesktop, d.ID, msg)
 	h.writeJSON(w, r, http.StatusOK, DesktopVNC{SetBy: v.SetBy, SetAt: v.SetAt})
+}
+
+// plainASCII reports whether s has only printable ASCII, so its length in
+// bytes, which VNC Authentication counts, is its length in characters.
+func plainASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] < ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 // removeDesktopVNC answers DELETE /api/devices/{id}/desktop/vnc, which

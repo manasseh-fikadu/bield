@@ -4448,9 +4448,9 @@ export interface SetDesktop {
  * SetDesktopVNC is the body of PUT /api/devices/{id}/desktop/vnc, which
  * gives Bield the password of the VNC server on a Windows machine, such as
  * TightVNC on one with Windows Home, so its desktop opens through it rather
- * than Remote Desktop. The password is 1 to 8 characters, since VNC
- * Authentication uses only the first 8. Bield keeps it in its database, to
- * sign in with, and never sends it back.
+ * than Remote Desktop. The password is 1 to 8 printable ASCII characters,
+ * since VNC Authentication uses only its first 8 bytes. Bield keeps it in its
+ * database, to sign in with, and never sends it back.
  */
 export interface SetDesktopVNC {
   password: string;
