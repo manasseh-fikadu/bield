@@ -4636,7 +4636,10 @@ export interface Thread {
   /**
    * Title is what the tool calls it, or the project folder and the first 8
    * characters of the ID if it has none. A viewer gets the tool and the
-   * first 8 characters of the ID instead.
+   * first 8 characters of the ID instead. It isn't tagged secret, as a
+   * viewer gets a title too, so the redaction doesn't blank it: whatever
+   * sends a Thread (the list, a stream, the CLI or MCP) must make its
+   * Title with threadTitle.
    */
   title: string;
   /**

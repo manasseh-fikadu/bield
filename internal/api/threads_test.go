@@ -3,6 +3,7 @@ package api_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -322,6 +323,19 @@ func TestListThreads(t *testing.T) {
 		if want := map[string]api.NoThreads{"laptop": "", "phone": api.NoThreadsAgentTooOld, "server": api.NoThreadsWindows, "tablet": api.NoThreadsWatchOff}; !maps.Equal(reasons, want) {
 			t.Errorf("devices' reasons = %v, want %v", reasons, want)
 		}
+		// The machine Bield runs on has no agent here, so it's listed only
+		// once its coding tools are watched, and with no reason.
+		if err := st.SetCoding(t.Context(), store.HubID, true); err != nil {
+			t.Fatal(err)
+		}
+		withHub := list(laptopIP, "")
+		i := slices.IndexFunc(withHub.Devices, func(d api.ThreadDevice) bool { return d.ID == "bield" })
+		if len(withHub.Devices) != len(admin.Devices)+1 || i < 0 || withHub.Devices[i].Reason != "" || withHub.Devices[i].Reporting || withHub.Devices[i].Stale {
+			t.Errorf("devices with the hub watched = %+v, want the hub too, not reporting, with no reason", withHub.Devices)
+		}
+		if err := st.SetCoding(t.Context(), store.HubID, false); err != nil {
+			t.Fatal(err)
+		}
 
 		rec := serve(h, newRequest(t, http.MethodGet, "/api/threads", phoneIP))
 		for _, secret := range []string{"Fix the build", "secret-client", "work:2", "4242", `"api`} {
@@ -338,6 +352,44 @@ func TestListThreads(t *testing.T) {
 		}
 		if rec := serve(h, newRequest(t, http.MethodGet, "/api/threads", tabletIP)); rec.Code != http.StatusForbidden {
 			t.Errorf("GET /api/threads for someone with no role = %d, want 403", rec.Code)
+		}
+
+		// An API token gets what its role gets, and an admin token made by
+		// someone who is a viewer now gets a viewer's, even when q is aimed at
+		// what a viewer isn't shown.
+		for _, tt := range []struct {
+			name      string
+			role      store.Role
+			by        string
+			admin     bool
+			wantBuild []string // GET /api/threads?q=build
+		}{
+			{"a viewer token", store.Viewer, alice, false, nil},
+			{"an admin token", store.Admin, alice, true, []string{"Fix the build"}},
+			{"an admin token made by a viewer", store.Admin, bob, false, nil},
+		} {
+			token := newToken(t, st, tt.name, tt.role, tt.by)
+			for _, query := range []string{"", "?q=build", "?q=secret", "?q=work", "?q=4242"} {
+				rec := withToken(t, h, http.MethodGet, "/api/threads"+query, serverIP, token, "")
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: GET /api/threads%s = %d %s", tt.name, query, rec.Code, rec.Body)
+				}
+				if query != "" && !tt.admin && strings.Contains(rec.Body.String(), `"deviceId"`) {
+					t.Errorf("%s: GET /api/threads%s found threads: %s", tt.name, query, rec.Body)
+				}
+				for _, secret := range []string{"Fix the build", "secret-client", "work:2", "4242"} {
+					if got := strings.Contains(rec.Body.String(), secret); got != tt.admin && (query == "" || !tt.admin) {
+						t.Errorf("%s: GET /api/threads%s has %q = %v, want %v: %s", tt.name, query, secret, got, tt.admin, rec.Body)
+					}
+				}
+			}
+			var l api.ThreadList
+			if err := json.Unmarshal(withToken(t, h, http.MethodGet, "/api/threads?q=build", serverIP, token, "").Body.Bytes(), &l); err != nil {
+				t.Fatal(err)
+			}
+			if got := titles(l); !slices.Equal(got, tt.wantBuild) {
+				t.Errorf("%s: GET /api/threads?q=build = %q, want %q", tt.name, got, tt.wantBuild)
+			}
 		}
 
 		for _, tt := range []struct {
