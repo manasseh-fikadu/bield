@@ -167,8 +167,9 @@ func TestPowerShellInstall(t *testing.T) {
 
 	dir := filepath.Join(os.Getenv("ProgramFiles"), "bield-agent")
 	t.Cleanup(func() {
-		// If the test failed halfway, don't leave the agent running. t.Context() is done by now.
-		powerShellOut(context.Background(), t, "Unregister-ScheduledTask -TaskName bield-agent -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '"+dir+"' -Recurse -Force -ErrorAction SilentlyContinue")
+		// If the test failed halfway, don't leave the agent running. t.Context() is done by now,
+		// and exit 0 because after an uninstall there's nothing left to remove.
+		powerShellOut(context.Background(), t, "Unregister-ScheduledTask -TaskName bield-agent -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '"+dir+"' -Recurse -Force -ErrorAction SilentlyContinue; exit 0")
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range problems {
