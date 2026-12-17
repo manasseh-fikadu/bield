@@ -202,7 +202,8 @@ test('the threads page counts its rows, and searches and filters them in the URL
 	await expect(rows.first()).toBeVisible();
 	await expect(rows.and(page.locator(':not([data-state="idle"])'))).toHaveCount(0);
 
-	// The search box follows the URL when a link or going back changes it.
+	// The search box follows the URL when a link, or going back or forward,
+	// changes it, even while it has the focus.
 	await page.goto('/threads?q=flaky');
 	const search = main.getByLabel('Search threads');
 	await expect(search).toHaveValue('flaky');
@@ -219,9 +220,17 @@ test('the threads page counts its rows, and searches and filters them in the URL
 	await expect(page).not.toHaveURL(/[?&]q=/);
 	await expect(search).toHaveValue('');
 	await expect(rows).toHaveCount(all);
+	await search.fill('login');
+	await expect(page).toHaveURL(/[?&]q=login/);
+	await expect(search).toBeFocused();
 	await page.goBack();
+	await expect(page).toHaveURL(/[?&]q=flaky/);
 	await expect(search).toHaveValue('flaky');
 	await expect(rows).toHaveCount(1);
+	await search.focus();
+	await page.goForward();
+	await expect(page).toHaveURL(/[?&]q=login/);
+	await expect(search).toHaveValue('login');
 	expect(problems).toEqual([]);
 });
 

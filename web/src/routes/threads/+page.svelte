@@ -1,7 +1,7 @@
 <script lang="ts">
 	import MessagesSquare from '@lucide/svelte/icons/messages-square';
 	import { untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ThreadList } from '#lib/api/types.js';
@@ -68,20 +68,20 @@
 
 	// The search and filters are in the URL, so a link can point at them. The
 	// search box has its own copy, so typing isn't held up by each change of
-	// the URL. The copy follows the URL when something else changes it, such as
-	// a link to the page or going back, but not while someone types in the
-	// box, where the URL catches up with the box rather than the other way.
+	// the URL. The copy follows the URL after every navigation but the ones
+	// typing in the box makes, where the URL catches up with the box rather
+	// than the other way: a link to the page, or going back or forward, sets
+	// the box even while it has the focus.
 	const filter = $derived(parseThreadFilter(page.url.searchParams));
 	let query = $state(untrack(() => page.url.searchParams.get('q') ?? ''));
 	let typing = false;
-	$effect(() => {
-		const q = filter.q;
-		if (!typing) {
-			untrack(() => {
-				if (query.trim() !== q) {
-					query = q;
-				}
-			});
+	afterNavigate(({ type }) => {
+		if (type === 'goto' && typing) {
+			return;
+		}
+		const q = page.url.searchParams.get('q') ?? '';
+		if (query.trim() !== q) {
+			query = q;
 		}
 	});
 	const picked = $derived({ ...filter, q: query });
