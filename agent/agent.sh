@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.5.1"
+AGENT_VERSION="1.6.0"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -369,9 +369,14 @@ build_payload() {
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub
 # answered, and leaves the HTTP status in STATUS.
 send_heartbeat() {
-  local out body msg
+  local out body msg beat
   STATUS=""
   build_payload
+  # While coding is watched, the threads field that the last round of reading left. Otherwise the
+  # heartbeat is as it was before threads.
+  if [ "$CODING" = 1 ] && [ -s "$TDIR/beat" ] && IFS= read -r beat < "$TDIR/beat"; then
+    case "$beat" in '{"v":1,'*'}') payload="${payload%\}},\"threads\":$beat}" ;; esac
+  fi
   # The secret goes through stdin (-K -) so it never shows up in `ps`. Bield
   # refuses POSTs without an X-Bield header, which pages on other sites can't send.
   out=$(printf 'header = "Authorization: Bearer %s"\n' "$SECRET" |
@@ -383,16 +388,20 @@ send_heartbeat() {
   STATUS=${out##*$'\n'}
   body=${out%$'\n'*}
   # Every answer says whether the hub wants coding sessions read: a 2xx with {"coding":{"enabled":true}}
-  # in it when it does, and 204 when it does not. The machine the hub runs on gets a 409 that says so too.
+  # in it when it does, and 204 when it does not. On the machine the hub runs on, a 409 with no coding
+  # key means it does not, as does a 401 or 403 from a hub that refuses this agent.
   case "$STATUS" in
     2??)
       case "$body" in *'"coding":{"enabled":true'*) CODING=1 ;; *) CODING=0 ;; esac
+      # The hub has no report of the threads, or not the latest one.
+      case "$CODING$body" in 1*'"threads":{"report":true'*) [ -d "$TDIR" ] && : > "$TDIR/want" ;; esac
       return 0
       ;;
   esac
   case "$body" in
     *'"coding":{"enabled":true'*) CODING=1 ;;
     *'"coding":{"enabled":false'*) CODING=0 ;;
+    *) case "$STATUS" in 401 | 403 | 409) CODING=0 ;; esac ;;
   esac
   # Bield's errors look like {"error":"..."}, and may have the coding key after the message.
   msg=$(printf '%s' "$body" | sed -n -e 's/^{"error":"\(.*\)","coding":{[^}]*}}$/\1/p' -e t -e 's/^{"error":"\(.*\)"}$/\1/p')
@@ -1682,15 +1691,16 @@ sess_post() {
   mv -f "$SDIR/agg.new" "$SDIR/sent.tsv"
 }
 
+# Takes the lock in a state directory, $SDIR unless another is given.
 sess_lock() {
-  local pid
-  if ! mkdir "$SDIR/lock" 2>/dev/null; then
-    pid=$(cat "$SDIR/lock/pid" 2>/dev/null)
+  local pid l="${1:-$SDIR}/lock"
+  if ! mkdir "$l" 2>/dev/null; then
+    pid=$(cat "$l/pid" 2>/dev/null)
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
-    rm -rf "$SDIR/lock"
-    mkdir "$SDIR/lock" 2>/dev/null || return 1
+    rm -rf "$l"
+    mkdir "$l" 2>/dev/null || return 1
   fi
-  printf '%s' "$$" > "$SDIR/lock/pid"
+  printf '%s' "$$" > "$l/pid"
 }
 
 # One round: read what is new, and send what the hub does not have.
@@ -1900,9 +1910,15 @@ FILENAME == panef { pane[$1] = $2; next }
   pr = cut(jfix($7), 120); ti = cut(jfix($6), 120)
   if (ti == "") ti = cut((pr != "" ? pr " \302\267 " : "") substr(id, 1, 8), 120)
   st = ($8 ~ /^(0|[1-9][0-9]*)$/) ? $8 : 0; la = ($9 ~ /^(0|[1-9][0-9]*)$/) ? $9 : 0
-  out = out (count > 1 ? "," : "") "{\"id\":\"" id "\",\"tool\":\"" t "\",\"state\":\"" $5 "\",\"title\":\"" ti "\",\"project\":\"" pr "\",\"startedAt\":" st ",\"lastActivityAt\":" la ",\"pid\":" p ",\"pidStart\":" (ticks[p] != "" ? ticks[p] : "\"" cut(esc(lstart[p]), 32) "\"") ",\"tmux\":\"" cut(tm, 120) "\"}"
+  ps = ticks[p] != "" ? ticks[p] : "\"" cut(esc(lstart[p]), 32) "\""
+  out = out (count > 1 ? "," : "") "{\"id\":\"" id "\",\"tool\":\"" t "\",\"state\":\"" $5 "\",\"title\":\"" ti "\",\"project\":\"" pr "\",\"startedAt\":" st ",\"lastActivityAt\":" la ",\"pid\":" p ",\"pidStart\":" ps ",\"tmux\":\"" cut(tm, 120) "\"}"
+  list = list (count > 1 ? "," : "") "{\"id\":\"" id "\",\"tool\":\"" t "\",\"s\":\"" $5 "\",\"at\":" la "}"
+  key = key t us id us ti us pr us st us p us ps us cut(tm, 120) "\n"
 }
-END { printf "{\"v\":1,\"threads\":[%s],\"leftOut\":%d}\n", out, left + 0 }'
+END {
+  printf "{\"v\":1,\"threads\":[%s],\"leftOut\":%d}\n", out, left + 0
+  if (listf != "") { printf "[%s]\n", list > listf; printf "%s%d\n", key, left + 0 > keyf }
+}'
 
 # The processes: pid, parent, tool (claude, codex, opencode, pi or empty), start in clock ticks
 # from /proc (empty if it can't be read), start as ps shows it, and the command line.
@@ -1935,7 +1951,7 @@ thr_cwd() {
   if [ -d "$THREADS_PROC/$1" ]; then
     readlink "$THREADS_PROC/$1/cwd" 2>/dev/null
   elif command -v lsof >/dev/null 2>&1; then
-    lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
+    lsof -n -P -w -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1
   fi
 }
 
@@ -2006,7 +2022,7 @@ thr_codex_holders() {
         }
       }'
   elif command -v lsof >/dev/null 2>&1; then
-    lsof -Fpn +d "$d" 2>/dev/null | LC_ALL=C awk -v us="$US" '
+    lsof -n -P -w -Fpn +d "$d" 2>/dev/null | LC_ALL=C awk -v us="$US" '
       /^p/ { p = substr($0, 2) }
       /^n/ && /\.lock$/ { n = $0; sub(/.*\//, "", n); sub(/\.lock$/, "", n); if (!(n in done)) { done[n] = 1; print n us p } }'
   fi
@@ -2040,16 +2056,17 @@ EOF
   done < "$THR/holders"
 }
 
-# Whether a process has a file open, by the file's real path.
+# Whether a process has a file open, by the file's real path. One ls shows where all of its open
+# files point. The names in fd/ are numbers.
 thr_holds() {
-  local f
   if [ -d "$THREADS_PROC/$1" ]; then
-    for f in "$THREADS_PROC/$1"/fd/*; do
-      [ "$(readlink "$f" 2>/dev/null)" = "$2" ] && return 0
-    done
-    return 1
+    # shellcheck disable=SC2012
+    LC_ALL=C ls -l "$THREADS_PROC/$1/fd" 2>/dev/null | T=" -> $2" LC_ALL=C awk '
+      { t = ENVIRON["T"]; if (length($0) > length(t) && substr($0, length($0) - length(t) + 1) == t) { f = 1; exit } }
+      END { exit !f }'
+    return
   fi
-  command -v lsof >/dev/null 2>&1 && lsof -a -p "$1" -Fn 2>/dev/null | grep -Fqx "n$2"
+  command -v lsof >/dev/null 2>&1 && lsof -n -P -w -a -p "$1" -Fn 2>/dev/null | grep -Fqx "n$2"
 }
 
 # When a process started, in seconds since the epoch, from the start ps shows (BSD or GNU date).
@@ -2164,10 +2181,118 @@ threads_print() {
     esac
   done > "$THR/cand.tsv"
   LC_ALL=C sort -t "$US" -k9,9nr -k1,1 -k2,2 "$THR/cand.tsv" |
-    LC_ALL=C awk -F "$US" -v us="$US" -v max="$THREADS_MAX" -v psf="$THR/ps.tsv" -v panef="$THR/panes" "$THR_AWK$THR_REPORT_AWK" "$THR/ps.tsv" "$THR/panes" -
+    LC_ALL=C awk -F "$US" -v us="$US" -v max="$THREADS_MAX" -v psf="$THR/ps.tsv" -v panef="$THR/panes" -v listf="${THR_LIST:-}" -v keyf="${THR_KEY:-}" "$THR_AWK$THR_REPORT_AWK" "$THR/ps.tsv" "$THR/panes" -
   rc=$?
   rm -rf "$THR"
   return $rc
+}
+
+# Sending threads. While coding is watched, a job in the background, like the sessions one, reads
+# the threads at most every THREADS_INTERVAL seconds and leaves the heartbeat's threads field in
+# $TDIR/beat:
+#   {"v":1,"hash":"<SHA-256 of the last report the hub took>","list":[{"id","tool","s","at"}]}
+# with each thread's state and last activity. It posts the full report when the hub asks for one
+# (the heartbeat's answer leaves $TDIR/want) or when the threads changed in more than those two,
+# which the heartbeat already carries. State, in $TDIR: beat, sent (the hash of the last report the
+# hub took, then of its threads without states and times), want, refused and backoff (until when
+# no report is posted, after a 400 and a 404), lock/.
+THREADS_INTERVAL="${THREADS_INTERVAL:-15}"
+TDIR="$STATE_DIR/threads"
+
+# The SHA-256 of a file, in lowercase hex.
+thr_sha() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1"
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1"
+  else
+    openssl dgst -sha256 -r "$1"
+  fi 2>/dev/null | awk 'NR == 1 && $1 ~ /^[0-9a-f]+$/ && length($1) == 64 { print $1 }'
+}
+
+# Posts the report, and says on stderr what went wrong.
+thr_post() {
+  local out status body now
+  out=$(printf 'header = "Authorization: Bearer %s"\n' "$SECRET" |
+    curl -sS -m 30 -K - -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-Bield: agent' \
+      --data-binary "@$TDIR/report.json" "$SERVER_URL/api/agent/threads") || {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') threads: couldn't reach $SERVER_URL" >&2
+    return 1
+  }
+  status=${out##*$'\n'}
+  body=${out%$'\n'*}
+  now=$(date +%s)
+  case "$status" in
+    2??)
+      printf '%s %s\n' "$1" "$2" > "$TDIR/sent"
+      rm -f "$TDIR/want"
+      return 0
+      ;;
+    404)
+      case "$body" in
+        # Not the route but this machine, which the hub may see again by the next round.
+        *"on the tailnet"*) echo "$(date '+%Y-%m-%d %H:%M:%S') threads: HTTP 404: $(printf '%s' "$body" | cut -c 1-200)" >&2 ;;
+        *)
+          # An older hub. It won't learn the new route in a minute.
+          echo $((now + 600)) > "$TDIR/backoff"
+          rm -f "$TDIR/beat" "$TDIR/want"
+          echo "$(date '+%Y-%m-%d %H:%M:%S') threads: this hub doesn't take them, so the agent asks again in 10 minutes" >&2
+          ;;
+      esac
+      ;;
+    400)
+      # The hub won't take this report, and asking for it again each heartbeat won't change that.
+      echo $((now + 600)) > "$TDIR/refused"
+      rm -f "$TDIR/want"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') threads: HTTP 400, so the agent sends them again in 10 minutes: $(printf '%s' "$body" | cut -c 1-200)" >&2
+      ;;
+    409) rm -f "$TDIR/want" ;; # no longer watched; the next heartbeat says so
+    *) echo "$(date '+%Y-%m-%d %H:%M:%S') threads: HTTP $status: $(printf '%s' "$body" | cut -c 1-200)" >&2 ;;
+  esac
+  return 1
+}
+
+# Whether the time in a file is still to come.
+thr_until() {
+  local t
+  t=$(cat "$1" 2>/dev/null)
+  [ -n "$t" ] && [ "$t" -gt "$(date +%s)" ] 2>/dev/null
+}
+
+# One round: read the threads, post the report if the hub needs it, and leave the heartbeat's field.
+threads_once() {
+  local rh kh sent="" sk="" list
+  mkdir -p "$TDIR" || return 1
+  chmod 700 "$STATE_DIR" "$TDIR" 2>/dev/null
+  thr_until "$TDIR/backoff" && return 0
+  sess_lock "$TDIR" || return 0
+  # shellcheck disable=SC2064
+  trap "rm -rf '$TDIR/lock'" EXIT
+  # Stopped when watch goes off: bash runs this once the command in flight ends, so whatever that
+  # command wrote is forgotten too, and the lock goes with the exit.
+  trap 'thr_forget; exit 143' TERM
+  THR_LIST="$TDIR/list" THR_KEY="$TDIR/key" threads_print > "$TDIR/report.json" || return 1
+  # The order follows the last activity, which the heartbeat carries too.
+  LC_ALL=C sort -o "$TDIR/key" "$TDIR/key" || return 1
+  rh=$(thr_sha "$TDIR/report.json")
+  kh=$(thr_sha "$TDIR/key")
+  # Without a way to hash the report, the hub could never tell it has the latest one.
+  [ -n "$rh" ] && [ -n "$kh" ] || return 1
+  [ -f "$TDIR/sent" ] && read -r sent sk < "$TDIR/sent"
+  if { [ -f "$TDIR/want" ] || [ "$kh" != "$sk" ]; } && ! thr_until "$TDIR/refused"; then
+    if thr_post "$rh" "$kh"; then
+      sent=$rh
+    elif thr_until "$TDIR/backoff"; then
+      return 1
+    fi
+  fi
+  IFS= read -r list < "$TDIR/list" || return 1
+  printf '{"v":1,"hash":"%s","list":%s}\n' "$sent" "$list" > "$TDIR/beat.new" && mv -f "$TDIR/beat.new" "$TDIR/beat"
+}
+
+# Forgets what was read and sent, such as when the hub no longer watches this machine's coding tools.
+thr_forget() {
+  rm -f "$TDIR/beat" "$TDIR/beat.new" "$TDIR/sent" "$TDIR/want" "$TDIR/refused" "$TDIR/report.json" "$TDIR/list" "$TDIR/key" 2>/dev/null
 }
 
 CODING=0
@@ -2188,6 +2313,36 @@ start_sessions() {
     "${BASH:-/bin/bash}" "$0" --sessions-once &
   fi
   SCAN_PID=$!
+}
+
+NEXT_THR=0
+THR_PID=""
+THR_ON=""
+# The same for threads, not more often than THREADS_INTERVAL. When coding is no longer watched,
+# a round still going is told to stop, what was read is forgotten, and nothing more is read. The
+# loop never waits for that round, which can be in a slow read, so a heartbeat is never late.
+start_threads() {
+  local now
+  if [ "$CODING" != 1 ]; then
+    if [ -n "$THR_ON" ]; then
+      # THR_PID stays, so no new round starts while that one is still going.
+      [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null
+      thr_forget
+      THR_ON=""
+    fi
+    return 0
+  fi
+  THR_ON=1
+  now=$(date +%s)
+  [ "$now" -ge "$NEXT_THR" ] || return 0
+  if [ -n "$THR_PID" ] && kill -0 "$THR_PID" 2>/dev/null; then return 0; fi
+  NEXT_THR=$((now + THREADS_INTERVAL))
+  if command -v nice >/dev/null 2>&1; then
+    nice -n 19 "${BASH:-/bin/bash}" "$0" --threads-once &
+  else
+    "${BASH:-/bin/bash}" "$0" --threads-once &
+  fi
+  THR_PID=$!
 }
 
 if [ "${1:-}" = "--print" ]; then
@@ -2221,13 +2376,22 @@ if [ "${1:-}" = "--sessions-once" ]; then
   exit $?
 fi
 
+# The same for threads.
+if [ "${1:-}" = "--threads-once" ]; then
+  threads_once
+  exit $?
+fi
+
+# What an earlier run read may be long out of date.
+thr_forget
 # shellcheck disable=SC2064
-trap '[ -n "$SCAN_PID" ] && kill "$SCAN_PID" 2>/dev/null' EXIT
+trap '[ -n "$SCAN_PID" ] && kill "$SCAN_PID" 2>/dev/null; [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null' EXIT
 while true; do
   delay="$INTERVAL"
   # A hub that refuses this agent, such as after an admin revoked it, won't
   # change its mind in 15 seconds, so ask every 5 minutes instead.
   send_heartbeat || case "$STATUS" in 401 | 403 | 409) delay=300 ;; esac
   start_sessions
+  start_threads
   sleep "$delay"
 done

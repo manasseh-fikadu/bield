@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- Agent 1.6.0 tells Bield which sessions of Claude Code, Codex, OpenCode and Pi are running on a machine whose AI usage is watched, and whether each is working, waiting or idle, with their titles, which only admins can see. The titles are the first text from a session that leaves the machine. Bield doesn't show them on a page yet, and with **Watch** off the agent sends what 1.5.1 did ([#175](https://github.com/manasseh-fikadu/bield/issues/175)).
+
 ## 0.10.2 - 2026-12-16
 
 This release adds an agent for Windows, with commands that install and remove it, and opens the desktop of a Windows Home machine through TightVNC. The Windows agent has only run on Windows Server in CI, and the desktop through VNC hasn't been tried on a real Windows machine yet. Bield adds a table to its database when it starts, which needs no action from you.
