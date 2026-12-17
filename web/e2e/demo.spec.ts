@@ -47,6 +47,7 @@ for (const [path, heading] of [
 	['/devices', 'Devices'],
 	['/alerts', 'Alerts'],
 	['/checks', 'Checks'],
+	['/threads', 'Threads'],
 	['/docker', /^\d+ of \d+ running/],
 	['/activity', 'Activity'],
 	['/devices/coding', 'AI usage'],
@@ -154,6 +155,88 @@ test('the AI usage page adds up what the AI tools used, and a device has a card'
 	await page.getByLabel('AI usage range').selectOption('30d');
 	await expect(jump).toContainText('30 days');
 	expect(problems).toEqual([]);
+});
+
+test('the threads page counts its rows, and searches and filters them in the URL', async ({
+	page
+}) => {
+	const problems = await visit(page, '/threads');
+	const main = page.getByRole('main');
+	const rows = main.locator('li[data-state]');
+
+	await expect(shown(page, 'Fix flaky login test', true)).toBeVisible();
+	await expect(shown(page, 'api-gateway', true)).toBeVisible();
+	// Work laptop's agent stopped reporting, so its thread is greyed and counts for nothing.
+	const stale = main.locator('section').filter({ hasText: 'Work laptop' });
+	await expect(stale.getByText(/^Stopped reporting, last seen/)).toBeVisible();
+	await expect(stale.locator('li[data-stale]')).toHaveCount(1);
+	// The demo's threads change state every minute, so the counts and rows are read together.
+	await expect(async () => {
+		for (const [label, state] of [
+			['Waiting on you', 'waiting'],
+			['Working', 'working'],
+			['Idle', 'idle']
+		]) {
+			const count = await main.locator('dt', { hasText: label }).locator('+ dd').innerText();
+			await expect(rows.and(page.locator(`[data-state="${state}"]:not([data-stale])`))).toHaveCount(
+				Number(count)
+			);
+		}
+	}).toPass();
+
+	await main.getByLabel('Search threads').fill('FLAKY');
+	await expect(page).toHaveURL(/[?&]q=FLAKY/);
+	await expect(rows).toHaveCount(1);
+	await expect(shown(page, 'Fix flaky login test', true)).toBeVisible();
+
+	await main.getByLabel('Search threads').fill('');
+	await main.getByLabel('Tool').selectOption('codex');
+	await expect(page).toHaveURL(/[?&]tool=codex/);
+	await expect(shown(page, 'Add retries to the webhook sender', true)).toBeVisible();
+	await expect(main.getByText('Fix flaky login test')).toHaveCount(0);
+
+	// A link with the filters opens the page with them.
+	await page.goto('/threads?state=idle');
+	await expect(main.getByLabel('State')).toHaveValue('idle');
+	await expect(rows.first()).toBeVisible();
+	await expect(rows.and(page.locator(':not([data-state="idle"])'))).toHaveCount(0);
+	expect(problems).toEqual([]);
+});
+
+test('a viewer sees no titles or projects of threads', async ({ page }, info) => {
+	const made = await page.request.post('/api/tokens', {
+		headers: { 'x-bield': '1' },
+		data: { name: `e2e-viewer-${info.project.name}-${Date.now()}`, role: 'viewer', days: 1 }
+	});
+	expect(made.ok()).toBe(true);
+	const { token, secret } = await made.json();
+	// Every request of the page goes as the viewer the token is.
+	await page.route('**/api/**', (route) =>
+		route.continue({
+			headers: { ...route.request().headers(), authorization: `Bearer ${secret}` }
+		})
+	);
+	try {
+		const problems = await visit(page, '/threads');
+		const main = page.getByRole('main');
+
+		await expect(shown(page, /^claude · 7c1a3f20$/)).toBeVisible();
+		// The MacBook's titles and projects, and a tmux pane, which only admins get.
+		for (const hidden of [
+			'Fix flaky login test',
+			'Add retries to the webhook sender',
+			'bield',
+			'api-gateway',
+			'dotfiles'
+		]) {
+			await expect(main.getByText(hidden, { exact: true })).toHaveCount(0);
+		}
+		await expect(main.getByText(/tmux|main:1\.0/)).toHaveCount(0);
+		expect(problems).toEqual([]);
+	} finally {
+		await page.unroute('**/api/**');
+		await page.request.delete(`/api/tokens/${token.id}`, { headers: { 'x-bield': '1' } });
+	}
 });
 
 test('the Docker page lists containers, and its actions are off', async ({ page }) => {

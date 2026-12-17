@@ -1,6 +1,6 @@
 # A tour of Bield
 
-The sidebar has nine pages, in this order. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see all nine. Viewers don't see Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others.
+The sidebar has ten pages, in this order. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see all ten. Viewers don't see Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others.
 
 You can look at all of this without installing anything: `bield serve --demo` runs a made-up tailnet ([Demo mode](demo.md)).
 
@@ -67,6 +67,10 @@ Every device on the tailnet also has a ping check, made by Bield, which fails wh
 
 The **health score** is the share of live checks that pass, rounded down. It's healthy from 90 and degraded from 70. The Overview shows it with its last day. A check that keeps failing opens an [alert](settings.md#alerts).
 
+## Threads
+
+The live sessions of Claude Code, Codex, OpenCode and Pi on the machines whose AI tools Bield watches, with agent 1.6.0 or newer on Linux or macOS: one card per machine, threads waiting on you first, then working, then idle. The counts at the top are of every thread that's up to date, and the search and filters are in the page's address, so a link keeps them. A working thread with no activity for 10 minutes or more says how long it has been quiet, since no tool writes down a permission prompt. A machine whose agent stopped reporting is greyed, with when it was last seen. The page updates with the live stream.
+
 ## Docker
 
 ![The Docker page, with the containers of the hub grouped by Compose project](images/docker.png)
@@ -107,4 +111,4 @@ The sidebar becomes a menu, tables become lists, and buttons and menus are sized
 
 ## What viewers see
 
-A viewer sees the Overview, Devices, Alerts, Checks, Docker and Activity, without logs, files, terminals or secrets. Container environment variables, commands, health check output, and process command lines are left out. So are check targets, which can hold tokens, and the activity lines about access, SSH, terminals and files. Viewers can't acknowledge alerts or change anything. [Admins and viewers](tailscale.md#admins-and-viewers) says how to give someone a role.
+A viewer sees the Overview, Devices, Alerts, Checks, Threads, Docker and Activity, without logs, files, terminals or secrets. Container environment variables, commands, health check output, and process command lines are left out. So are check targets, which can hold tokens, the titles, projects and tmux panes of threads, and the activity lines about access, SSH, terminals and files. Viewers can't acknowledge alerts or change anything. [Admins and viewers](tailscale.md#admins-and-viewers) says how to give someone a role.

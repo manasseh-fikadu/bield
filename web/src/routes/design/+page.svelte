@@ -5,12 +5,13 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { mutate } from '#lib/api/client.js';
-	import type { CheckResult, HubUpdate } from '#lib/api/types.js';
+	import type { CheckResult, HubUpdate, Thread } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import Sparkline from '#lib/charts/Sparkline.svelte';
 	import UptimeBars from '#lib/charts/UptimeBars.svelte';
 	import type { Point } from '#lib/charts/path.js';
 	import UpdateBanner from '#lib/shell/UpdateBanner.svelte';
+	import ThreadRow from '#lib/threads/ThreadRow.svelte';
 	import type { Status, Tone } from '#lib/status.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -82,6 +83,59 @@
 		{ ...release, install: 'manual' },
 		{ ...release, requestedAt: upgradeAt },
 		{ ...release, requestedAt: upgradeAt, failed: true }
+	];
+
+	// Threads in each state: one quiet for a quarter of an hour, one as a
+	// viewer sees it, and one whose machine stopped reporting.
+	const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
+	const thread: Thread = {
+		deviceId: 'd1',
+		id: '7c1a3f20-5b8e-4d21',
+		tool: 'claude',
+		state: 'waiting',
+		startedAt: minutesAgo(50),
+		lastActivityAt: minutesAgo(3),
+		stale: false,
+		title: 'Fix flaky login test',
+		project: 'bield',
+		tmux: 'main:1.0'
+	};
+	const threads: Thread[] = [
+		thread,
+		{
+			...thread,
+			id: 'a1',
+			tool: 'codex',
+			state: 'working',
+			title: 'Add retries',
+			lastActivityAt: minutesAgo(0)
+		},
+		{
+			...thread,
+			id: 'a2',
+			tool: 'opencode',
+			state: 'working',
+			title: 'Speed up resize',
+			tmux: undefined,
+			lastActivityAt: minutesAgo(15)
+		},
+		{
+			...thread,
+			id: 'a3',
+			tool: 'pi',
+			state: 'idle',
+			title: 'pi · 019c2b13',
+			project: '',
+			tmux: undefined
+		},
+		{
+			...thread,
+			id: 'a4',
+			state: 'working',
+			title: 'Review the plan',
+			stale: true,
+			lastActivityAt: minutesAgo(8)
+		}
 	];
 
 	let name = $state('');
@@ -352,6 +406,14 @@
 				<UpdateBanner {update} current="v0.9.0" />
 			{/each}
 		</div>
+	</Card>
+
+	<Card title="Threads" description="Live sessions of coding tools, as rows in a machine's card.">
+		<ul class="divide-y divide-line">
+			{#each threads as t (t.id)}
+				<ThreadRow thread={t} seenAt={minutesAgo(6)} {now} />
+			{/each}
+		</ul>
 	</Card>
 
 	<Card title="Loading and empty">

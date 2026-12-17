@@ -7,6 +7,7 @@ import Bell from '@lucide/svelte/icons/bell';
 import Box from '@lucide/svelte/icons/box';
 import CircleCheck from '@lucide/svelte/icons/circle-check';
 import Folder from '@lucide/svelte/icons/folder';
+import MessagesSquare from '@lucide/svelte/icons/messages-square';
 import Monitor from '@lucide/svelte/icons/monitor';
 import Route from '@lucide/svelte/icons/route';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
@@ -20,6 +21,7 @@ export interface NavItem {
 		| '/devices'
 		| '/alerts'
 		| '/checks'
+		| '/threads'
 		| '/docker'
 		| '/terminal'
 		| '/files'
@@ -43,7 +45,8 @@ export const nav: NavSection[] = [
 			{ href: '/', label: 'Overview', icon: Route },
 			{ href: '/devices', label: 'Devices', icon: Monitor },
 			{ href: '/alerts', label: 'Alerts', icon: Bell },
-			{ href: '/checks', label: 'Checks', icon: CircleCheck }
+			{ href: '/checks', label: 'Checks', icon: CircleCheck },
+			{ href: '/threads', label: 'Threads', icon: MessagesSquare }
 		]
 	},
 	{ label: 'Services', items: [{ href: '/docker', label: 'Docker', icon: Box }] },
