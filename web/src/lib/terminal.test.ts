@@ -11,9 +11,11 @@ import {
 	parsePort,
 	refusalText,
 	saveTabs,
+	settlePane,
 	sshStateLabel,
 	terminalDevices,
 	terminalURL,
+	type TermStatus,
 	type TerminalTab
 } from './terminal.js';
 
@@ -175,6 +177,22 @@ describe('loadTabs', () => {
 			{ key: 'b', deviceId: 'laptop', session: null, cwd: null }
 		];
 		expect(loadTabs(saveTabs(tabs), devices)).toEqual([{ ...tabs[0], cwd: null }]);
+	});
+});
+
+describe('settlePane', () => {
+	const opened = (state: TermStatus['state']) => {
+		const tab: TerminalTab = { key: 't1', deviceId: 'a', session: 'web-1', cwd: null, pane: '2.0' };
+		settlePane(tab, { state, message: state === 'open' ? undefined : 'why' });
+		return tab.pane;
+	};
+	test('forgets the pane once the terminal is open on it', () => {
+		expect(opened('open')).toBeNull();
+	});
+	test('keeps it until then, for the retry', () => {
+		for (const state of ['connecting', 'error', 'closed'] as const) {
+			expect(opened(state)).toBe('2.0');
+		}
 	});
 });
 

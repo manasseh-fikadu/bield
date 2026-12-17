@@ -23,6 +23,7 @@
 		loadTabs,
 		nextSessionName,
 		saveTabs,
+		settlePane,
 		tabsKey,
 		terminalDevices,
 		type TermStatus,
@@ -159,6 +160,11 @@
 		const tab = { key: newKey(), deviceId: id, session, cwd: opts.cwd ?? null, pane: opts.pane };
 		tabs.push(tab);
 		activeKey = tab.key;
+	}
+
+	function setStatus(tab: TerminalTab, s: TermStatus) {
+		statuses[tab.key] = s;
+		settlePane(tab, s);
 	}
 
 	function close(key: string) {
@@ -445,7 +451,7 @@
 							cwd={tab.cwd}
 							pane={tab.pane}
 							active={tab.key === activeKey}
-							onstatus={(s) => (statuses[tab.key] = s)}
+							onstatus={(s) => setStatus(tab, s)}
 							ontitle={(t) => (titles[tab.key] = t)}
 						/>
 					</div>
