@@ -1,0 +1,8 @@
+data: {"id": "chatcmpl-6f1c0d9e8b7a4c3d2e1f0a9b8c7d6e5f", "object": "chat.completion.chunk", "created": 1797500001, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hello"}, "finish_reason": null}], "model": "qwen2.5-7b-instruct-exl3"}
+
+data: {"id": "chatcmpl-6f1c0d9e8b7a4c3d2e1f0a9b8c7d6e5f", "object": "chat.completion.chunk", "created": 1797500001, "choices": [{"index": 0, "delta": {"content": " there"}, "finish_reason": null}], "model": "qwen2.5-7b-instruct-exl3"}
+
+data: {"id": "chatcmpl-6f1c0d9e8b7a4c3d2e1f0a9b8c7d6e5f", "object": "chat.completion.chunk", "created": 1797500002, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop", "eos_reason": "stop_token"}], "model": "qwen2.5-7b-instruct-exl3", "timings": {"cache_n": 0, "prompt_n": 12, "prompt_ms": 40.0, "prompt_per_token_ms": 3.3333333333333335, "prompt_per_second": 300.0, "predicted_n": 3, "predicted_ms": 30.0, "predicted_per_token_ms": 10.0, "predicted_per_second": 100.0}}
+
+data: [DONE]
+

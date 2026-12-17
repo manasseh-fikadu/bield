@@ -1,0 +1,4 @@
+data: {"error":{"message":"Request failed during generation: example error text","http_status_code":422}}
+
+data: [DONE]
+

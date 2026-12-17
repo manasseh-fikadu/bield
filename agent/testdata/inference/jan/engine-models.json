@@ -1,0 +1,1 @@
+{"object":"list","data":[{"id":"llama3.2-3b-instruct","object":"model","owned_by":"llamacpp","status":{"value":"unloaded","failed":false,"error":null},"busy":false},{"id":"qwen2.5-7b-instruct","object":"model","owned_by":"llamacpp","status":{"value":"loaded","failed":false,"error":null},"busy":false}]}

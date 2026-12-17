@@ -1,0 +1,11 @@
+HTTP/1.1 401 Unauthorized
+Content-Type: application/x-empty
+Access-Control-Allow-Origin: *
+
+(empty body)
+
+Note: this is NOT an API-key error. GPT4All has no API keys. Every route answers this way
+while the app is running but "Enable Local API Server" (serverChat) is off.
+Header list is only what the code sets (Content-Type from Qt's QHttpServerResponse(StatusCode)
+constructor, CORS from GPT4All's after-request handler); other headers Qt may add (e.g.
+Content-Length, Connection) were not checked.

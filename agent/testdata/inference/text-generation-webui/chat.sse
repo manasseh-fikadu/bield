@@ -1,0 +1,10 @@
+data: {"id": "chatcmpl-1797500000123456789", "object": "chat.completion.chunk", "created": 1797500000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": null, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "refusal": null, "content": ""}, "logprobs": null}]}
+
+data: {"id": "chatcmpl-1797500000123456789", "object": "chat.completion.chunk", "created": 1797500000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": null, "choices": [{"index": 0, "finish_reason": null, "delta": {"content": "Hello"}, "logprobs": null}]}
+
+data: {"id": "chatcmpl-1797500000123456789", "object": "chat.completion.chunk", "created": 1797500000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": null, "choices": [{"index": 0, "finish_reason": null, "delta": {"content": " there"}, "logprobs": null}]}
+
+data: {"id": "chatcmpl-1797500000123456789", "object": "chat.completion.chunk", "created": 1797500000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": null, "choices": [{"index": 0, "finish_reason": "stop", "delta": {}, "logprobs": null}]}
+
+data: [DONE]
+

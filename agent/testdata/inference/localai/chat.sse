@@ -1,0 +1,10 @@
+data: {"created":1797500000,"object":"chat.completion.chunk","id":"0b6f7c1e-3a2d-4c9f-9e1a-5d2b8f4a6c10","model":"qwen2.5-7b-instruct-q4_k_m.gguf","choices":[{"index":0,"finish_reason":null,"delta":{"role":"assistant","content":null}}],"service_tier":"default"}
+
+data: {"created":1797500000,"object":"chat.completion.chunk","id":"0b6f7c1e-3a2d-4c9f-9e1a-5d2b8f4a6c10","model":"qwen2.5-7b-instruct-q4_k_m.gguf","choices":[{"index":0,"finish_reason":null,"delta":{"content":"Hello"}}],"service_tier":"default"}
+
+data: {"created":1797500000,"object":"chat.completion.chunk","id":"0b6f7c1e-3a2d-4c9f-9e1a-5d2b8f4a6c10","model":"qwen2.5-7b-instruct-q4_k_m.gguf","choices":[{"index":0,"finish_reason":null,"delta":{"content":" there"}}],"service_tier":"default"}
+
+data: {"created":1797500000,"object":"chat.completion.chunk","id":"0b6f7c1e-3a2d-4c9f-9e1a-5d2b8f4a6c10","model":"qwen2.5-7b-instruct-q4_k_m.gguf","choices":[{"index":0,"finish_reason":"stop","delta":{"content":null}}],"service_tier":"default"}
+
+data: [DONE]
+

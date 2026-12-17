@@ -1,0 +1,21 @@
+# Response headers from code (values in <> vary). Order follows the send_response/send_header calls.
+# GET /v1/models, GET /health:
+HTTP/1.0 200 OK
+Server: BaseHTTP/0.6 Python/<python version>
+Date: <RFC 1123 date>
+Content-type: application/json
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Headers: *
+
+# POST /v1/chat/completions with "stream": true:
+HTTP/1.0 200 OK
+Server: BaseHTTP/0.6 Python/<python version>
+Date: <RFC 1123 date>
+Content-type: text/event-stream
+Cache-Control: no-cache
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: *
+Access-Control-Allow-Headers: *
+
+# Any other GET path: status 404, same headers as the first block, body: Not Found

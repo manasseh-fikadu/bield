@@ -1,0 +1,29 @@
+# Response headers from code (values in <> vary). Main handler protocol: HTTP/1.0 (stdlib default, not overridden).
+# GET /v1/models (no Origin header in request):
+HTTP/1.0 200 OK
+Server: KoboldCppServer 1
+Date: <RFC 1123 date>
+content-length: <n>
+access-control-allow-origin: *
+access-control-allow-methods: *
+access-control-allow-headers: *, Accept, Content-Type, Content-Length, Content-Encoding, Cache-Control, Accept-Encoding, X-CSRF-Token, Client-Agent, X-Fields, Content-Type, Authorization, X-Requested-With, X-HTTP-Method-Override, apikey, genkey
+access-control-allow-private-network: true
+cache-control: no-store
+content-type: application/json
+
+# POST /v1/chat/completions "stream": true:
+HTTP/1.0 200 OK
+Server: KoboldCppServer 1
+Date: <RFC 1123 date>
+X-Accel-Buffering: no
+cache-control: no-cache
+connection: keep-alive
+access-control-allow-origin: *
+access-control-allow-methods: *
+access-control-allow-headers: <as above>
+access-control-allow-private-network: true
+cache-control: no-store
+content-type: text/event-stream
+
+# 401 (secure_endpoint): status 401 with the CORS/cache headers above and content-type: application/json (no content-length)
+# Unknown GET path: 404, content-type: text/html, body starts "Error: KoboldCpp HTTP Server is running, but this endpoint does not exist."

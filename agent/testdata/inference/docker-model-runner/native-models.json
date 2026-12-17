@@ -1,0 +1,1 @@
+[{"id":"sha256:3d1b6a6c0a4f5e2b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b","tags":["ai/demo-chat:latest"],"created":1742816981,"config":{"format":"gguf","quantization":"Q4_K_M","parameters":"361.82M","architecture":"llama","size":"256.35MiB","context_size":8192}}]

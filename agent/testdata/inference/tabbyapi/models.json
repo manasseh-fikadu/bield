@@ -1,0 +1,1 @@
+{"object":"list","data":[{"id":"qwen2.5-7b-instruct-exl3","object":"model","created":1797500000,"owned_by":"tabbyAPI","logging":null,"parameters":null,"meta":{"n_ctx_train":32768,"n_ctx":16384,"n_vocab":152064,"n_embd":3584,"size":5400000000},"max_model_len":16384}]}

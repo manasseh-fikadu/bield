@@ -1,0 +1,9 @@
+{
+  "id": "example",
+  "context_length": 60160,
+  "context_window": 60160,
+  "meta": {
+    "llamaswap": { "context_window": 59940, "reasoning": true },
+    "n_ctx": 60160
+  }
+}

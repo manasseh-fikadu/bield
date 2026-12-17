@@ -1,0 +1,51 @@
+# GET /v1/models
+HTTP/1.1 200 OK
+Server: llama.cpp
+Access-Control-Allow-Origin: 
+Content-Type: application/json; charset=utf-8
+Keep-Alive: timeout=5, max=100
+Content-Length: 661
+
+# GET /props
+HTTP/1.1 200 OK
+Server: llama.cpp
+Access-Control-Allow-Origin: 
+Content-Type: application/json; charset=utf-8
+Keep-Alive: timeout=5, max=100
+Content-Length: 2346
+
+# GET /health
+HTTP/1.1 200 OK
+Server: llama.cpp
+Access-Control-Allow-Origin: 
+Content-Type: application/json; charset=utf-8
+Keep-Alive: timeout=5, max=100
+Content-Length: 15
+
+# GET /version
+HTTP/1.1 404 Not Found
+Server: llama.cpp
+Access-Control-Allow-Origin: 
+Content-Type: application/json; charset=utf-8
+Connection: close
+Content-Length: 74
+
+# POST /v1/chat/completions, stream
+HTTP/1.1 200 OK
+Server: llama.cpp
+Access-Control-Allow-Origin: 
+X-Accel-Buffering: no
+Content-Type: text/event-stream
+Keep-Alive: timeout=5, max=100
+Transfer-Encoding: chunked
+
+# OPTIONS /v1/models, Origin: http://example.test
+HTTP/1.1 200 OK
+Server: llama.cpp
+Access-Control-Allow-Origin: http://example.test
+Access-Control-Allow-Credentials: true
+Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS
+Access-Control-Allow-Headers: *
+Content-Type: text/html
+Keep-Alive: timeout=5, max=100
+Content-Length: 0

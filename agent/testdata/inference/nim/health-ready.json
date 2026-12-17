@@ -1,0 +1,5 @@
+{
+  "object": "health.response",
+  "message": "ready",
+  "status": "ready"
+}

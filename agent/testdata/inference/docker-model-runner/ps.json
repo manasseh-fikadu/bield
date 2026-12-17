@@ -1,0 +1,1 @@
+[{"backend_name":"llama.cpp","model_name":"ai/demo-chat","mode":"completion","last_used":"2026-12-17T10:00:00Z"},{"backend_name":"llama.cpp","model_name":"ai/demo-coder:7B-Q4_K_M","mode":"completion","last_used":"0001-01-01T00:00:00Z","in_use":true}]

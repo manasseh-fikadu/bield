@@ -1,0 +1,6 @@
+data: {"id":"chatcmpl-4f2a9c1e7b3d5a60","object":"chat.completion.chunk","created":1766000000,"model":"Qwen/Qwen2.5-7B-Instruct","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}],"prompt_token_ids":null,"prompt_text":null}
+
+data: {"error":{"message":"Internal server error","type":"InternalServerError","param":null,"code":500}}
+
+data: [DONE]
+

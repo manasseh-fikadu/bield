@@ -1,0 +1,8 @@
+data: {"object":"chat.completion.chunk","id":"","created":1734000000,"model":"Qwen/Qwen2.5-7B-Instruct","system_fingerprint":"3.3.6-dev0-sha-dfb3fbe","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"object":"chat.completion.chunk","id":"","created":1734000000,"model":"Qwen/Qwen2.5-7B-Instruct","system_fingerprint":"3.3.6-dev0-sha-dfb3fbe","choices":[{"index":0,"delta":{"role":"assistant","content":" there"},"logprobs":null,"finish_reason":null}],"usage":null}
+
+data: {"object":"chat.completion.chunk","id":"","created":1734000000,"model":"Qwen/Qwen2.5-7B-Instruct","system_fingerprint":"3.3.6-dev0-sha-dfb3fbe","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":"stop"}],"usage":null}
+
+data: [DONE]
+
