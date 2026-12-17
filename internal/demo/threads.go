@@ -42,8 +42,7 @@ type threadSet struct {
 	stale bool
 }
 
-// rotate is a cycle that three threads take one step apart, so one of them
-// is in each state at any time.
+// rotate is a cycle through the three states.
 var rotate = []string{tWork, tWait, tIdle}
 
 // castThreads are the threads open on the machines of the cast, by host name.
@@ -60,10 +59,14 @@ var castThreads = map[string]threadSet{
 		{"codex", "019c2a7e-41d0-7b3c-8e15-6f2a9d0c4b87", "Add retries to the webhook sender", "api-gateway", "",
 			[]string{tWait, tWait, tWork, tWork, tWork}, 2, 25 * time.Minute},
 	}},
+	// One of desktop's threads is in each state at any time. Pi never waits,
+	// as the agent can't tell when it does.
 	"desktop": {list: []liveThread{
 		{"opencode", "ses_4kq8vz2m7rjx1d9hf3wn6tbp0c", "Speed up the image resize job", "mobile-app", "dev:0.1", rotate, 0, 2 * time.Hour},
-		{"pi", "019c2b13-9f6a-7d42-a0c8-3e5b1f7d2a64", "Write the backup restore guide", "docs-site", "dev:2.0", rotate, 1, 40 * time.Minute},
-		{"codex", "019c2b55-0d8e-7a19-b6f3-c24e8a1d5f90", "Move billing emails to a queue", "billing", "", rotate, 2, 90 * time.Minute},
+		{"pi", "019c2b13-9f6a-7d42-a0c8-3e5b1f7d2a64", "Write the backup restore guide", "docs-site", "dev:2.0",
+			[]string{tWork, tIdle, tIdle}, 1, 40 * time.Minute},
+		{"codex", "019c2b55-0d8e-7a19-b6f3-c24e8a1d5f90", "Move billing emails to a queue", "billing", "",
+			[]string{tWork, tWait, tWait}, 2, 90 * time.Minute},
 	}},
 	"work-mac": {stale: true, list: []liveThread{
 		{"claude", "5f8b2c97-1e4d-4a6b-8f03-d9c7a2e5b184", "Review the Terraform plan for staging", "infra", "work:0.0",
