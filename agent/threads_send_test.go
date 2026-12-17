@@ -39,9 +39,14 @@ type threadsBeat struct {
 // threadsHub answers heartbeats and thread reports as Bield does: while watch is on, a heartbeat
 // with a threads field whose hash isn't that of the last report it took asks for a report.
 type threadsHub struct {
-	mu         sync.Mutex
-	watch      bool
+	mu    sync.Mutex
+	watch bool
+	// hubMachine says the agent runs on the machine the hub runs on, whose heartbeat the hub
+	// answers with a 409 and no coding key while watch is off. refused runs on each.
+	hubMachine bool
+	refused    func()
 	status     int    // the answer to a report
+	body       string // and its body
 	hash       string // of the last report taken
 	heartbeats [][]byte
 	reports    [][]byte
@@ -57,6 +62,14 @@ func newThreadsHub(t *testing.T) (*threadsHub, string) {
 		switch r.URL.Path {
 		case "/api/agent/heartbeat":
 			h.heartbeats = append(h.heartbeats, b)
+			if !h.watch && h.hubMachine {
+				if h.refused != nil {
+					h.refused()
+				}
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":"Bield runs on this machine and measures it itself, so it doesn't need the agent"}`)
+				return
+			}
 			if !h.watch {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -76,6 +89,7 @@ func newThreadsHub(t *testing.T) (*threadsHub, string) {
 				h.hash = hex.EncodeToString(sum[:])
 			}
 			w.WriteHeader(h.status)
+			_, _ = io.WriteString(w, h.body)
 		default:
 			http.NotFound(w, r)
 		}
@@ -316,6 +330,29 @@ func TestThreadsOnce_refused(t *testing.T) {
 	}
 }
 
+// A 404 that says the hub doesn't see this machine on the tailnet is no older hub, so the next
+// round sends the report again.
+func TestThreadsOnce_notOnTailnet(t *testing.T) {
+	m := newThreadsMachine(t)
+	hub, url := newThreadsHub(t)
+	hub.set(func(h *threadsHub) {
+		h.status = http.StatusNotFound
+		h.body = `{"error":"this machine isn't on the tailnet as Bield last saw it; it tries again later"}`
+	})
+	m.once(t, url)
+	if _, err := os.Stat(filepath.Join(m.state(), "backoff")); !os.IsNotExist(err) {
+		t.Errorf("backoff after a 404 for this machine: %v, want none", err)
+	}
+	if m.beat(t) == nil {
+		t.Error("no beat after a 404 for this machine, want one")
+	}
+	hub.set(func(h *threadsHub) { h.status, h.body = http.StatusNoContent, "" })
+	m.once(t, url)
+	if _, n := hub.counts(); n != 2 {
+		t.Errorf("reports = %d, want 2: the next round sends it again", n)
+	}
+}
+
 // heartbeat151 is a 1.5.1 heartbeat's bytes with each value but the version made a placeholder:
 // S a string, N a number or null, B the battery and U the usage, which differ from one machine
 // and moment to the next.
@@ -443,5 +480,52 @@ func TestThreads_heartbeatNotLate(t *testing.T) {
 	// the read would take 8.
 	if n, reports := hub.counts(); n-start < 2 || reports != 0 {
 		t.Errorf("heartbeats while the threads were read = %d, reports = %d; want 2 or more, and none", n-start, reports)
+	}
+}
+
+// On the machine the hub runs on, turning watch off makes the heartbeat a 409 with no coding key,
+// after which the agent reads no threads and has no field for the next heartbeat.
+func TestThreads_hubMachineWatchOff(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the heartbeat reads the machine's metrics from /proc, so it runs on Linux only")
+	}
+	m := newThreadsMachine(t)
+	read := filepath.Join(filepath.Dir(m.home), "read")
+	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncase \"$*\" in *lstart*) echo >> '"+read+"' ;; esac\ncat '"+m.ps+"'\n")
+	reads := func() int { b, _ := os.ReadFile(read); return strings.Count(string(b), "\n") } //nolint:gosec // G304: the test's own file.
+	hub, url := newThreadsHub(t)
+	readsAtRefusal := make(chan int, 1)
+	hub.set(func(h *threadsHub) {
+		h.watch, h.hubMachine = true, true
+		h.refused = func() {
+			select {
+			case readsAtRefusal <- reads():
+			default:
+			}
+		}
+	})
+	m.loop(t, url)
+	for deadline := time.Now().Add(30 * time.Second); m.beat(t) == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the threads to be read")
+		}
+	}
+
+	hub.set(func(h *threadsHub) { h.watch = false })
+	var before int
+	select {
+	case before = <-readsAtRefusal:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for a heartbeat with watch off")
+	}
+	// THREADS_INTERVAL is 1 s, so an agent that kept reading would have read again by now.
+	time.Sleep(4 * time.Second)
+	if n := reads(); n != before {
+		t.Errorf("the threads were read %d more times after the hub said watch is off", n-before)
+	}
+	for _, f := range []string{"beat", "sent"} {
+		if _, err := os.Stat(filepath.Join(m.state(), f)); !os.IsNotExist(err) {
+			t.Errorf("%s is still kept after the hub said watch is off, so the next heartbeat would carry threads: %v", f, err)
+		}
 	}
 }

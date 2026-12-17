@@ -388,7 +388,8 @@ send_heartbeat() {
   STATUS=${out##*$'\n'}
   body=${out%$'\n'*}
   # Every answer says whether the hub wants coding sessions read: a 2xx with {"coding":{"enabled":true}}
-  # in it when it does, and 204 when it does not. The machine the hub runs on gets a 409 that says so too.
+  # in it when it does, and 204 when it does not. On the machine the hub runs on, a 409 with no coding
+  # key means it does not, as does a 401 or 403 from a hub that refuses this agent.
   case "$STATUS" in
     2??)
       case "$body" in *'"coding":{"enabled":true'*) CODING=1 ;; *) CODING=0 ;; esac
@@ -400,6 +401,7 @@ send_heartbeat() {
   case "$body" in
     *'"coding":{"enabled":true'*) CODING=1 ;;
     *'"coding":{"enabled":false'*) CODING=0 ;;
+    *) case "$STATUS" in 401 | 403 | 409) CODING=0 ;; esac ;;
   esac
   # Bield's errors look like {"error":"..."}, and may have the coding key after the message.
   msg=$(printf '%s' "$body" | sed -n -e 's/^{"error":"\(.*\)","coding":{[^}]*}}$/\1/p' -e t -e 's/^{"error":"\(.*\)"}$/\1/p')
@@ -2227,10 +2229,16 @@ thr_post() {
       return 0
       ;;
     404)
-      # An older hub. It won't learn the new route in a minute.
-      echo $((now + 600)) > "$TDIR/backoff"
-      rm -f "$TDIR/beat" "$TDIR/want"
-      echo "$(date '+%Y-%m-%d %H:%M:%S') threads: this hub doesn't take them, so the agent asks again in 10 minutes" >&2
+      case "$body" in
+        # Not the route but this machine, which the hub may see again by the next round.
+        *"on the tailnet"*) echo "$(date '+%Y-%m-%d %H:%M:%S') threads: HTTP 404: $(printf '%s' "$body" | cut -c 1-200)" >&2 ;;
+        *)
+          # An older hub. It won't learn the new route in a minute.
+          echo $((now + 600)) > "$TDIR/backoff"
+          rm -f "$TDIR/beat" "$TDIR/want"
+          echo "$(date '+%Y-%m-%d %H:%M:%S') threads: this hub doesn't take them, so the agent asks again in 10 minutes" >&2
+          ;;
+      esac
       ;;
     400)
       # The hub won't take this report, and asking for it again each heartbeat won't change that.
@@ -2260,6 +2268,8 @@ threads_once() {
   sess_lock "$TDIR" || return 0
   # shellcheck disable=SC2064
   trap "rm -rf '$TDIR/lock'" EXIT
+  # Stopped when watch goes off, it lets go of the lock too.
+  trap 'exit 143' TERM
   THR_LIST="$TDIR/list" THR_KEY="$TDIR/key" threads_print > "$TDIR/report.json" || return 1
   # The order follows the last activity, which the heartbeat carries too.
   LC_ALL=C sort -o "$TDIR/key" "$TDIR/key" || return 1
@@ -2308,11 +2318,16 @@ NEXT_THR=0
 THR_PID=""
 THR_ON=""
 # The same for threads, not more often than THREADS_INTERVAL. When coding is no longer watched,
-# what was read is forgotten, and nothing more is read.
+# a round still going is stopped, what was read is forgotten, and nothing more is read.
 start_threads() {
   local now
   if [ "$CODING" != 1 ]; then
-    if [ -n "$THR_ON" ]; then thr_forget; THR_ON=""; fi
+    if [ -n "$THR_ON" ]; then
+      if [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null; then wait "$THR_PID" 2>/dev/null; fi
+      THR_PID=""
+      thr_forget
+      THR_ON=""
+    fi
     return 0
   fi
   THR_ON=1
