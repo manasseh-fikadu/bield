@@ -88,30 +88,32 @@ release:
   header: |
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release adds an agent for Windows, with one command that installs it and one that removes it ([#162](https://github.com/manasseh-fikadu/bield/issues/162)), and opens the desktop of a Windows Home machine through TightVNC ([#163](https://github.com/manasseh-fikadu/bield/issues/163)). The Windows agent has only run on Windows Server 2022 and 2025 in CI, and the desktop through VNC hasn't been tried on a real Windows machine yet, so please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    This release adds Threads ([#175](https://github.com/manasseh-fikadu/bield/issues/175)): the live sessions of Claude Code, Codex, OpenCode and Pi on your machines, and which of them wait on you. It needs agent 1.6.0 with **Watch** on, on Linux or macOS; Windows machines have no threads. Threads hasn't been tried on macOS or with macOS's bash 3.2, nor with real Codex, OpenCode or Pi sessions: the agent has only read made-up test files (`agent/testdata/threads`). So please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/new/choose). See [Threads](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/threads.md).
 
-    - **An agent for Windows**, `agent.ps1`, sends the same heartbeat as the macOS and Linux agent from Windows PowerShell 5.1, with nothing to install, so Windows machines get metrics too. **Add agent** and a Windows machine's page show a PowerShell command, run as administrator, that installs it as a scheduled task running as SYSTEM from boot, and the Agents page shows the one that removes it. **Install over SSH** and **Uninstall** work on Windows machines as well. See [Installing it on Windows](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#installing-it-on-windows).
-    - **Windows Home desktops** open through TightVNC listening only on the machine, over SSH, since Home can't host Remote Desktop. An admin saves TightVNC's password once, on the Desktop card or with `bield desktop vnc`, and Bield never shows it again. It's kept in Bield's database the way a notification channel's password is. Bield doesn't connect while the VNC port is open to other addresses. See [Windows Home: TightVNC](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#windows-home-tightvnc).
-    - **The Desktop card** of a Windows machine says that Windows Home can't host Remote Desktop, and that the desktop takes Windows Pro, Enterprise, Education or Server.
+    - **The Threads page** lists the threads of every watched machine, waiting on you first, each working, waiting or idle, with search and filters. `GET /api/threads` returns the same. Only admins see titles and project folders. Titles come from the sessions, and no other prompt or reply text leaves the machine.
+    - **A Thread waiting on you alert**, on by default, fires when a question has gone unanswered for 2 minutes, or a thread says it's working but has been quiet for 10, which is how a permission prompt shows.
+    - **Stop and Open**, for admins. Stop sends SIGTERM over SSH, after checking the process is still the thread's tool, and offers a forced stop with SIGKILL if it keeps running. Open takes a thread that runs in tmux to its pane in the browser terminal.
+    - **`bield threads`** and **`bield threads stop`**, and the `threads` and `threads_stop` MCP tools. `threads_stop` is only there with `bield mcp --allow-changes`.
+    - **Agent 1.6.0** for macOS and Linux reads the threads only while **Watch** is on for the machine. With it off, the agent sends what 1.5.1 did.
 
-    The macOS and Linux agent is unchanged, at 1.5.1. Bield adds a table to its database when it starts, for the VNC passwords, which needs no action from you.
+    Bield's database is unchanged, as threads are kept in memory only. The macOS and Linux agent goes from 1.5.1 to 1.6.0. The Windows agent only changes its version number to 1.6.0, to stay in step, so Windows machines show **Update agent**; updating changes nothing else there.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - The Windows agent in Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: its heartbeat against the fields of `agent.sh`, and the install command pasted into `cmd` against a stub Bield: enrolling, the scheduled task running as SYSTEM from boot and sending heartbeats, then the uninstall command removing the task, the folder and the enrollment.
-    - Go tests for installing and uninstalling over SSH on a made-up Windows machine, and PowerShell's parser on the install scripts.
-    - The VNC sign-in against a fake TightVNC server at RFB 3.3, 3.7 and 3.8, with right, wrong and no passwords, and the check that the VNC port listens only on loopback, against a fake machine's answers. The API with a fake Windows machine: saving, changing and forgetting the password, which never shows in its answers or the activity log.
-    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium and a release build that starts the image.
+    - The agent's thread reader on the made-up files, with a fake `ps`, `tmux` and `/proc`, under bash 5.2 in CI, and once outside CI under a bash 3.2.57 built on Linux, with mawk and busybox awk.
+    - Go tests with `-race` in CI, against a fake tailnet and fake SSH: the hub keeping and dropping threads, `GET /api/threads` for admins, viewers and viewer tokens, the waiting alert with each of its cases, Stop and Open, and `bield threads` and the MCP tools.
+    - Stop's process check against real processes on Linux, and Open's pane selection with a real tmux on its own socket.
+    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone (the Threads page, its search and filters, the Stop dialog, Open, and a viewer seeing no titles, Stop or Open) and a release build that starts the image.
 
     ### What has not been run
 
-    - A real Windows 10 or 11 machine, for the agent, its install and uninstall, and SSH, and Windows in a language other than English.
-    - A real Windows Home machine with TightVNC, and the Desktop card's password dialogs on screen, since the demo has no Windows machine.
-    - Remote Desktop through guacd on a real Windows machine, as the [v0.10.0 notes](https://github.com/manasseh-fikadu/bield/releases/tag/v0.10.0) say.
+    - Any Mac: the agent's thread reader, its bash 3.2, and Stop's check through `ps`.
+    - Real sessions of Codex, OpenCode or Pi, and a live Claude Code session. The made-up files follow Claude Code's real files and the other tools' source code.
+    - Tools started through Node or Bun, and a real permission prompt raising the alert. The guide lists the rest under [What hasn't been tried](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/threads.md#what-hasnt-been-tried).
 
-    The Windows agent doesn't read AI usage yet, and OIDC sign-in isn't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    The Windows agent doesn't read AI usage or threads yet, and OIDC sign-in isn't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
     ## Install
 

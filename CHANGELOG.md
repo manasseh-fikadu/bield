@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-17
+
+This release adds Threads: the live sessions of Claude Code, Codex, OpenCode and Pi on your machines, which of them wait on you, an alert when one does, and Stop and Open for admins. It needs agent 1.6.0 with **Watch** on, on Linux or macOS; Windows machines have no threads. Threads hasn't been tried on macOS or with macOS's bash 3.2, nor with real Codex, OpenCode or Pi sessions: the agent has only read made-up test files (`agent/testdata/threads`). The database is unchanged.
+
 ### Added
 
 - Agent 1.6.0 tells Bield which sessions of Claude Code, Codex, OpenCode and Pi are running on a machine whose AI usage is watched, and whether each is working, waiting or idle, with their titles, which only admins can see. The titles are the first text from a session that leaves the machine. With **Watch** off the agent sends what 1.5.1 did ([#175](https://github.com/manasseh-fikadu/bield/issues/175)).
