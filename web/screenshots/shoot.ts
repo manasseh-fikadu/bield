@@ -9,6 +9,12 @@ export async function open(page: Page, path: string) {
 	await page.addInitScript(() => sessionStorage.setItem('bield:setup-sent', '1'));
 	await page.goto(path);
 	await page.getByRole('note').filter({ hasText: 'made-up machines' }).waitFor();
+	// The demo always has a made-up newer release. Its banner comes with the
+	// same snapshot as the demo's, so it's there by now; hide it as a person would.
+	const hide = page.getByRole('button', { name: 'Hide until the next release' });
+	if (await hide.isVisible()) {
+		await hide.click();
+	}
 	await settle(page);
 }
 

@@ -393,6 +393,8 @@ func TestRunner_RunNow(t *testing.T) {
 		if err != nil || !res.OK {
 			t.Fatalf("RunNow() of a paused check = %+v, %v, want it to pass", res, err)
 		}
+		// RunNow returns with the result, and the run stores it after that.
+		synctest.Wait()
 		if got := stored(t, st, c.ID); !slices.Equal(got, []string{"Connected"}) {
 			t.Errorf("the store has %q, want the run's result", got)
 		}
