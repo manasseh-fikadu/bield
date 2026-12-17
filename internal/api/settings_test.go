@@ -80,7 +80,7 @@ func TestSettings(t *testing.T) {
 		t.Errorf("thresholds = %+v, want what was sent", got)
 	}
 	v = patchSettings(t, h, `{"rules": {"cpu": false}}`)
-	if want := (api.AlertRules{Offline: true, Relayed: true, KeyExpiry: true, AgentStopped: true, Disk: true, Memory: true, Checks: true, Containers: true, Units: true, Collectors: true, AIBudget: true}); v.Settings.Rules != want ||
+	if want := (api.AlertRules{Offline: true, Relayed: true, KeyExpiry: true, AgentStopped: true, Disk: true, Memory: true, Checks: true, Containers: true, Units: true, Collectors: true, AIBudget: true, ThreadWaiting: true}); v.Settings.Rules != want ||
 		v.Settings.General.Name != "Home lab" || v.Settings.Thresholds.DiskWarn != 70 {
 		t.Errorf("settings after turning off one rule = %+v, want the other rules and the earlier changes kept", v.Settings)
 	}
@@ -141,6 +141,9 @@ func TestSettings(t *testing.T) {
 		t.Errorf("an empty change = %+v", v.Settings)
 	}
 	patchSettings(t, h, `{"rules": {"cpu": false}}`)
+	if v := patchSettings(t, h, `{"rules": {"threadWaiting": false}}`); v.Settings.Rules.ThreadWaiting || v.Settings.Rules.CPU {
+		t.Errorf("rules after turning off threads waiting = %+v, want it off and CPU still off", v.Settings.Rules)
+	}
 	var events api.EventList
 	get(t, h, "/api/events?limit=50", laptopIP, &events)
 	var got []string
@@ -172,6 +175,7 @@ func TestSettings(t *testing.T) {
 		"Changed the watched systemd units: stopped watching nginx.service, user:app.service by " + alice,
 		"Changed the AI usage budget: cost none → $120.5, tokens of each machine none → 5000000 by " + alice,
 		"Changed the AI usage budget: cost $120.5 → none, tokens of each machine 5000000 → none by " + alice,
+		"Turned off alerts for threads waiting on you by " + alice,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("settings events =\n%q\nwant\n%q", got, want)

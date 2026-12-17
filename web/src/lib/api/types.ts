@@ -404,6 +404,11 @@ export interface AlertRules {
    * AIBudget is the AI tools nearing or passing a budget of AIBudgetSettings.
    */
   aiBudget: boolean;
+  /**
+   * ThreadWaiting is a coding tool's thread that waits on a question for
+   * 2 minutes, or works with no activity for 10, as on a permission prompt.
+   */
+  threadWaiting: boolean;
 }
 /**
  * AIBudgetSettings are what the AI tools on the tailnet's machines can use
@@ -596,6 +601,10 @@ export interface ChangeRules {
   units?: boolean;
   collectors?: boolean;
   aiBudget?: boolean;
+  /**
+   * ThreadWaiting turns AlertRules.ThreadWaiting on or off.
+   */
+  threadWaiting?: boolean;
 }
 /**
  * ChangeAIBudget changes AIBudgetSettings.
@@ -2215,9 +2224,13 @@ export const AlertSourceCollector = "collector";
  */
 export const AlertSourceBudget = "budget";
 /**
+ * AlertSourceThread is a coding tool's thread that waits on the user.
+ */
+export const AlertSourceThread = "thread";
+/**
  * The sources of an Alert.
  */
-export type AlertSource = typeof AlertSourceDevice | typeof AlertSourceAgent | typeof AlertSourceMetrics | typeof AlertSourceCheck | typeof AlertSourceContainer | typeof AlertSourceUnit | typeof AlertSourceCollector | typeof AlertSourceBudget;
+export type AlertSource = typeof AlertSourceDevice | typeof AlertSourceAgent | typeof AlertSourceMetrics | typeof AlertSourceCheck | typeof AlertSourceContainer | typeof AlertSourceUnit | typeof AlertSourceCollector | typeof AlertSourceBudget | typeof AlertSourceThread;
 /**
  * AlertSeverity says how much an alert matters.
  */

@@ -24,6 +24,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/systemd"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 )
 
 const (
@@ -82,6 +83,9 @@ type FeedOptions struct {
 	Store *store.Store
 	// Settings holds the settings admins changed. Nil reads them from Store.
 	Settings *settings.Cache
+	// Threads holds the live threads of the devices' coding tools, for the
+	// alerts of the ones that wait on the user. Nil means there are none.
+	Threads *threads.Store
 	// Prices says what the models that AI tools use cost, for the alerts of
 	// the AI usage budget. Nil is the list that's built in.
 	Prices *pricing.Table
@@ -326,7 +330,7 @@ func (f *Feed) build(ctx context.Context) *published {
 	// Before anything is read, so a change made while this builds still marks
 	// the snapshot as behind.
 	f.dirty.Store(false)
-	src := sources{version: f.opts.Version, demo: f.opts.Demo, tailnet: f.opts.Tailnet()}
+	src := sources{version: f.opts.Version, demo: f.opts.Demo, tailnet: f.opts.Tailnet(), threads: f.opts.Threads}
 	if f.opts.Host != nil {
 		h := f.opts.Host()
 		src.host = &h

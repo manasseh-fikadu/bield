@@ -286,7 +286,8 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		}
 	}
 	// The live threads of the coding tools, which agents report to the API
-	// and the demo's made-up ones to the store.
+	// and the demo's made-up ones to the store, for the feed's alerts of the
+	// ones that wait on the user.
 	threadStore := threads.NewStore()
 	feedOpts := api.FeedOptions{
 		Version:        buildVersion(),
@@ -297,6 +298,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Tailnet:        poller.Snapshot,
 		TailnetChanged: poller.Changes(),
 		Agents:         registry,
+		Threads:        threadStore,
 		Checks:         runner,
 		Alerts:         engine,
 		SSH:            remote.Access,

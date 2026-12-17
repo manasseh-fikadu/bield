@@ -19,6 +19,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/systemd"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 )
 
 // sources is what a Snapshot is built from.
@@ -59,6 +60,9 @@ type sources struct {
 	// enough for an alert of a budget to resolve.
 	budget      *budgetSpend
 	budgetFresh bool
+	// threads holds the live threads of the devices' coding tools, or is
+	// nil if Bield doesn't keep them.
+	threads *threads.Store
 }
 
 // A machine is a device that Bield measures, once for each machine. The

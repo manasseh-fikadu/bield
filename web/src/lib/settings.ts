@@ -58,6 +58,12 @@ export const rules: RuleInfo[] = [
 		key: 'aiBudget',
 		label: 'AI usage budget',
 		description: 'The AI tools have used 80% of a budget set below, or all of it.'
+	},
+	{
+		key: 'threadWaiting',
+		label: 'Thread waiting on you',
+		description:
+			"Questions (Claude Code, Codex, OpenCode), and any thread that's been quiet for 10 minutes while working, which is how permission prompts show."
 	}
 ];
 

@@ -279,6 +279,9 @@ type AlertRules struct {
 	Collectors bool `json:"collectors"`
 	// AIBudget is the AI tools nearing or passing a budget of AIBudgetSettings.
 	AIBudget bool `json:"aiBudget"`
+	// ThreadWaiting is a coding tool's thread that waits on a question for
+	// 2 minutes, or works with no activity for 10, as on a permission prompt.
+	ThreadWaiting bool `json:"threadWaiting"`
 }
 
 // AIBudgetSettings are what the AI tools on the tailnet's machines can use
@@ -422,6 +425,8 @@ type ChangeRules struct {
 	Units        *bool `json:"units,omitempty"`
 	Collectors   *bool `json:"collectors,omitempty"`
 	AIBudget     *bool `json:"aiBudget,omitempty"`
+	// ThreadWaiting turns AlertRules.ThreadWaiting on or off.
+	ThreadWaiting *bool `json:"threadWaiting,omitempty"`
 }
 
 // ChangeAIBudget changes AIBudgetSettings.
@@ -1512,6 +1517,8 @@ const (
 	// AlertSourceBudget is the AI tools nearing or passing a budget, of every
 	// machine together or of one.
 	AlertSourceBudget AlertSource = "budget"
+	// AlertSourceThread is a coding tool's thread that waits on the user.
+	AlertSourceThread AlertSource = "thread"
 )
 
 // AlertSeverity says how much an alert matters.

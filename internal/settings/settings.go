@@ -138,6 +138,10 @@ type Rules struct {
 	Collectors bool `json:"collectors"`
 	// AIBudget alerts when the AI tools near or pass a budget of AIBudget.
 	AIBudget bool `json:"aiBudget"`
+	// ThreadWaiting alerts when a coding tool's thread waits on the user: on
+	// a question for 2 minutes, or working with no activity for 10, which is
+	// how a permission prompt shows.
+	ThreadWaiting bool `json:"threadWaiting"`
 }
 
 // Retention is how many days Bield keeps each kind of history. It lasts as
@@ -338,7 +342,7 @@ func Defaults() Settings {
 		},
 		Rules: Rules{
 			Offline: true, Relayed: true, KeyExpiry: true, AgentStopped: true, Disk: true, Memory: true, CPU: true,
-			Checks: true, Containers: true, Units: true, Collectors: true, AIBudget: true,
+			Checks: true, Containers: true, Units: true, Collectors: true, AIBudget: true, ThreadWaiting: true,
 		},
 		// ssh.service is sshd.service on some systems. Bield leaves out the
 		// ones a machine doesn't have.

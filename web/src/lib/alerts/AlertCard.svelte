@@ -83,6 +83,12 @@
 						Check
 					</a>
 				{/if}
+				{#if alert.source === 'thread'}
+					<span>·</span>
+					<a href="{resolve('/')}threads" class="text-fg-subtle hover:text-fg hover:underline">
+						Threads
+					</a>
+				{/if}
 			</div>
 			{#if alert.ackedAt && !resolved}
 				<p class="mt-1.5 flex items-center gap-1 font-mono text-[11px] text-fg-subtle">

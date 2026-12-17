@@ -93,6 +93,7 @@ func (b ChangeSettings) apply(s *settings.Settings) error {
 		set(&ru.Units, r.Units)
 		set(&ru.Collectors, r.Collectors)
 		set(&ru.AIBudget, r.AIBudget)
+		set(&ru.ThreadWaiting, r.ThreadWaiting)
 	}
 	if c := b.AIBudget; c != nil {
 		bu := &s.AIBudget

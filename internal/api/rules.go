@@ -206,14 +206,21 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		})
 	}
 
-	if rules.AIBudget && src.budget != nil {
-		keys := map[string]Device{}
-		for key, id := range historyKeys(src.tailnet.Status) {
-			if d, ok := byID[id]; ok {
-				keys[key] = d
-			}
+	// The devices by the key their history is kept under, which AI usage and
+	// threads are kept by.
+	keys := map[string]Device{}
+	for key, id := range historyKeys(src.tailnet.Status) {
+		if d, ok := byID[id]; ok {
+			keys[key] = d
 		}
+	}
+	if rules.AIBudget && src.budget != nil {
 		for _, c := range budgetConditions(src.global.AIBudget, src.budget, keys) {
+			add(c)
+		}
+	}
+	if rules.ThreadWaiting && src.threads != nil {
+		for _, c := range threadConditions(src.threads, keys, now) {
 			add(c)
 		}
 	}
@@ -254,6 +261,10 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		case AlertSourceUnit:
 			return unitsFresh
 		case AlertSourceCheck, AlertSourceCollector:
+			return true
+		case AlertSourceThread:
+			// The threads come with the heartbeats, and a device whose
+			// agent went stale has none that wait.
 			return true
 		case AlertSourceBudget:
 			// A budget that was removed has nothing to wait for either.
@@ -327,6 +338,8 @@ func ruleOn(r settings.Rules, key string) bool {
 		return r.Collectors
 	case "budget":
 		return r.AIBudget
+	case "thread":
+		return r.ThreadWaiting
 	}
 	return true
 }
