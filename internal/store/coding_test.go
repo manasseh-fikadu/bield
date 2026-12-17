@@ -278,3 +278,57 @@ func TestStore_codingPrune(t *testing.T) {
 		})
 	}
 }
+
+func TestStore_codingLimitsPrune(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	// The latest limits and tool statuses go a month after they were seen,
+	// however long an admin keeps what coding tools used.
+	for _, tt := range []struct {
+		name string
+		keep time.Duration
+	}{
+		{"a day", day},
+		{"a year", 365 * day},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			keep := store.Retention{Activity: day, History: day, Checks: day, Coding: tt.keep}
+			s, err := store.OpenWith(t.Context(), filepath.Join(t.TempDir(), "bield.db"),
+				store.Options{NoPrune: true, Retention: fixedRetention(keep)}, store.Migrations())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			ctx := t.Context()
+			for device, ago := range map[string]time.Duration{"d31": 31 * day, "d29": 29 * day} {
+				seen := now.Add(-ago)
+				report := store.CodingReport{
+					Limits: []store.CodingLimit{{Tool: "claude", ID: "five_hour", WindowMinutes: 300, Status: "ok", Seen: seen}},
+					Tools:  []store.CodingToolStatus{{Tool: "claude", Status: "ok", At: seen}},
+				}
+				if err := s.SaveCoding(ctx, device, report, now.Add(-100*day)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			s.Prune(ctx, now)
+
+			limits, err := s.CodingLimits(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(limits) != 1 || limits[0].DeviceID != "d29" || !limits[0].Seen.Equal(now.Add(-29*day)) {
+				t.Errorf("limits left = %+v, want the one seen 29 days ago", limits)
+			}
+			tools, err := s.CodingTools(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tools) != 1 || tools[0].DeviceID != "d29" || !tools[0].At.Equal(now.Add(-29*day)) {
+				t.Errorf("tool statuses left = %+v, want the one seen 29 days ago", tools)
+			}
+		})
+	}
+}
