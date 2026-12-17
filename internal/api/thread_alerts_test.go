@@ -131,7 +131,8 @@ func TestThreads_waitingAlerts(t *testing.T) {
 		// has to be one the viewers' matcher knows.
 		asViewer := func(want ...string) {
 			t.Helper()
-			if got := alertSummary(api.Redact(feed.Latest().Alerts).([]api.Alert)); !slices.Equal(got, want) {
+			as, ok := api.Redact(feed.Latest().Alerts).([]api.Alert)
+			if got := alertSummary(as); !ok || !slices.Equal(got, want) {
 				t.Errorf("viewers get alerts\n%q\nwant\n%q", got, want)
 			}
 		}
