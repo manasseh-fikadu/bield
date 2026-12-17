@@ -332,6 +332,14 @@ func (c *Client) Threads(ctx context.Context, t ThreadsQuery) (l api.ThreadList,
 	return l, c.do(ctx, http.MethodGet, "/api/threads", q, nil, &l)
 }
 
+// StopThread sends the process of a thread on a device SIGTERM, or SIGKILL
+// if a SIGTERM in the last 10 minutes didn't stop it, and says whether it
+// was still running 5 seconds later.
+func (c *Client) StopThread(ctx context.Context, device, id string) (r api.ThreadStopResult, err error) {
+	path := "/api/threads/" + url.PathEscape(device) + "/" + url.PathEscape(id) + "/stop"
+	return r, c.do(ctx, http.MethodPost, path, nil, nil, &r)
+}
+
 // ChangeSettings changes the settings it names, and returns all of them.
 func (c *Client) ChangeSettings(ctx context.Context, in api.ChangeSettings) (s api.SettingsView, err error) {
 	return s, c.do(ctx, http.MethodPatch, "/api/settings", nil, in, &s)

@@ -59,6 +59,8 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield desktop vnc <device>`, `vnc forget <device>` | Save the password of a Windows machine's VNC server, read from the first line of standard input, so its desktop opens through that server over SSH rather than Remote Desktop, as on Windows Home; or forget it, which needs `--yes`. Bield never shows the password again, and setting it isn't an MCP tool | admin |
 | `bield desktop stop`, `remove <device>` | Stop a device's virtual desktop, closing every program on it, or remove it: stop it, uninstall the packages Bield installed for it and delete its files. Both need `--yes` | admin |
 | `bield ai watch`, `ai unwatch` | Turn on watching the [AI tools](coding.md) on every machine that has an agent, or turn it off on every machine. `unwatch` needs `--yes`, since which machines were watched is lost | admin |
+| `bield threads` | The live threads of the [AI tools](coding.md) on every machine: device, ID, tool, state, last activity and, for admins, title. `--state`, `--tool` and `--device` pick some | viewer |
+| `bield threads stop <thread>` | Stop a thread, by its ID or its first 8 or more characters, with SIGTERM over SSH, as Stop on the Threads page does. One still running gets SIGKILL from the next stop. An ID that fits several threads is refused, with the list | admin |
 | `bield enroll` | Make an install command for the [agent](agent.md) | admin |
 | `bield settings`, `settings set <name=value>...` | Show or change [the settings](settings.md) | admin |
 | `bield upgrade` | Install the newer release of Bield that's out, on a machine [install.sh](upgrading.md#from-bield) set up. Bield restarts, so it needs `--yes` | admin |
@@ -126,8 +128,8 @@ fix what it finds.
 - Read before you change: `bield devices show <device>`, `bield alerts show <id>`,
   `bield docker logs <device> <container> -n 200`.
 - Ask me before anything that changes a machine: `docker stop`, `docker restart`,
-  `services stop`, `processes stop`, `files write`, `settings set`, `access ...`.
-  They need `--yes`; don't add it until I've said yes.
+  `services stop`, `processes stop`, `threads stop`, `files write`, `settings set`,
+  `access ...`. They need `--yes`; don't add it until I've said yes.
 - `bield alerts ack <id>` and `bield alerts note <id> <text>` are fine to run on
   your own.
 - Exit code 4 means you aren't allowed. Don't look for a way around it; tell me.

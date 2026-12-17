@@ -65,6 +65,9 @@ func (c *Command) destructiveNote() string {
 	if c.Name == "docker stop" || c.Name == "docker restart" {
 		return "interrupts a running service"
 	}
+	if c.Name == "threads stop" {
+		return "cuts short whatever the thread is doing"
+	}
 	return "changes or removes something that can't be put back"
 }
 

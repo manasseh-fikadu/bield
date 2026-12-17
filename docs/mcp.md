@@ -57,7 +57,7 @@ Each tool says what it does in its annotations:
 | Annotation | Set on |
 | --- | --- |
 | `readOnlyHint` | Tools that change nothing |
-| `destructiveHint` | Tools that stop, delete or overwrite something: `docker_stop`, `docker_restart`, `services_stop`, `services_restart`, `processes_stop`, `checks_delete`, `files_write`, `access_set`, `access_remove` |
+| `destructiveHint` | Tools that stop, delete or overwrite something: `docker_stop`, `docker_restart`, `services_stop`, `services_restart`, `processes_stop`, `threads_stop`, `checks_delete`, `files_write`, `access_set`, `access_remove` |
 
 The command line needs `--yes` for the destructive commands. Tools have no such argument: `--allow-changes` is the first check, and your client's approval prompt is the second. Annotations are advice to the client, and what it does with them is up to it, so check what yours asks before it runs a tool. Leave `--allow-changes` off unless you want the agent to make changes.
 
@@ -74,6 +74,7 @@ The tools are made from the same table as the command line, so a new command bec
 | `checks`, `checks_show`, `checks_history` | `checks_run`, `checks_add`, `checks_pause`, `checks_resume`, `checks_delete` |
 | `docker_ps`, `docker_images`, `docker_volumes`, `docker_networks` | `docker_start`, `docker_stop`, `docker_restart`, `docker_logs` |
 | | `services_stop`, `services_restart`, `processes_stop` |
+| `threads` | `threads_stop` |
 | | `files_ls`, `files_cat`, `files_write` |
 
 These commands aren't tools:

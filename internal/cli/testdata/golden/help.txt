@@ -57,6 +57,8 @@ Commands that talk to a running Bield:
   desktop remove <device>               remove a device's virtual desktop (admins)
   ai watch                              turn on watching the AI tools on every machine that has an agent (admins)
   ai unwatch                            turn off watching the AI tools on every machine (admins)
+  threads                               list the live threads of the coding tools on every machine
+  threads stop <thread>                 stop a thread of a coding tool (admins)
   enroll                                make an install command that adds a machine's agent (admins)
   settings                              show Bield's settings and what they are by default (admins)
   settings set <name=value>...          change settings; only the ones you name change (admins)

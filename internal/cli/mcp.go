@@ -149,6 +149,7 @@ var argDescriptions = map[string]string{
 	"unit":      "the systemd service, such as nginx or nginx.service",
 	"pid":       "the process's PID, as the devices usage tool lists them",
 	"id":        "the alert's ID, as the alerts tool lists them",
+	"thread":    "the thread: its ID or the first 8 or more characters of it, as the threads tool lists them",
 	"path":      "a path on the device",
 	"text":      "the text of the note",
 	"login":     "a Tailscale login, such as alice@example.com",
