@@ -2268,8 +2268,9 @@ threads_once() {
   sess_lock "$TDIR" || return 0
   # shellcheck disable=SC2064
   trap "rm -rf '$TDIR/lock'" EXIT
-  # Stopped when watch goes off, it lets go of the lock too.
-  trap 'exit 143' TERM
+  # Stopped when watch goes off: bash runs this once the command in flight ends, so whatever that
+  # command wrote is forgotten too, and the lock goes with the exit.
+  trap 'thr_forget; exit 143' TERM
   THR_LIST="$TDIR/list" THR_KEY="$TDIR/key" threads_print > "$TDIR/report.json" || return 1
   # The order follows the last activity, which the heartbeat carries too.
   LC_ALL=C sort -o "$TDIR/key" "$TDIR/key" || return 1
@@ -2318,13 +2319,14 @@ NEXT_THR=0
 THR_PID=""
 THR_ON=""
 # The same for threads, not more often than THREADS_INTERVAL. When coding is no longer watched,
-# a round still going is stopped, what was read is forgotten, and nothing more is read.
+# a round still going is told to stop, what was read is forgotten, and nothing more is read. The
+# loop never waits for that round, which can be in a slow read, so a heartbeat is never late.
 start_threads() {
   local now
   if [ "$CODING" != 1 ]; then
     if [ -n "$THR_ON" ]; then
-      if [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null; then wait "$THR_PID" 2>/dev/null; fi
-      THR_PID=""
+      # THR_PID stays, so no new round starts while that one is still going.
+      [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null
       thr_forget
       THR_ON=""
     fi

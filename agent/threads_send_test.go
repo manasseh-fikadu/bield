@@ -529,3 +529,58 @@ func TestThreads_hubMachineWatchOff(t *testing.T) {
 		}
 	}
 }
+
+// Turning watch off while a round is in a slow read stops it without making a heartbeat wait for
+// the read to end, and what that round was writing is forgotten when it does.
+func TestThreads_watchOffNotLate(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the heartbeat reads the machine's metrics from /proc, so it runs on Linux only")
+	}
+	m := newThreadsMachine(t)
+	dir := filepath.Dir(m.home)
+	slow, read := filepath.Join(dir, "slow"), filepath.Join(dir, "read")
+	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncase \"$*\" in *lstart*) [ -f '"+slow+"' ] && { : >> '"+read+"'; sleep 10; } ;; esac\ncat '"+m.ps+"'\n")
+	hub, url := newThreadsHub(t)
+	hub.set(func(h *threadsHub) { h.watch = true })
+	m.loop(t, url)
+	for deadline := time.Now().Add(30 * time.Second); m.beat(t) == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the threads to be read")
+		}
+	}
+
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(read); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for a slow read")
+		}
+	}
+	hub.set(func(h *threadsHub) { h.watch = false })
+	start, _ := hub.counts()
+	time.Sleep(6 * time.Second)
+	// A heartbeat takes about 2 s here; one that waited for the round would wait for the rest of
+	// the 10 s read.
+	if n, _ := hub.counts(); n-start < 2 {
+		t.Errorf("heartbeats after watch went off during a slow read = %d, want 2 or more", n-start)
+	}
+
+	lock := filepath.Join(m.state(), "lock")
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(lock); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stopped round never let go of its lock")
+		}
+	}
+	for _, f := range []string{"beat", "sent"} {
+		if _, err := os.Stat(filepath.Join(m.state(), f)); !os.IsNotExist(err) {
+			t.Errorf("%s is still kept after the round stopped with watch off: %v", f, err)
+		}
+	}
+}
