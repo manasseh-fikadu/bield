@@ -127,6 +127,14 @@ func TestThreads_waitingAlerts(t *testing.T) {
 			return alertSummary(feed.Latest().Alerts)
 		}
 		question := "warning: Claude Code on laptop is waiting on you (project bield)"
+		// Viewers get the same alerts without their project, so a new wording
+		// has to be one the viewers' matcher knows.
+		asViewer := func(want ...string) {
+			t.Helper()
+			if got := alertSummary(api.Redact(feed.Latest().Alerts).([]api.Alert)); !slices.Equal(got, want) {
+				t.Errorf("viewers get alerts\n%q\nwant\n%q", got, want)
+			}
+		}
 
 		if got := until(110 * time.Second); len(got) != 0 {
 			t.Errorf("before 2 minutes, alerts = %q, want none", got)
@@ -135,6 +143,7 @@ func TestThreads_waitingAlerts(t *testing.T) {
 		if got := until(2*time.Minute + 20*time.Second); !slices.Equal(got, want) {
 			t.Fatalf("after 2 minutes, alerts =\n%q\nwant\n%q", got, want)
 		}
+		asViewer("warning: Claude Code on laptop is waiting on you", "warning: Claude Code on server is waiting on you")
 		for _, a := range feed.Latest().Alerts {
 			if a.Source != api.AlertSourceThread || a.Severity != api.AlertSeverityWarning || a.DeviceID != strings.Fields(a.Title)[3] {
 				t.Errorf("%q has source %q, severity %q and device %q", a.Title, a.Source, a.Severity, a.DeviceID)
@@ -159,6 +168,11 @@ func TestThreads_waitingAlerts(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("after 10 minutes, alerts =\n%q\nwant\n%q", got, want)
 		}
+		asViewer(
+			"warning: Claude Code on laptop is waiting on you",
+			"warning: Codex on laptop may be waiting on you: no activity for 10 min",
+			"warning: Pi on laptop may be waiting on you: no activity for 10 min",
+		)
 		for _, a := range feed.Latest().Alerts {
 			if strings.Contains(a.Title+a.Detail, "Fix the login test") || strings.Contains(a.Title+a.Detail, "Add retries") {
 				t.Errorf("%q, %q has the thread's title", a.Title, a.Detail)
