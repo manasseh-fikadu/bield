@@ -19,9 +19,17 @@ func codingUsage(session string, in, out int64) store.CodingUsage {
 	}
 }
 
+// openCoding opens a store that doesn't prune: the limits and tool statuses
+// from codingHour are over a month old, so a prune that runs after a test
+// saves them would delete them.
 func openCoding(t *testing.T) *store.Store {
 	t.Helper()
-	return openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+	s, err := store.OpenWith(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{NoPrune: true}, store.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
 }
 
 func TestStore_codingEnabled(t *testing.T) {
