@@ -129,3 +129,21 @@ export function threadTools(list: ThreadList, picked: string): string[] {
 	}
 	return [...tools].sort();
 }
+
+/**
+ * The machines of the machine filter: those that report threads, and the one
+ * picked even if it doesn't, so the filter still shows what a link picked. A
+ * picked machine the hub doesn't know goes by its ID.
+ */
+export function threadMachines(
+	list: ThreadList,
+	picked: string
+): Pick<ThreadDevice, 'id' | 'name'>[] {
+	const machines: Pick<ThreadDevice, 'id' | 'name'>[] = list.devices.filter(
+		(d) => reports(d) || d.id === picked
+	);
+	if (picked && !machines.some((d) => d.id === picked)) {
+		machines.push({ id: picked, name: picked });
+	}
+	return machines;
+}

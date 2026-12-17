@@ -15,6 +15,7 @@
 		parseThreadFilter,
 		reports,
 		stateLabels,
+		threadMachines,
 		threadStates,
 		threadTools,
 		filtering
@@ -67,9 +68,22 @@
 
 	// The search and filters are in the URL, so a link can point at them. The
 	// search box has its own copy, so typing isn't held up by each change of
-	// the URL.
+	// the URL. The copy follows the URL when something else changes it, such as
+	// a link to the page or going back, but not while someone types in the
+	// box, where the URL catches up with the box rather than the other way.
 	const filter = $derived(parseThreadFilter(page.url.searchParams));
 	let query = $state(untrack(() => page.url.searchParams.get('q') ?? ''));
+	let typing = false;
+	$effect(() => {
+		const q = filter.q;
+		if (!typing) {
+			untrack(() => {
+				if (query.trim() !== q) {
+					query = q;
+				}
+			});
+		}
+	});
 	const picked = $derived({ ...filter, q: query });
 
 	function setParam(key: string, value: string) {
@@ -91,7 +105,7 @@
 	const watched = $derived(list?.devices.some((d) => d.reason !== 'watch-off') ?? false);
 	const unwatched = $derived(list?.devices.filter((d) => d.reason === 'watch-off').length ?? 0);
 	const tools = $derived(list ? threadTools(list, filter.tool) : []);
-	const machines = $derived(list?.devices.filter(reports) ?? []);
+	const machines = $derived(list ? threadMachines(list, filter.device) : []);
 
 	const tiles = $derived([
 		{ label: 'Waiting on you', value: list?.counts.waiting ?? 0, stand: true },
@@ -158,6 +172,8 @@
 		<Input
 			bind:value={query}
 			oninput={(e) => setParam('q', e.currentTarget.value.trim())}
+			onfocus={() => (typing = true)}
+			onblur={() => (typing = false)}
 			type="search"
 			placeholder="Search threads"
 			aria-label="Search threads"

@@ -166,6 +166,7 @@ test('the threads page counts its rows, and searches and filters them in the URL
 
 	await expect(shown(page, 'Fix flaky login test', true)).toBeVisible();
 	await expect(shown(page, 'api-gateway', true)).toBeVisible();
+	const all = await rows.count();
 	// Work laptop's agent stopped reporting, so its thread is greyed and counts for nothing.
 	const stale = main.locator('section').filter({ hasText: 'Work laptop' });
 	await expect(stale.getByText(/^Stopped reporting, last seen/)).toBeVisible();
@@ -200,6 +201,27 @@ test('the threads page counts its rows, and searches and filters them in the URL
 	await expect(main.getByLabel('State')).toHaveValue('idle');
 	await expect(rows.first()).toBeVisible();
 	await expect(rows.and(page.locator(':not([data-state="idle"])'))).toHaveCount(0);
+
+	// The search box follows the URL when a link or going back changes it.
+	await page.goto('/threads?q=flaky');
+	const search = main.getByLabel('Search threads');
+	await expect(search).toHaveValue('flaky');
+	await expect(rows).toHaveCount(1);
+	const menu = page.getByRole('button', { name: 'Open the page list' });
+	if (await menu.isVisible()) {
+		await menu.click();
+	}
+	await page
+		.getByRole('navigation', { name: 'Pages' })
+		.locator('visible=true')
+		.getByRole('link', { name: /^Threads/ })
+		.click();
+	await expect(page).not.toHaveURL(/[?&]q=/);
+	await expect(search).toHaveValue('');
+	await expect(rows).toHaveCount(all);
+	await page.goBack();
+	await expect(search).toHaveValue('flaky');
+	await expect(rows).toHaveCount(1);
 	expect(problems).toEqual([]);
 });
 

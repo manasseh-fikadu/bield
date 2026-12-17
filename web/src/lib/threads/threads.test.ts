@@ -4,6 +4,7 @@ import {
 	machineCards,
 	parseThreadFilter,
 	quietMinutes,
+	threadMachines,
 	threadMatches,
 	threadTools,
 	type ThreadFilter
@@ -122,5 +123,12 @@ describe('machineCards', () => {
 	test('the tool filter lists the tools there are, and the one picked', () => {
 		expect(threadTools(list, '')).toEqual(['claude', 'codex']);
 		expect(threadTools(list, 'pi')).toEqual(['claude', 'codex', 'pi']);
+	});
+
+	test('the machine filter lists the machines that report, and the one picked', () => {
+		const ids = (picked: string) => threadMachines(list, picked).map((d) => d.id);
+		expect(ids('')).toEqual(['alpha', 'beta', 'gamma', 'old']);
+		expect(ids('off')).toEqual(['alpha', 'beta', 'gamma', 'old', 'off']);
+		expect(threadMachines(list, 'gone').at(-1)).toEqual({ id: 'gone', name: 'gone' });
 	});
 });
