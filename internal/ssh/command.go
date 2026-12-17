@@ -78,7 +78,7 @@ const (
 
 // Why a session name, pane or working directory is refused.
 var (
-	ErrBadSession = errors.New("a session's name must be 1 to 64 characters, without a colon, dot, #, backslash or control character")
+	ErrBadSession = errors.New("a session's name must be 1 to 64 characters, without a colon, dot, #, backslash or control character, and not ending in ;")
 	ErrBadPane    = errors.New("a pane must be a window and pane number in a tmux session, such as 2.0")
 	ErrBadDir     = errors.New("the working directory must be an absolute path, without a backslash or control character")
 )
@@ -100,10 +100,11 @@ func CheckPane(pane string) error {
 // backslash or control character escaped, and reads # in the name it's given
 // as the start of a format, so `a#{host}b` would name the session after the
 // machine, and a session that was made with ## has a name with one # that
-// Bield couldn't give tmux again.
+// Bield couldn't give tmux again. tmux also reads an argument that ends in ;
+// as the end of a command, so `x;` would be the session x.
 func CheckSession(name string) error {
 	if name == "" || utf8.RuneCountInString(name) > maxSessionName || !utf8.ValidString(name) ||
-		strings.ContainsAny(name, ":.#\\") || strings.ContainsFunc(name, unicode.IsControl) {
+		strings.ContainsAny(name, ":.#\\") || strings.ContainsFunc(name, unicode.IsControl) || strings.HasSuffix(name, ";") {
 		return ErrBadSession
 	}
 	return nil

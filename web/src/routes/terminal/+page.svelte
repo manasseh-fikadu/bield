@@ -161,6 +161,18 @@
 		activeKey = tab.key;
 	}
 
+	/**
+	 * Keeps a tab's status. Once it's open, it has landed on the pane it was
+	 * opened at, so a reconnect stays where the user is since, and doesn't
+	 * say again that the pane is gone.
+	 */
+	function setStatus(tab: TerminalTab, s: TermStatus) {
+		statuses[tab.key] = s;
+		if (s.state === 'open') {
+			tab.pane = null;
+		}
+	}
+
 	function close(key: string) {
 		const i = tabs.findIndex((t) => t.key === key);
 		if (i < 0) {
@@ -445,7 +457,7 @@
 							cwd={tab.cwd}
 							pane={tab.pane}
 							active={tab.key === activeKey}
-							onstatus={(s) => (statuses[tab.key] = s)}
+							onstatus={(s) => setStatus(tab, s)}
 							ontitle={(t) => (titles[tab.key] = t)}
 						/>
 					</div>

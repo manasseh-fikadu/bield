@@ -154,6 +154,7 @@ func TestCheckSession(t *testing.T) {
 		{name: "spaces and quotes", in: `my "it's" session`, ok: true},
 		{name: "unicode", in: "työ", ok: true},
 		{name: "starts with a dash", in: "-t", ok: true},
+		{name: "semicolon inside", in: "a;b", ok: true},
 		{name: "64 characters", in: strings.Repeat("é", 64), ok: true},
 		{name: "empty", in: ""},
 		{name: "65 characters", in: strings.Repeat("a", 65)},
@@ -165,6 +166,9 @@ func TestCheckSession(t *testing.T) {
 		{name: "command format", in: "#(id)"},
 		{name: "escaped hash", in: "x##S"},
 		{name: "dot", in: "a.b"},
+		// tmux reads an argument that ends in ; as the end of a command, so
+		// this would be the session x.
+		{name: "ends in a semicolon", in: "x;"},
 		{name: "backslash", in: `a\b`},
 		{name: "newline", in: "a\nb"},
 		{name: "invalid UTF-8", in: "a\xffb"},
