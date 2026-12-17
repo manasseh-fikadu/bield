@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -28,7 +29,8 @@ var toolNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "op
 // of the devices in keys, by the key their history is kept under. A thread
 // whose turn finished is idle, which never alerts, and so is a device whose
 // agent went stale. The text names the tool, the machine and the project,
-// never the title, so titles stay in Bield.
+// never the title, so titles stay in Bield. Only admins get the project (see
+// hideThreadProject).
 func threadConditions(st *threads.Store, keys map[string]Device, now time.Time) []alerts.Condition {
 	var out []alerts.Condition
 	for key, d := range keys {
@@ -65,3 +67,19 @@ func threadConditions(st *threads.Store, keys map[string]Device, now time.Time) 
 	slices.SortFunc(out, func(a, b alerts.Condition) int { return cmp.Compare(a.Key, b.Key) })
 	return out
 }
+
+// threadProject matches the project in a thread alert's title, and in the
+// activity log's lines that quote it, from where it starts to the end. A
+// folder can hold any text, ")" included, so nothing after its start can be
+// told apart from it, and it all goes.
+var threadProject = regexp.MustCompile(`(?s)( is waiting on you| may be waiting on you: no activity for \d+ min) \(project .*`)
+
+// hideThreadProject returns text without the project of a thread alert, for
+// viewers: project names are for admins only, like a thread's Project.
+// Titles are saved with it, and the activity log keeps them, so it's taken
+// out as they're read, which hides it in alerts and lines saved before too.
+func hideThreadProject(text string) string { return threadProject.ReplaceAllString(text, "$1") }
+
+func (a *Alert) forViewers() { a.Title = hideThreadProject(a.Title) }
+
+func (e *Event) forViewers() { e.Message = hideThreadProject(e.Message) }

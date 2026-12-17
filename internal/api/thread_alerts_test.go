@@ -3,6 +3,9 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +16,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/settings"
+	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
 	"github.com/manasseh-fikadu/bield/internal/threads"
 )
@@ -189,6 +193,127 @@ func TestThreads_waitingAlerts(t *testing.T) {
 		laptop.change(func(a *threadsAgent) { a.stopped = true })
 		if got := until(17 * time.Minute); len(got) != 0 {
 			t.Errorf("after the laptop's agent stopped, alerts = %q, want none", got)
+		}
+	})
+}
+
+// Only admins get the project a thread alert names. Viewers and viewer tokens
+// get the alert without it wherever they read it: the alert, the list of
+// resolved ones, the snapshot, the stream and the activity log. That holds for
+// what was saved before Bield hid it, as titles are saved with the project.
+func TestThreadAlerts_projectForAdminsOnly(t *testing.T) {
+	t.Parallel()
+	const (
+		waiting = "Claude Code on alice-laptop is waiting on you"
+		quiet   = "Codex on web-1 may be waiting on you: no activity for 12 min"
+		project = " (project acme-payroll (v2))"
+		folder  = "acme-payroll"
+	)
+	// The store's goroutines start outside the bubble, so it can end without them.
+	st := checksStore(t)
+	ctx := t.Context()
+	now := time.Now()
+	// A resolved alert and lines of the activity log, saved as Bield saved
+	// them before.
+	old, err := st.AddAlert(ctx, store.Alert{
+		Key: "thread:server:codex:019a", Source: "thread", DeviceID: "server", Severity: "warning",
+		Title: quiet + project, Detail: "A permission prompt looks like this.", OpenedAt: now, LastSeen: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.ResolvedAt = now
+	if err := st.SaveAlert(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	line := func(kind, msg string) store.Event {
+		return store.Event{At: now, Level: "info", Kind: kind, Message: msg, DeviceID: "server"}
+	}
+	if err := st.AddEvents(ctx,
+		line("alert", quiet+project),
+		line("alert", "Resolved: "+quiet+project),
+		line("alert", "Acknowledged: "+waiting+project),
+		line("notification", "Notified Ops about: "+waiting+project),
+		line("notification", "Couldn't notify Ops about: "+waiting+project+" (timeout; gave up after 5 tries)"),
+		line("alert", "Snoozed for 4h: Disk 91% full on web-1 (/var)"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	viewerToken := newToken(t, st, "status", store.Viewer, alice)
+
+	synctest.Test(t, func(t *testing.T) {
+		tn := testTailnet()
+		engine := alerts.NewEngine(st, nil)
+		engine.Apply(t.Context(), []alerts.Condition{{
+			Key: "thread:laptop:claude:01", Source: string(api.AlertSourceThread), DeviceID: "laptop", Severity: alerts.Warning,
+			Title: waiting + project, Detail: "It asked a question 3 min ago.",
+		}}, func(string, string, string) bool { return true }, time.Now())
+		open := engine.Open()[0].ID
+		opts := withStore(t, tn, st, api.Options{Alerts: engine})
+		go opts.Feed.Run(t.Context())
+		h := api.New(opts)
+		stream := openStream(t, tn, h, phoneIP, false)
+		synctest.Wait()
+		if s := nextSnapshot(t, stream); len(s.Alerts) != 1 || s.Alerts[0].Title != waiting {
+			t.Errorf("a viewer's stream has alerts %+v, want %q", s.Alerts, waiting)
+		}
+
+		callers := []struct {
+			name  string
+			admin bool
+			get   func(target string) *httptest.ResponseRecorder
+		}{
+			{"an admin", true, func(target string) *httptest.ResponseRecorder {
+				return send(t, h, http.MethodGet, target, laptopIP, "")
+			}},
+			{"a viewer", false, func(target string) *httptest.ResponseRecorder {
+				return send(t, h, http.MethodGet, target, phoneIP, "")
+			}},
+			{"a viewer token", false, func(target string) *httptest.ResponseRecorder {
+				return withToken(t, h, http.MethodGet, target, serverIP, viewerToken, "")
+			}},
+		}
+		for _, c := range callers {
+			for _, target := range []string{
+				fmt.Sprintf("/api/alerts/%d", open), fmt.Sprintf("/api/alerts/%d", old.ID), "/api/alerts", "/api/snapshot", "/api/events",
+			} {
+				rec := c.get(target)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("GET %s by %s = %d %s", target, c.name, rec.Code, rec.Body)
+				}
+				if got := strings.Contains(rec.Body.String(), folder); got != c.admin {
+					t.Errorf("GET %s by %s names the project: %v, want %v\n%s", target, c.name, got, c.admin, rec.Body)
+				}
+			}
+			if c.admin {
+				continue
+			}
+			if a := decodeAlert(t, c.get(fmt.Sprintf("/api/alerts/%d", open)).Body.Bytes()); a.Title != waiting || a.Detail == "" {
+				t.Errorf("the open alert for %s = %q, %q, want %q and its detail", c.name, a.Title, a.Detail, waiting)
+			}
+			if a := decodeAlert(t, c.get(fmt.Sprintf("/api/alerts/%d", old.ID)).Body.Bytes()); a.Title != quiet {
+				t.Errorf("the alert saved before for %s = %q, want %q", c.name, a.Title, quiet)
+			}
+			var list api.EventList
+			if err := json.Unmarshal(c.get("/api/events").Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range list.Events {
+				got = append(got, e.Message)
+			}
+			want := []string{
+				waiting,
+				"Snoozed for 4h: Disk 91% full on web-1 (/var)",
+				"Couldn't notify Ops about: " + waiting,
+				"Notified Ops about: " + waiting,
+				"Acknowledged: " + waiting,
+				"Resolved: " + quiet,
+				quiet,
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("the activity log for %s =\n%q\nwant\n%q", c.name, got, want)
+			}
 		}
 	})
 }

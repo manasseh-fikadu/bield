@@ -11,6 +11,13 @@ import (
 // never need to check who's asking before they answer.
 const secretTag = "secret"
 
+// A viewerText is a response type with text that only admins get in full,
+// which a tag on a whole field can't say. redact calls forViewers on the copy
+// it returns, so it hides the rest, wherever the value is nested.
+type viewerText interface{ forViewers() }
+
+var viewerTextType = reflect.TypeFor[viewerText]()
+
 // redact returns v with every field tagged bield:"secret" set to its zero
 // value, wherever it's nested: in structs, pointers, slices, arrays, map
 // values and interfaces. It copies what it changes and never changes v, which
@@ -59,6 +66,9 @@ func redactValue(v reflect.Value) reflect.Value {
 			default:
 				out.Field(i).Set(redactValue(v.Field(i)))
 			}
+		}
+		if vt, ok := reflect.TypeAssert[viewerText](out.Addr()); ok {
+			vt.forViewers()
 		}
 		return out
 	case reflect.Slice:
@@ -121,7 +131,7 @@ func findSecrets(t reflect.Type, seen map[reflect.Type]bool) bool {
 	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
 		return findSecrets(t.Elem(), seen)
 	case reflect.Struct:
-		holds := false
+		holds := reflect.PointerTo(t).Implements(viewerTextType)
 		for f := range t.Fields() {
 			secret := f.Tag.Get("bield") == secretTag
 			switch {
