@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -166,17 +167,37 @@ func TestStopThread(t *testing.T) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 
-	// Titles are for admins only, so a viewer gets the tool and the ID.
-	var seen api.EventList
-	get(t, e.h, "/api/events?kind=process", phoneIP, &seen)
-	msgs = nil
-	for _, ev := range seen.Events {
-		msgs = append(msgs, ev.Message)
-	}
-	want = "Force stopped the thread claude · s2 on laptop|" +
-		"Sent the thread claude · s2 on laptop SIGTERM, and it's still running|" +
-		"Stopped the thread claude · s1 on laptop"
-	if got := strings.Join(msgs, "|"); got != want {
-		t.Errorf("events for a viewer = %q, want %q", got, want)
+	// Titles are for admins only, so viewers and viewer tokens get the tool
+	// and the ID.
+	viewerToken := newToken(t, e.st, "status", store.Viewer, alice)
+	for _, c := range []struct {
+		name string
+		get  func(target string) *httptest.ResponseRecorder
+	}{
+		{"a viewer", func(target string) *httptest.ResponseRecorder {
+			return send(t, e.h, http.MethodGet, target, phoneIP, "")
+		}},
+		{"a viewer token", func(target string) *httptest.ResponseRecorder {
+			return withToken(t, e.h, http.MethodGet, target, serverIP, viewerToken, "")
+		}},
+	} {
+		if rec := c.get("/api/events"); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Fix the build") {
+			t.Errorf("GET /api/events by %s = %d, want 200 with no titles\n%s", c.name, rec.Code, rec.Body)
+		}
+		rec := c.get("/api/events?kind=process")
+		var seen api.EventList
+		if err := json.Unmarshal(rec.Body.Bytes(), &seen); err != nil {
+			t.Fatalf("GET /api/events by %s: %v\n%s", c.name, err, rec.Body)
+		}
+		msgs = nil
+		for _, ev := range seen.Events {
+			msgs = append(msgs, ev.Message)
+		}
+		want := "Force stopped the thread claude · s2 on laptop|" +
+			"Sent the thread claude · s2 on laptop SIGTERM, and it's still running|" +
+			"Stopped the thread claude · s1 on laptop"
+		if got := strings.Join(msgs, "|"); got != want {
+			t.Errorf("events for %s = %q, want %q", c.name, got, want)
+		}
 	}
 }

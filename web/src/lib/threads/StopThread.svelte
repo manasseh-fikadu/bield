@@ -50,7 +50,7 @@
 
 <Dialog bind:open title="{label} {t.title}?" description="On {machine}" width="sm:max-w-md">
 	{#snippet trigger({ props })}
-		<Button {...props} size="xs">{label}</Button>
+		<Button {...props} size="xs" aria-label="{label} {t.title}">{label}</Button>
 	{/snippet}
 	<p class="text-[13px] text-fg-muted">
 		{#if force}
