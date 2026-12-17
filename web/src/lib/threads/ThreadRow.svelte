@@ -2,11 +2,13 @@
 	One live thread of a coding tool, as a row in its machine's card: its
 	title, tool and state, with "waiting on you" standing out, and when it
 	started and last did anything. The project and the tmux pane are only
-	there for admins, since the hub sends them to no one else. A stale thread,
+	there for admins, since the hub sends them to no one else, and so is Open,
+	which opens the browser terminal at the thread's pane. A stale thread,
 	whose machine stopped reporting, is greyed and says when it was last seen.
 	Admins get Stop on a thread whose process the hub knows.
 -->
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
 	import type { Thread } from '#lib/api/types.js';
@@ -14,9 +16,10 @@
 	import ToolMark from '#lib/coding/ToolMark.svelte';
 	import { ago } from '#lib/format.js';
 	import Badge from '#lib/ui/Badge.svelte';
+	import { buttonClass } from '#lib/ui/button.js';
 	import type { Tone } from '#lib/status.js';
 	import StopThread from './StopThread.svelte';
-	import { quietMinutes, stateLabels, type ThreadState } from './threads.js';
+	import { quietMinutes, stateLabels, tmuxPane, type ThreadState } from './threads.js';
 
 	interface Props {
 		thread: Thread;
@@ -33,6 +36,10 @@
 	const tone = $derived(tones[t.state as ThreadState] ?? 'gray');
 	const label = $derived(stateLabels[t.state as ThreadState] ?? t.state);
 	const quiet = $derived(quietMinutes(t, now));
+	const at = $derived(isAdmin(page.data.me) ? tmuxPane(t) : null);
+	const openHref = $derived(
+		at && `${resolve('/terminal')}?${new URLSearchParams({ device: t.deviceId, ...at })}`
+	);
 </script>
 
 <li
@@ -63,6 +70,9 @@
 	<span class="flex shrink-0 items-center gap-3 pl-4 sm:pl-0">
 		{#if quiet}
 			<span class="text-[12px] text-fg-subtle">quiet {quiet} min</span>
+		{/if}
+		{#if openHref}
+			<a href={openHref} class={buttonClass('secondary', 'xs')}>Open</a>
 		{/if}
 		{#if t.pid && isAdmin(page.data.me)}
 			<StopThread thread={t} machine={machine ?? t.deviceId} />

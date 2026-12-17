@@ -71,6 +71,16 @@ export function quietMinutes(t: Thread, now: number): number {
 	return t.state === 'working' && quiet >= quietAfter ? Math.floor(quiet / 60_000) : 0;
 }
 
+/**
+ * Where a thread runs in tmux, from its target such as work:2.1: the session,
+ * and its window and pane, which the terminal opens it at. null if it isn't
+ * in tmux, or the target isn't one the terminal takes.
+ */
+export function tmuxPane(t: Pick<Thread, 'tmux'>): { session: string; pane: string } | null {
+	const m = /^([^:.#\\]{1,64}):([0-9]{1,6}\.[0-9]{1,6})$/u.exec(t.tmux ?? '');
+	return m ? { session: m[1], pane: m[2] } : null;
+}
+
 function stateRank(state: string): number {
 	const i = threadStates.indexOf(state as ThreadState);
 	return i < 0 ? threadStates.length : i;

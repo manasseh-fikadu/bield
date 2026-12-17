@@ -985,6 +985,16 @@ func TestManager_sessions(t *testing.T) {
 			case strings.Contains(x.Command, "list-sessions"):
 				_, _ = io.WriteString(x.Stdout, out)
 				return code
+			case strings.Contains(x.Command, "select-pane"):
+				switch {
+				case strings.HasSuffix(x.Command, " sh 'web-1' '2.1'"):
+				case strings.HasSuffix(x.Command, " sh 'web-1' '2.9'"):
+					_, _ = io.WriteString(x.Stderr, "can't find pane: 9\n")
+					return 1
+				default:
+					_, _ = io.WriteString(x.Stderr, "can't find session: gone\n")
+					return 1
+				}
 			case strings.Contains(x.Command, "kill-session"):
 				if !strings.HasSuffix(x.Command, " sh 'web-1'") {
 					_, _ = io.WriteString(x.Stderr, "can't find session: =gone\n")
@@ -1028,6 +1038,21 @@ func TestManager_sessions(t *testing.T) {
 		}
 		if err := e.m.KillSession(t.Context(), "laptop", "a.b"); !errors.Is(err, ssh.ErrBadSession) {
 			t.Errorf("KillSession with a dot = %v, want ErrBadSession", err)
+		}
+
+		for _, tt := range []struct {
+			session, pane string
+			want          error
+		}{
+			{"web-1", "2.1", nil},
+			{"web-1", "2.9", ssh.ErrNoPane},
+			{"gone", "2.1", ssh.ErrNoSession},
+			{"web-1", "2", ssh.ErrBadPane},
+			{"a.b", "2.1", ssh.ErrBadSession},
+		} {
+			if err := e.m.SelectPane(t.Context(), "laptop", tt.session, tt.pane); !errors.Is(err, tt.want) {
+				t.Errorf("SelectPane(%q, %q) = %v, want %v", tt.session, tt.pane, err, tt.want)
+			}
 		}
 	})
 }

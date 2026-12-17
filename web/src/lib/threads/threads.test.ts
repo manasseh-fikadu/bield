@@ -7,6 +7,7 @@ import {
 	threadMachines,
 	threadMatches,
 	threadTools,
+	tmuxPane,
 	type ThreadFilter
 } from './threads.js';
 
@@ -74,6 +75,23 @@ describe('quietMinutes', () => {
 		['idle', 30, 0]
 	])('%s for %p min is quiet for %p', (state, minutes, want) => {
 		expect(quietMinutes(thread({ state, lastActivityAt: at(minutes) }), now)).toBe(want);
+	});
+});
+
+describe('tmuxPane', () => {
+	test.each<[string | undefined, ReturnType<typeof tmuxPane>]>([
+		['work:2.1', { session: 'work', pane: '2.1' }],
+		["it's mine:0.0", { session: "it's mine", pane: '0.0' }],
+		[undefined, null],
+		['', null],
+		// What the terminal would refuse: no pane, more than one colon, or a name tmux reads as a format.
+		['work:2', null],
+		['a:b:1.0', null],
+		['a#{host}:1.0', null],
+		['work:2.1;ls', null],
+		[':1.0', null]
+	])('%p', (tmux, want) => {
+		expect(tmuxPane({ tmux })).toEqual(want);
 	});
 });
 

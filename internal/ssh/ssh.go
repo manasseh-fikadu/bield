@@ -81,6 +81,7 @@ var (
 	ErrNoTmux            = errors.New("tmux isn't installed on the device")
 	ErrTmux              = errors.New("tmux failed")
 	ErrNoSession         = errors.New("no tmux session with this name is running")
+	ErrNoPane            = errors.New("the tmux session has no such window or pane")
 )
 
 // State says whether Bield can log in to a machine.

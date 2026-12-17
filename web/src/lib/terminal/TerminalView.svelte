@@ -12,6 +12,7 @@
 	import '@xterm/xterm/css/xterm.css';
 	import type { TerminalMessage } from '#lib/api/types.js';
 	import { Acker, exitMessage, terminalURL, type TermStatus } from '#lib/terminal.js';
+	import { toast } from '#lib/toast.svelte.js';
 
 	interface Props {
 		deviceId: string;
@@ -19,6 +20,8 @@
 		session: string | null;
 		/** Where the shell starts, or null for the user's home. */
 		cwd: string | null;
+		/** The window and pane to land on in the session, such as 2.0. */
+		pane?: string | null;
 		/** Whether the tab is showing, so the terminal fits and takes focus. */
 		active: boolean;
 		onstatus: (status: TermStatus) => void;
@@ -26,7 +29,7 @@
 		ontitle?: (title: string) => void;
 	}
 
-	let { deviceId, session, cwd, active, onstatus, ontitle }: Props = $props();
+	let { deviceId, session, cwd, pane = null, active, onstatus, ontitle }: Props = $props();
 
 	const font = '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -85,7 +88,7 @@
 		ws?.close();
 		onstatus({ state: 'connecting' });
 		const sock = new WebSocket(
-			terminalURL(location, deviceId, { session, cwd, cols: t.cols, rows: t.rows })
+			terminalURL(location, deviceId, { session, cwd, pane, cols: t.cols, rows: t.rows })
 		);
 		sock.binaryType = 'arraybuffer';
 		ws = sock;
@@ -106,6 +109,10 @@
 			switch (m.t) {
 				case 'ready':
 					onstatus({ state: 'open' });
+					if (m.message) {
+						// Such as that the pane asked for is gone.
+						toast(m.message);
+					}
 					// The size may have changed while the shell started.
 					sendMessage({ t: 'r', c: t.cols, r: t.rows });
 					break;

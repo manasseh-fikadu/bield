@@ -178,6 +178,23 @@ func TestCheckSession(t *testing.T) {
 	}
 }
 
+func TestCheckPane(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{"0.0", "2.1", "12.3", "999999.999999"} {
+		if err := CheckPane(in); err != nil {
+			t.Errorf("CheckPane(%q) = %v, want ok", in, err)
+		}
+	}
+	for _, in := range []string{
+		"", "2", "2.", ".0", "2:0", "2.0.1", "-1.0", "+1.0", " 2.0", "2.0 ", "2.0\n", "a.b",
+		"2.0;ls", "2.{last}", "{last}", "!.0", "1234567.0", "٢.٠",
+	} {
+		if err := CheckPane(in); !errors.Is(err, ErrBadPane) {
+			t.Errorf("CheckPane(%q) = %v, want ErrBadPane", in, err)
+		}
+	}
+}
+
 func TestCheckDir(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -426,6 +443,76 @@ func TestKillScript(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSelectScript(t *testing.T) {
+	t.Parallel()
+	bin := fakeTools(t)
+	for _, shell := range shells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+			start := startDir(t)
+			for _, name := range awkward {
+				_, got := tmuxCall(t, runIn(t, shell, bin, start, command(selectScript, name, "2.1")))
+				want := []string{"select-window", "-t", "=" + name + ":2", ";", "select-pane", "-t", "=" + name + ":2.1"}
+				if !slices.Equal(got, want) {
+					t.Errorf("tmux got %q, want %q", got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestSelectScript_tmux runs the script on a tmux server of its own, if the
+// machine has tmux, to check that tmux reads its targets as Bield means them.
+func TestSelectScript_tmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux isn't installed")
+	}
+	dir := t.TempDir()
+	tmux := func(args ...string) (string, error) {
+		c := exec.CommandContext(t.Context(), "tmux", append([]string{"-S", filepath.Join(dir, "s")}, args...)...) //nolint:gosec // G204: the test's own tmux.
+		out, err := c.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	t.Cleanup(func() { _, _ = tmux("kill-server") })
+	for _, args := range [][]string{
+		{"new-session", "-d", "-s", "work", "-x", "80", "-y", "24"},
+		{"new-window", "-t", "work"},
+		{"split-window", "-t", "work:1"},
+		// A session whose name starts with the other's, which = keeps apart.
+		{"new-session", "-d", "-s", "workshop"},
+	} {
+		if out, err := tmux(args...); err != nil {
+			t.Fatalf("tmux %q: %v: %s", args, err, out)
+		}
+	}
+	current := func() string {
+		out, _ := tmux("display-message", "-p", "-t", "=work:", "#{window_index}.#{pane_index}")
+		return out
+	}
+	// The script with tmux talking to the test's server, by its socket.
+	run := func(session, pane string) (string, error) {
+		script := strings.Replace(selectScript, "exec tmux ", "exec tmux -S \"$3\" ", 1)
+		c := exec.CommandContext(t.Context(), "sh", "-c", script, "sh", session, pane, filepath.Join(dir, "s")) //nolint:gosec // G204: the script under test.
+		out, err := c.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	if out, err := run("work", "0.0"); err != nil || current() != "0.0" {
+		t.Fatalf("selecting 0.0: %v: %s, now at %s", err, out, current())
+	}
+	if out, err := run("work", "1.1"); err != nil || current() != "1.1" {
+		t.Errorf("selecting 1.1: %v: %s, now at %s", err, out, current())
+	}
+	for _, tt := range []struct{ session, pane, want string }{
+		{"work", "1.5", "can't find pane"},
+		{"work", "7.0", "can't find window"},
+		{"wor", "0.0", "can't find session"},
+	} {
+		if out, err := run(tt.session, tt.pane); err == nil || !strings.Contains(out, tt.want) {
+			t.Errorf("selecting %s in %s: %v: %s, want %q", tt.pane, tt.session, err, out, tt.want)
+		}
 	}
 }
 

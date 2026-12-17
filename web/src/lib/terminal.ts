@@ -13,6 +13,8 @@ export interface TerminalTab {
 	session: string | null;
 	/** Where the shell starts, or null for the user's home. */
 	cwd: string | null;
+	/** The window and pane to land on in the session, such as 2.0, as a thread's Open asks. */
+	pane?: string | null;
 }
 
 /** Where a terminal's connection is. */
@@ -137,11 +139,20 @@ export function nextSessionName(taken: Iterable<string>): string {
 export function terminalURL(
 	location: { protocol: string; host: string },
 	deviceId: string,
-	opts: { session: string | null; cwd: string | null; cols: number; rows: number }
+	opts: {
+		session: string | null;
+		cwd: string | null;
+		pane?: string | null;
+		cols: number;
+		rows: number;
+	}
 ): string {
 	const q = new URLSearchParams({ cols: String(opts.cols), rows: String(opts.rows) });
 	if (opts.session) {
 		q.set('session', opts.session);
+		if (opts.pane) {
+			q.set('pane', opts.pane);
+		}
 	}
 	if (opts.cwd) {
 		q.set('cwd', opts.cwd);

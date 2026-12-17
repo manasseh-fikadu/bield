@@ -194,6 +194,7 @@ describe('terminalURL', () => {
 		protocol: string;
 		session: string | null;
 		cwd: string | null;
+		pane?: string;
 		want: string;
 	}>([
 		{
@@ -209,11 +210,28 @@ describe('terminalURL', () => {
 			session: "it's",
 			cwd: '/srv/my app',
 			want: 'ws://bield.example.ts.net/api/devices/n%2F1/terminal?cols=80&rows=24&session=it%27s&cwd=%2Fsrv%2Fmy+app'
+		},
+		{
+			name: "a thread's pane",
+			protocol: 'https:',
+			session: 'work',
+			cwd: null,
+			pane: '2.1',
+			want: 'wss://bield.example.ts.net/api/devices/n%2F1/terminal?cols=80&rows=24&session=work&pane=2.1'
+		},
+		{
+			name: 'a pane needs a session',
+			protocol: 'https:',
+			session: null,
+			cwd: null,
+			pane: '2.1',
+			want: 'wss://bield.example.ts.net/api/devices/n%2F1/terminal?cols=80&rows=24'
 		}
-	])('$name', ({ protocol, session, cwd, want }) => {
+	])('$name', ({ protocol, session, cwd, pane, want }) => {
 		const url = terminalURL({ protocol, host: 'bield.example.ts.net' }, 'n/1', {
 			session,
 			cwd,
+			pane,
 			cols: 80,
 			rows: 24
 		});

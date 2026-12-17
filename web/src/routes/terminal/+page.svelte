@@ -126,12 +126,24 @@
 	let seq = 0;
 	const newKey = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-	/** Opens a tab on a device: a tmux session, a new one by default, or with `plain`, a shell. */
-	function open(id: string, opts: { session?: string; plain?: boolean; cwd?: string | null } = {}) {
+	/**
+	 * Opens a tab on a device: a tmux session, a new one by default, or with
+	 * `plain`, a shell. With `pane`, it lands on that window and pane, even in
+	 * a tab that's open on the session already.
+	 */
+	function open(
+		id: string,
+		opts: { session?: string; plain?: boolean; cwd?: string | null; pane?: string } = {}
+	) {
 		if (opts.session) {
 			const existing = tabs.find((t) => t.deviceId === id && t.session === opts.session);
 			if (existing) {
 				activeKey = existing.key;
+				if (opts.pane) {
+					existing.pane = opts.pane;
+					// Once the view has the pane.
+					setTimeout(() => views[existing.key]?.reconnect());
+				}
 				return;
 			}
 		}
@@ -144,7 +156,7 @@
 					...tabs.filter((t) => t.deviceId === id && t.session).map((t) => t.session as string)
 				]);
 		}
-		const tab = { key: newKey(), deviceId: id, session, cwd: opts.cwd ?? null };
+		const tab = { key: newKey(), deviceId: id, session, cwd: opts.cwd ?? null, pane: opts.pane };
 		tabs.push(tab);
 		activeKey = tab.key;
 	}
@@ -199,7 +211,8 @@
 			!ready ||
 			deviceId !== id ||
 			sessions === null ||
-			page.url.searchParams.has('cwd')
+			page.url.searchParams.has('cwd') ||
+			page.url.searchParams.has('session')
 		) {
 			return;
 		}
@@ -227,6 +240,21 @@
 		untrack(() => open(deviceId, { plain: !sessions?.tmux, cwd }));
 		const url = new URL(page.url.href);
 		url.searchParams.delete('cwd');
+		goto(url, { replace: true, reset: false });
+	});
+
+	// ?session= and ?pane=, from a thread's Open, open a tab at that pane once.
+	$effect(() => {
+		const session = page.url.searchParams.get('session');
+		if (!session || !restored || !ready || !deviceId || sessions === null) {
+			return;
+		}
+		const pane = page.url.searchParams.get('pane') ?? undefined;
+		untrack(() => open(deviceId, { session, pane }));
+		linkedTo = null;
+		const url = new URL(page.url.href);
+		url.searchParams.delete('session');
+		url.searchParams.delete('pane');
 		goto(url, { replace: true, reset: false });
 	});
 
@@ -415,6 +443,7 @@
 							deviceId={tab.deviceId}
 							session={tab.session}
 							cwd={tab.cwd}
+							pane={tab.pane}
 							active={tab.key === activeKey}
 							onstatus={(s) => (statuses[tab.key] = s)}
 							ontitle={(t) => (titles[tab.key] = t)}

@@ -1974,7 +1974,9 @@ type TerminalMessage struct {
 	// still be running then, and a tmux client that exits with 0 may only
 	// have detached.
 	Code *int `json:"code,omitempty"`
-	// Message says what went wrong, for TerminalMessageTypeError.
+	// Message says what went wrong, for TerminalMessageTypeError, or for
+	// TerminalMessageTypeReady, what to tell the user, such as that the
+	// pane asked for is gone.
 	Message string `json:"message,omitempty"`
 }
 

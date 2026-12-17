@@ -27,10 +27,11 @@ const (
 )
 
 // terminal answers GET /api/devices/{id}/terminal, a WebSocket to a shell
-// on the device. guard has checked that it comes from one of Bield's own
-// pages. Once the WebSocket is open, a shell that can't start is an error
-// message on it, which the browser can show, rather than an HTTP status,
-// which it can't read.
+// on the device, or to a tmux session with ?session=, at a window and pane
+// with ?pane=, such as 2.0. guard has checked that it comes from one of
+// Bield's own pages. Once the WebSocket is open, a shell that can't start is
+// an error message on it, which the browser can show, rather than an HTTP
+// status, which it can't read.
 func (h *handler) terminal(w http.ResponseWriter, r *http.Request) {
 	id, q := r.PathValue("id"), r.URL.Query()
 	opts := ssh.TerminalOptions{Session: q.Get("session"), Dir: q.Get("cwd")}
@@ -45,13 +46,28 @@ func (h *handler) terminal(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxTerminalMessage)
 	ctx := r.Context()
 
+	// A pane, such as a thread's, is made the session's current one first,
+	// so the terminal attaches to it. One that's gone leaves the session as
+	// it is, and the terminal says so.
+	pane, note := q.Get("pane"), ""
+	if pane != "" {
+		err := ssh.ErrBadPane
+		if opts.Session != "" {
+			err = h.opts.SSH.SelectPane(ctx, id, opts.Session, pane)
+		}
+		switch {
+		case errors.Is(err, ssh.ErrNoPane):
+			note, pane = "Pane "+pane+" is gone, so this is the session as it is now.", ""
+		case errors.Is(err, ssh.ErrNoSession):
+			note, pane = "The tmux session "+opts.Session+" had ended, so this is a new one.", ""
+		case err != nil:
+			h.refuseTerminal(ctx, conn, id, err)
+			return
+		}
+	}
 	term, err := h.opts.SSH.OpenTerminal(ctx, id, opts)
 	if err != nil {
-		if ctx.Err() == nil {
-			h.log.Info("couldn't open a terminal", "device", id, "error", err)
-		}
-		_ = writeMessage(ctx, conn, TerminalMessage{Type: TerminalMessageTypeError, Message: terminalError(err)})
-		_ = conn.Close(websocket.StatusNormalClosure, "")
+		h.refuseTerminal(ctx, conn, id, err)
 		return
 	}
 	defer func() { _ = term.Close() }()
@@ -59,12 +75,25 @@ func (h *handler) terminal(w http.ResponseWriter, r *http.Request) {
 	if opts.Session != "" {
 		msg += ", in tmux session " + opts.Session
 	}
+	if pane != "" {
+		msg += ", pane " + pane
+	}
 	h.logAction(r, EventKindTerminal, id, msg)
-	if err := writeMessage(ctx, conn, TerminalMessage{Type: TerminalMessageTypeReady, Session: opts.Session}); err != nil {
+	if err := writeMessage(ctx, conn, TerminalMessage{Type: TerminalMessageTypeReady, Session: opts.Session, Message: note}); err != nil {
 		return
 	}
 	c := callerOf(r)
 	bridge(ctx, conn, term, h.opts.Stopping, func(ctx context.Context) bool { return h.callerRoleChanged(ctx, c) })
+}
+
+// refuseTerminal tells the browser why its terminal couldn't open, and
+// closes conn.
+func (h *handler) refuseTerminal(ctx context.Context, conn *websocket.Conn, id string, err error) {
+	if ctx.Err() == nil {
+		h.log.Info("couldn't open a terminal", "device", id, "error", err)
+	}
+	_ = writeMessage(ctx, conn, TerminalMessage{Type: TerminalMessageTypeError, Message: terminalError(err)})
+	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
 // terminalError says why a terminal couldn't open, for the browser.

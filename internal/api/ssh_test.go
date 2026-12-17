@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -623,6 +624,74 @@ func TestTerminal(t *testing.T) {
 	})
 }
 
+// A thread's Open button opens its tmux session with its window and pane
+// selected first, so the terminal lands on it.
+func TestTerminal_pane(t *testing.T) {
+	for _, tt := range []struct {
+		name, query string
+		// stderr is what tmux says, if selecting fails.
+		stderr          string
+		wantNote, event string
+	}{
+		{name: "lands on the pane", query: "?session=web-1&pane=2.1", event: "Opened a terminal on laptop, in tmux session web-1, pane 2.1"},
+		{
+			name: "a pane that's gone", query: "?session=web-1&pane=2.9", stderr: "can't find pane: 9",
+			wantNote: "Pane 2.9 is gone, so this is the session as it is now.", event: "Opened a terminal on laptop, in tmux session web-1",
+		},
+		{
+			name: "a session that's gone", query: "?session=web-1&pane=2.1", stderr: "can't find session: web-1",
+			wantNote: "The tmux session web-1 had ended, so this is a new one.", event: "Opened a terminal on laptop, in tmux session web-1",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := newSSHEnv(t, openStore(t), nil)
+				e.setUp(t)
+				var ran []string
+				var mu sync.Mutex
+				e.sshd.Handle(func(x *sshtest.Exec) int {
+					if x.Pty == nil {
+						if !strings.Contains(x.Command, "select-pane") {
+							return 0
+						}
+						mu.Lock()
+						ran = append(ran, x.Command)
+						mu.Unlock()
+						if tt.stderr != "" {
+							_, _ = fmt.Fprintln(x.Stderr, tt.stderr)
+							return 1
+						}
+						return 0
+					}
+					mu.Lock()
+					ran = append(ran, x.Command)
+					mu.Unlock()
+					_, _ = io.Copy(io.Discard, x.Stdin)
+					return 0
+				})
+				c, err := dialTerminal(t, e, laptopIP, tt.query, bieldOrigin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				if m := c.message(t); m.Type != api.TerminalMessageTypeReady || m.Session != "web-1" || m.Message != tt.wantNote {
+					t.Errorf("first message %+v, want ready in web-1, saying %q", m, tt.wantNote)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				pane := tt.query[strings.LastIndex(tt.query, "=")+1:]
+				if len(ran) != 2 || !strings.Contains(ran[0], "select-window") || !strings.HasSuffix(ran[0], " sh 'web-1' '"+pane+"'") ||
+					!strings.Contains(ran[1], "tmux new-session -A") || !strings.HasSuffix(ran[1], " sh 'web-1' ''") {
+					t.Errorf("ran %q, want the pane selected in web-1, and then web-1 attached", ran)
+				}
+				if events := e.events(t, api.EventKindTerminal); len(events) != 1 || events[0].Message != tt.event {
+					t.Errorf("events = %+v, want %q", events, tt.event)
+				}
+			})
+		})
+	}
+}
+
 func TestTerminal_connectionDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newSSHEnv(t, openStore(t), nil)
@@ -710,6 +779,11 @@ func TestTerminal_errors(t *testing.T) {
 		{name: "not set up", want: "SSH access isn't set up for this device"},
 		{name: "bad session", query: "?session=a:b", setUp: true, want: ssh.ErrBadSession.Error()},
 		{name: "bad directory", query: "?cwd=relative", setUp: true, want: ssh.ErrBadDir.Error()},
+		{name: "a pane that isn't numbers", query: "?session=web-1&pane=%7Blast%7D", setUp: true, want: ssh.ErrBadPane.Error()},
+		{name: "a pane with more after it", query: "?session=web-1&pane=2.0%3Bkill-server", setUp: true, want: ssh.ErrBadPane.Error()},
+		{name: "a window without a pane", query: "?session=web-1&pane=2", setUp: true, want: ssh.ErrBadPane.Error()},
+		{name: "a pane with no session", query: "?pane=2.0", setUp: true, want: ssh.ErrBadPane.Error()},
+		{name: "a pane in a bad session", query: "?session=a:b&pane=2.0", setUp: true, want: ssh.ErrBadSession.Error()},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

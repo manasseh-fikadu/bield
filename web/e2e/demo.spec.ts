@@ -234,6 +234,30 @@ test('the threads page counts its rows, and searches and filters them in the URL
 	expect(problems).toEqual([]);
 });
 
+test("a thread's Open goes to the terminal at its pane, which the demo turns off", async ({
+	page
+}) => {
+	await visit(page, '/threads');
+	const row = page
+		.getByRole('main')
+		.locator('li[data-state]')
+		.filter({ hasText: /tmux main:/ });
+	const target = (
+		await row
+			.first()
+			.getByText(/^tmux main:/)
+			.innerText()
+	).replace(/^tmux /, '');
+	await row.first().getByRole('link', { name: 'Open' }).click();
+
+	await expect(page).toHaveURL(
+		new RegExp(
+			`/terminal\\?device=[^&]+&session=main&pane=${target.split(':')[1].replace('.', '\\.')}$`
+		)
+	);
+	await expect(page.getByText('Terminals are turned off in this demo')).toBeVisible();
+});
+
 test('a viewer sees no titles or projects of threads', async ({ page }, info) => {
 	const made = await page.request.post('/api/tokens', {
 		headers: { 'x-bield': '1' },
@@ -264,6 +288,7 @@ test('a viewer sees no titles or projects of threads', async ({ page }, info) =>
 		}
 		await expect(main.getByText(/tmux|main:1\.0/)).toHaveCount(0);
 		await expect(main.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+		await expect(main.getByRole('link', { name: 'Open' })).toHaveCount(0);
 		expect(problems).toEqual([]);
 	} finally {
 		await page.unroute('**/api/**');

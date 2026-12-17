@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -75,11 +76,24 @@ const (
 	maxDir         = 1024
 )
 
-// Why a session name or working directory is refused.
+// Why a session name, pane or working directory is refused.
 var (
 	ErrBadSession = errors.New("a session's name must be 1 to 64 characters, without a colon, dot, #, backslash or control character")
+	ErrBadPane    = errors.New("a pane must be a window and pane number in a tmux session, such as 2.0")
 	ErrBadDir     = errors.New("the working directory must be an absolute path, without a backslash or control character")
 )
+
+// paneTarget is a tmux window and pane by their numbers, as in 2.0.
+var paneTarget = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}$`)
+
+// CheckPane returns ErrBadPane unless pane is a window and pane number,
+// such as 2.0, which is all Bield gives tmux of one.
+func CheckPane(pane string) error {
+	if !paneTarget.MatchString(pane) {
+		return ErrBadPane
+	}
+	return nil
+}
 
 // CheckSession returns ErrBadSession unless name can be a tmux session's
 // name as it is: tmux turns a colon or dot into an underscore, shows a
@@ -162,3 +176,9 @@ const listScript = extraPath + `command -v tmux >/dev/null 2>&1 || exit 127; tmu
 // killScript ends the tmux session whose name is $1, and no other: "=" asks
 // tmux for that name exactly, not one it starts.
 const killScript = extraPath + `exec tmux kill-session -t "=$1"`
+
+// selectScript makes window and pane $2, such as 2.0, the current ones in
+// the tmux session whose name is $1 exactly, or exits with 127 if there's no
+// tmux. tmux stops at the first that fails.
+const selectScript = extraPath + `command -v tmux >/dev/null 2>&1 || exit 127; ` +
+	`exec tmux select-window -t "=$1:${2%.*}" ";" select-pane -t "=$1:$2"`

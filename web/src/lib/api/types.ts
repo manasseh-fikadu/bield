@@ -2871,7 +2871,9 @@ export interface TerminalMessage {
    */
   code?: number /* int */;
   /**
-   * Message says what went wrong, for TerminalMessageTypeError.
+   * Message says what went wrong, for TerminalMessageTypeError, or for
+   * TerminalMessageTypeReady, what to tell the user, such as that the
+   * pane asked for is gone.
    */
   message?: string;
 }

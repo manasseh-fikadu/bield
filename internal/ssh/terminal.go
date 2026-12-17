@@ -283,3 +283,35 @@ func (m *Manager) KillSession(ctx context.Context, deviceID, name string) error 
 	}
 	return nil
 }
+
+// SelectPane makes pane, a window and pane number such as 2.0, the current
+// one in the tmux session called session on a device, so a terminal that
+// attaches next lands on it. It returns ErrNoSession if there's no such
+// session, and ErrNoPane if the session has no such window or pane.
+func (m *Manager) SelectPane(ctx context.Context, deviceID, session, pane string) error {
+	if err := CheckSession(session); err != nil {
+		return err
+	}
+	if err := CheckPane(pane); err != nil {
+		return err
+	}
+	res, err := m.Exec(ctx, deviceID, selectScript, session, pane)
+	switch {
+	case errors.Is(err, ErrWindows):
+		return ErrNoTmux
+	case err != nil:
+		return err
+	case res.Code == 127:
+		return ErrNoTmux
+	case res.Code != 0:
+		msg := strings.TrimSpace(string(res.Stderr))
+		switch {
+		case strings.Contains(msg, "can't find session") || strings.Contains(msg, "no server running"):
+			return ErrNoSession
+		case strings.Contains(msg, "can't find window") || strings.Contains(msg, "can't find pane"):
+			return ErrNoPane
+		}
+		return fmt.Errorf("%w: %s", ErrTmux, msg)
+	}
+	return nil
+}
