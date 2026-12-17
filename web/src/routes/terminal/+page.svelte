@@ -23,6 +23,7 @@
 		loadTabs,
 		nextSessionName,
 		saveTabs,
+		settlePane,
 		tabsKey,
 		terminalDevices,
 		type TermStatus,
@@ -161,16 +162,9 @@
 		activeKey = tab.key;
 	}
 
-	/**
-	 * Keeps a tab's status. Once it's open, it has landed on the pane it was
-	 * opened at, so a reconnect stays where the user is since, and doesn't
-	 * say again that the pane is gone.
-	 */
 	function setStatus(tab: TerminalTab, s: TermStatus) {
 		statuses[tab.key] = s;
-		if (s.state === 'open') {
-			tab.pane = null;
-		}
+		settlePane(tab, s);
 	}
 
 	function close(key: string) {

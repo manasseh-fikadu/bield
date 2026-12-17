@@ -125,6 +125,17 @@ export function saveTabs(tabs: TerminalTab[]): string {
 	);
 }
 
+/**
+ * Forgets the pane a tab was opened at once its terminal is open, since it
+ * has landed there. A reconnect then stays where the user is, and doesn't
+ * say again that the pane is gone. Until then, a retry still asks for it.
+ */
+export function settlePane(tab: TerminalTab, status: TermStatus) {
+	if (status.state === 'open') {
+		tab.pane = null;
+	}
+}
+
 /** The first name like web-1 that isn't taken. */
 export function nextSessionName(taken: Iterable<string>): string {
 	const used = new Set(taken);
