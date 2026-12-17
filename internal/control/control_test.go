@@ -277,6 +277,16 @@ func TestSend_sudo(t *testing.T) {
 // says how it ended. With ignoreTerm, it ignores SIGTERM.
 func startThread(t *testing.T, ignoreTerm bool) (*exec.Cmd, string, <-chan error) {
 	t.Helper()
+	cmd, start := startUnreaped(t, ignoreTerm)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return cmd, start, done
+}
+
+// startUnreaped is startThread for a process that nothing waits for, so it
+// stays a zombie once it ends, until the test calls Wait.
+func startUnreaped(t *testing.T, ignoreTerm bool) (*exec.Cmd, string) {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "sleep", "60")
 	if ignoreTerm {
 		cmd = exec.CommandContext(t.Context(), "sh", "-c", "trap '' TERM; while :; do sleep 1; done")
@@ -285,8 +295,6 @@ func startThread(t *testing.T, ignoreTerm bool) (*exec.Cmd, string, <-chan error
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	procs, pid := os.DirFS("/proc"), strconv.Itoa(cmd.Process.Pid)
 	stat, err := fs.ReadFile(procs, pid+"/stat")
@@ -304,7 +312,7 @@ func startThread(t *testing.T, ignoreTerm bool) (*exec.Cmd, string, <-chan error
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return cmd, ticks, done
+	return cmd, ticks
 }
 
 func TestStopThread(t *testing.T) {
@@ -373,6 +381,39 @@ func TestStopThread_refuses(t *testing.T) {
 	}
 	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "true"}, Term, time.Second); !errors.Is(err, ErrGone) {
 		t.Errorf("StopThread on a process that ended = %v, want ErrGone", err)
+	}
+}
+
+// noRemote is a Remote that fails the test if StopThread runs a script.
+type noRemote struct{ t *testing.T }
+
+func (r noRemote) Exec(context.Context, string, string, ...string) (ssh.Result, error) {
+	r.t.Error("StopThread ran its script")
+	return ssh.Result{}, nil
+}
+
+func TestStopThread_noPID(t *testing.T) {
+	t.Parallel()
+	for _, pid := range []int{1, 0, -1} {
+		p := ThreadProcess{PID: pid, Start: "1", Tool: "claude"}
+		if err := StopThread(t.Context(), noRemote{t}, "box", p, Kill, time.Second); !errors.Is(err, ErrChanged) {
+			t.Errorf("StopThread on PID %d = %v, want ErrChanged", pid, err)
+		}
+	}
+}
+
+// TestStopThread_zombie checks that a process that ended counts as stopped
+// even while its parent hasn't waited for it yet.
+func TestStopThread_zombie(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, map[string]string{"id": fakeID})
+	cmd, start := startUnreaped(t, false)
+	p := ThreadProcess{PID: cmd.Process.Pid, Start: start, Tool: "claude"}
+	if err := StopThread(t.Context(), m, "box", p, Term, 3*time.Second); err != nil {
+		t.Errorf("StopThread = %v, want nil once it's a zombie", err)
+	}
+	if err := cmd.Wait(); err == nil || !strings.Contains(err.Error(), "terminated") {
+		t.Errorf("the thread ended with %v, want terminated", err)
 	}
 }
 
