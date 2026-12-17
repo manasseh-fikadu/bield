@@ -96,32 +96,64 @@ there.
 For each port, stop at the first step that names the runner:
 
 1. **Skip Bield's own hub:** a reply with an `X-Bield` header.
-2. **`GET /`:** `Ollama is running` (text) is Ollama; `Docker Model Runner is
-running` is Docker Model Runner; the JSON string `"SGLang is running"` is
-   SGLang. Read the `Server` header here too: `llama.cpp`, `KoboldCppServer`,
-   `BaseHTTP` (mlx_lm.server, a hint only) and `nginx` (NIM, a hint only).
-   llama-server answered 415 to a `GET /` without an `Accept` header, with
-   the header still on it.
-3. **`GET /v1/models`:** keep the reply only if it has the OpenAI
+2. **`GET /info` first, on 3000, 8080 and any port a TGI process
+   (`text-generation-router` or `text-generation-launcher`) holds:**
+   `"router":"text-generation-router"` is TGI. Then skip step 3: TGI's `GET /`
+   is its health check, which can run a generation (see
+   [GETs to never send](#gets-to-never-send)). Its models come from this
+   reply and `GET /v1/models`. Other runners on these ports answer `/info`
+   with 404 or 401, and the probe goes on.
+3. **`GET /`, unless step 2 found TGI:** `Ollama is running` (text) is Ollama;
+   `Docker Model Runner is running` is Docker Model Runner; the JSON string
+   `"SGLang is running"` is SGLang. Read the `Server` header on the port's
+   first reply: `llama.cpp`, `KoboldCppServer`, `BaseHTTP` (mlx_lm.server, a
+   hint only) and `nginx` (NIM, a hint only). llama-server answered 415 to a
+   `GET /` without an `Accept` header, with the header still on it.
+4. **`GET /v1/models`:** keep the reply only if it has the OpenAI
    `{"data":[{"id":...}]}` shape. `owned_by` names most runners: `library`
    Ollama, `organization_owner` LM Studio, `vllm`, `sglang`, `sonar` (or
    `aphrodite`) Aphrodite, `lmdeploy`, `MLC-LLM`, `lemonade`, `docker`,
    `llamacpp` (llama-server or llamafile), `llama.cpp` with `created: 1` Jan,
    `koboldcpp`, `llama-swap`, `user` text-generation-webui, `tabbyAPI`, `xinference`, the
-   id itself for TGI, `humanity` GPT4All (later). A 401 means "needs its own
-   key": name it with the next step, which needs no key.
-4. **One check for the rest:** `GET /api/extra/version` (KoboldCpp; Aphrodite
-   answers it too, so check `owned_by` first), `GET /.well-known/localai.json`
-   (LocalAI), `GET /.well-known/serviceinfo` (TabbyAPI), `GET /info` (TGI),
-   `GET /lmstudio-greeting` (LM Studio), `GET /v1/cluster/auth` (Xinference),
-   `GET /props` (llama.cpp family). Then the proxy checks in
-   [Proxies and chat apps to skip](#proxies-and-chat-apps-to-skip).
-5. **Ollama's own list:** only after `GET /` said Ollama, read `/api/tags` and
+   id itself for TGI, `humanity` GPT4All (later). A 401 means status
+   `needs-key`, and the list is hidden, so name the runner another way: the
+   `Server: llama.cpp` header from step 3 still names llama-server and
+   llamafile; a 401 body with `"src":"llama-swap"` is llama-swap; a flat
+   `{"message":"Unauthorized.",...,"object":"error"}` with no outer `error`
+   key is LMDeploy (a weak sign). Otherwise go on to step 5.
+5. **Checks that need no key, for the rest:**
+   - `GET /api/extra/version`: `"result":"KoboldCpp"` with
+     `Server: KoboldCppServer` is KoboldCpp. Aphrodite answers it too, with a
+     hard-coded `{"result":"KoboldCpp","version":"1.63"}` and no such header,
+     so the same reply without the header is Aphrodite, even when its key
+     hides `owned_by`.
+   - `GET /.well-known/localai.json` (LocalAI), `GET /.well-known/serviceinfo`
+     (TabbyAPI), `GET /lmstudio-greeting` (LM Studio), `GET /v1/cluster/auth`
+     (Xinference), `GET /props` (llama.cpp family; KoboldCpp answers it too,
+     so the check above runs first).
+   - Only after a 401 in step 4, as weak signs: `GET /version` with only
+     `{"version":...}` is vLLM (Aphrodite gives the same, and the first check
+     has caught it by now); `GET /live` with `{"status":"ok"}` is Lemonade;
+     `GET /openapi.json` with `info.title` `Jan API Server Endpoints` is Jan,
+     with `/v1/internal/...` paths text-generation-webui, and with
+     `/microserving/...` paths MLC LLM.
+   - Then the proxy checks in
+     [Proxies and chat apps to skip](#proxies-and-chat-apps-to-skip).
+6. **Ollama's own list:** only after `GET /` said Ollama, read `/api/tags` and
    `/api/ps`. Docker Model Runner, KoboldCpp, Lemonade and SGLang answer
    Ollama's paths too.
-6. **Nothing matched:** an OpenAI-shaped list with an unknown `owned_by` is
+7. **Nothing matched:** an OpenAI-shaped list with an unknown `owned_by` is
    kind `openai`, unless one of the proxy checks matched. LiteLLM's list has
-   `owned_by: "openai"`, so the proxy check must run before this.
+   `owned_by: "openai"`, so the proxy check must run before this. A server
+   whose `/v1/models` gave 401 and that steps 4 and 5 can't name is kind
+   `openai` too, with status `needs-key`. With a key on, that is SGLang
+   (every route but `/health`, `/ready` and `/metrics` needs the key, and
+   `/health` is on the never-send list), and LM Studio if its greeting needs
+   the key too (its docs say every request does; not checked).
+
+With a key on, the runners whose GETs never answer 401 need none of this:
+KoboldCpp and TGI guard only POSTs, and Ollama, mlx_lm.server, Docker Model
+Runner and NIM have no key.
 
 The process scan has to skip the servers a runner starts for itself: Ollama's
 `llama-server` and `ollama runner` children, Lemonade's llama.cpp children on
@@ -140,6 +172,7 @@ All of these change something or start work, even though they are GETs:
   `/close_session`, and the memory and profiling GETs.
 - **vLLM:** `/health_generate`.
 - **TGI:** `/`, `/health` and `/ping` can run a generation after a failure.
+  This is why the probe sends `GET /info` first on its ports (step 2).
 - **LMDeploy:** `/terminate`, and `/nodes/terminate_all` on its proxy.
 - **llama-swap:** `/unload` (stops every model), `/upstream/<model>/...` and
   the `?model=` GETs (they start one).
@@ -303,7 +336,10 @@ Samples in `ollama/`, all from the run: `api-tags.json`, `api-ps-empty.json`,
 `api-chat.ndjson`, `runner-child-v1-models.json` (the child llama-server's
 `/v1/models`, paths shortened to `/models/blobs/...`) and `headers.txt` (the
 reply headers, without dates). In `api-tags.json` the `parent_model` path comes
-from the model's registry manifest and has its user name replaced.
+from the model's registry manifest and has its user name replaced. The
+`Content-Length` values in `headers.txt` are from the original replies, so
+the one for `/api/tags` (958) is longer than the shortened `api-tags.json`
+(952 bytes).
 
 Sources:
 
@@ -577,9 +613,10 @@ Samples in `llama-server/`: from the run, `v1-models.json`,
 `v1-models-no-alias.json` (the path shortened to `/models/...`),
 `props.json` (`model_path` shortened the same way), `health.json`,
 `slots.json`, `metrics-off.json`, `not-found.json`, `401.json`, `chat.sse` and
-`headers.txt` (the reply headers, without dates); from the code,
-`loading-503.json`, `router-v1-models.json` and `router-props.json` (values
-made up).
+`headers.txt` (the reply headers, without dates; the `Content-Length` values
+are from the original replies, so the one for `/props`, 2346, is longer than
+the shortened `props.json`, 2257 bytes); from the code, `loading-503.json`,
+`router-v1-models.json` and `router-props.json` (values made up).
 
 Sources:
 
