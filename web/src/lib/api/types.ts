@@ -4677,4 +4677,9 @@ export interface Thread {
   project: string;
   tmux?: string;
   pid?: number /* int */;
+  /**
+   * Force says the next Stop sends SIGKILL, as a SIGTERM from one in the
+   * last 10 minutes didn't stop it.
+   */
+  force?: boolean;
 }

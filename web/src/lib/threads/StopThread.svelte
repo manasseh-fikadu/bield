@@ -2,7 +2,7 @@
 	Stop for a thread, for admins: it asks first, naming the thread and its
 	machine, and then has Bield send the process SIGTERM. A thread still
 	running 5 seconds later gets SIGKILL from the next Stop, which then says
-	Force stop.
+	Force stop, as the list does for one that a Stop elsewhere left running.
 -->
 <script lang="ts">
 	import type { Thread } from '#lib/api/types.js';
@@ -21,18 +21,23 @@
 
 	let open = $state(false);
 	let busy = $state(false);
-	let running = $state(false);
-	const label = $derived(running ? 'Force stop' : 'Stop');
+	// Whether the next Stop sends SIGKILL: what the list says, until a Stop
+	// here says otherwise.
+	let force = $derived(t.force ?? false);
+	const label = $derived(force ? 'Force stop' : 'Stop');
 
 	async function run() {
 		busy = true;
 		try {
 			const res = await stopThread(t.deviceId, t.id);
-			running = res.running;
+			const kill = res.signal === 'KILL';
+			force = res.running;
 			toast(
 				res.running
-					? `${t.title} is still running. Stop it again to force it.`
-					: `Stopped ${t.title} on ${machine}`
+					? kill
+						? `${t.title} is still running, even after SIGKILL.`
+						: `${t.title} is still running after SIGTERM. Stop it again to force it.`
+					: `${kill ? 'Force stopped' : 'Stopped'} ${t.title} on ${machine}`
 			);
 			open = false;
 		} catch {
@@ -48,7 +53,7 @@
 		<Button {...props} size="xs">{label}</Button>
 	{/snippet}
 	<p class="text-[13px] text-fg-muted">
-		{#if running}
+		{#if force}
 			Bield sends its process SIGKILL, which ends it at once.
 		{:else}
 			Bield sends its process SIGTERM. If it's still running 5 seconds later, Stop again forces it.

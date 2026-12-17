@@ -3322,4 +3322,7 @@ type Thread struct {
 	Project string `json:"project" bield:"secret"`
 	Tmux    string `json:"tmux,omitempty" bield:"secret"`
 	PID     int    `json:"pid,omitempty" bield:"secret"`
+	// Force says the next Stop sends SIGKILL, as a SIGTERM from one in the
+	// last 10 minutes didn't stop it.
+	Force bool `json:"force,omitempty" bield:"secret"`
 }

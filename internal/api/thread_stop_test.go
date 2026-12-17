@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +86,10 @@ func TestStopThread(t *testing.T) {
 		"4444": {start: "999999", tool: "claude"},
 	}}
 	e.sshd.Handle(m.handle)
+	// An agent, so the list has the laptop's threads.
+	if rec := sendBeat(t, e.h, laptopIP, enrolled(t, e.st, "laptop"), laptopBeat); rec.Code != http.StatusNoContent {
+		t.Fatalf("heartbeat = %d %s", rec.Code, rec.Body)
+	}
 	threadsOn(t, e.opts, "laptop", [2]string{"4242", "123456"},
 		[2]string{"4343", `"Wed Dec 16 10:00:00 2026"`}, [2]string{"4444", "555555"})
 	threadsOn(t, e.opts, store.HubID, [2]string{"77", "1"})
@@ -102,8 +108,30 @@ func TestStopThread(t *testing.T) {
 	if code, res, body := stop("laptop/s2"); code != http.StatusOK || res != (api.ThreadStopResult{Signal: "TERM", Running: true}) {
 		t.Errorf("stop one that ignores SIGTERM = %d %s, want 200 and still running", code, body)
 	}
+	// The list says the next Stop forces it, so the app can say so too.
+	forced := func(ip netip.Addr) []string {
+		t.Helper()
+		var list api.ThreadList
+		get(t, e.h, "/api/threads", ip, &list)
+		var out []string
+		for _, th := range list.Threads {
+			if th.Force {
+				out = append(out, th.DeviceID+"/"+th.ID)
+			}
+		}
+		return out
+	}
+	if got := forced(laptopIP); !slices.Equal(got, []string{"laptop/s2"}) {
+		t.Errorf("threads to force = %q, want laptop/s2", got)
+	}
+	if got := forced(phoneIP); got != nil {
+		t.Errorf("threads to force for a viewer = %q, want none", got)
+	}
 	if code, res, body := stop("laptop/s2"); code != http.StatusOK || res != (api.ThreadStopResult{Signal: "KILL"}) {
 		t.Errorf("stop it again = %d %s, want 200 and SIGKILL", code, body)
+	}
+	if got := forced(laptopIP); got != nil {
+		t.Errorf("threads to force after SIGKILL stopped it = %q, want none", got)
 	}
 	if code, _, body := stop("laptop/s3"); code != http.StatusConflict || !strings.Contains(body, "already ended") {
 		t.Errorf("stop a reused PID = %d %s, want 409 saying the thread already ended", code, body)
@@ -131,10 +159,24 @@ func TestStopThread(t *testing.T) {
 		}
 		msgs = append(msgs, ev.Message)
 	}
-	want := "Force stopped the thread Fix the build 2 on laptop|" +
-		"Sent the thread Fix the build 2 on laptop SIGTERM, and it's still running|" +
-		"Stopped the thread Fix the build 1 on laptop"
+	want := "Force stopped the thread Fix the build 2 (claude · s2) on laptop|" +
+		"Sent the thread Fix the build 2 (claude · s2) on laptop SIGTERM, and it's still running|" +
+		"Stopped the thread Fix the build 1 (claude · s1) on laptop"
 	if got := strings.Join(msgs, "|"); got != want {
 		t.Errorf("events = %q, want %q", got, want)
+	}
+
+	// Titles are for admins only, so a viewer gets the tool and the ID.
+	var seen api.EventList
+	get(t, e.h, "/api/events?kind=process", phoneIP, &seen)
+	msgs = nil
+	for _, ev := range seen.Events {
+		msgs = append(msgs, ev.Message)
+	}
+	want = "Force stopped the thread claude · s2 on laptop|" +
+		"Sent the thread claude · s2 on laptop SIGTERM, and it's still running|" +
+		"Stopped the thread claude · s1 on laptop"
+	if got := strings.Join(msgs, "|"); got != want {
+		t.Errorf("events for a viewer = %q, want %q", got, want)
 	}
 }

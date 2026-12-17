@@ -82,4 +82,5 @@ func hideThreadProject(text string) string { return threadProject.ReplaceAllStri
 
 func (a *Alert) forViewers() { a.Title = hideThreadProject(a.Title) }
 
-func (e *Event) forViewers() { e.Message = hideThreadProject(e.Message) }
+// The title goes first, as it could hold what looks like a project.
+func (e *Event) forViewers() { e.Message = hideThreadProject(hideThreadTitle(e.Message)) }

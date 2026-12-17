@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -29,6 +30,12 @@ const threadEnded = "The thread already ended, so Bield didn't signal its proces
 type sentTerms struct {
 	mu sync.Mutex
 	at map[string]time.Time
+}
+
+// termKey is how sentTerms knows the process of thread t on the device with
+// historyID.
+func termKey(historyID string, t threads.Thread) string {
+	return historyID + "\x00" + t.Tool + "\x00" + t.ID + "\x00" + strconv.Itoa(t.PID) + "\x00" + t.PIDStart
 }
 
 // sent reports whether key got a SIGTERM in the last termKept.
@@ -82,7 +89,7 @@ func (h *handler) stopThread(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusNotFound, ErrorBody{Error: "There's no such thread on " + device})
 		return
 	}
-	key := historyID + "\x00" + t.Tool + "\x00" + t.ID + "\x00" + strconv.Itoa(t.PID) + "\x00" + t.PIDStart
+	key := termKey(historyID, *t)
 	sig := control.Term
 	if h.terms.sent(key, time.Now()) {
 		sig = control.Kill
@@ -101,7 +108,7 @@ func (h *handler) stopThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.terms.set(key, time.Now(), running)
-	title := printable(threadTitle(*t, true))
+	title := threadLabel(*t)
 	msg := "Stopped the thread " + title + " on " + device
 	switch {
 	case running:
@@ -111,4 +118,28 @@ func (h *handler) stopThread(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logAction(r, EventKindProcess, d.ID, msg)
 	h.writeJSON(w, r, http.StatusOK, ThreadStopResult{Signal: string(sig), Running: running})
+}
+
+// threadLabel is how the activity log names a thread: by the title an admin
+// sees, followed by what a viewer sees in brackets, if that's different,
+// which Event.forViewers keeps in its place.
+func threadLabel(t threads.Thread) string {
+	title, short := printable(threadTitle(t, true)), printable(threadTitle(t, false))
+	if title == short {
+		return short
+	}
+	return title + " (" + short + ")"
+}
+
+// stoppedThread matches a thread's label in the activity log's lines about
+// Stop: everything from the start of the title to the last bracketed tool
+// and ID before " on " and the machine, which is all that's left of it for
+// viewers. The title can hold any text, brackets included, so only the last
+// one counts.
+var stoppedThread = regexp.MustCompile(`^(Stopped|Force stopped|Sent) the thread (?s:.*) \(([a-z0-9-]+ · [!-~]{1,8})\)( on )`)
+
+// hideThreadTitle returns text without the title of a thread that Bield
+// stopped, for viewers: titles are for admins only.
+func hideThreadTitle(text string) string {
+	return stoppedThread.ReplaceAllString(text, "$1 the thread $2$3")
 }

@@ -198,6 +198,7 @@ func (h *handler) listThreads(w http.ResponseWriter, r *http.Request) {
 				DeviceID: d.ID, ID: t.ID, Tool: t.Tool, State: t.State,
 				StartedAt: timePtr(t.StartedAt), LastActivityAt: t.LastActivityAt, Stale: v.Stale,
 				Title: title, Project: t.Project, Tmux: t.Tmux, PID: t.PID,
+				Force: admin && h.terms.sent(termKey(key, t), now),
 			})
 		}
 	}
