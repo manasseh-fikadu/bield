@@ -10,7 +10,8 @@ for (const [name, path] of [
 	['checks', '/checks'],
 	['docker', '/docker'],
 	['notifications', '/settings?tab=notifications'],
-	['agents', '/devices/agents']
+	['agents', '/devices/agents'],
+	['threads', '/threads']
 ] as const) {
 	test(name, async ({ page }) => {
 		await open(page, path);

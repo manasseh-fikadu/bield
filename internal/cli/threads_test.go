@@ -129,6 +129,8 @@ func TestRun_threadsStop(t *testing.T) {
 	stop(apitest.LaptopIP, "0a1b", "--yes").want(t, cli.ExitUsage, "", "at least its first 8 characters")
 	stop(apitest.LaptopIP, "12345678", "--yes").want(t, cli.ExitNotFound, "", "no thread has the ID")
 	stop(apitest.PhoneIP, "9f8e7d6c", "--yes").want(t, cli.ExitDenied, "", "")
+	// A viewer is refused even with a prefix two threads share.
+	stop(apitest.PhoneIP, "0a1b2c3d", "--yes").want(t, cli.ExitDenied, "", "only admins can stop a thread")
 	if got := h.signals(); got != "" {
 		t.Fatalf("sent %q before a stop that should go through", got)
 	}

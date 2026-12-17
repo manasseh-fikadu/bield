@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/manasseh-fikadu/bield/internal/api"
@@ -31,7 +32,8 @@ func threadCommands() []*Command {
 			Summary: "stop a thread of a coding tool",
 			What: "<thread> is its ID, or the first 8 or more characters of it, as bield threads lists them. " +
 				"Bield sends its process SIGTERM over SSH, once it has checked the PID is still that thread's, " +
-				"so SSH access to the device must be set up. A thread still running 5 seconds later gets SIGKILL from the next stop.",
+				"so SSH access to the device must be set up. A thread still running 5 seconds later gets SIGKILL from the next stop " +
+				"in the 10 minutes after; a stop after that sends SIGTERM again.",
 			Flags: []Flag{{Name: "device", Arg: "device", Usage: "the device the thread runs on, if its ID is on more than one"}},
 		},
 	}
@@ -129,6 +131,18 @@ func (c *Call) thread(query string) (api.Thread, string, error) {
 	case len(found) == 1:
 		return found[0], names[found[0].DeviceID], nil
 	case len(found) > 1:
+		// A viewer can stop none of them, so the server's refusal comes first.
+		cl, err := c.Client()
+		if err != nil {
+			return api.Thread{}, "", err
+		}
+		me, err := cl.Me(c.Ctx)
+		if err != nil {
+			return api.Thread{}, "", err
+		}
+		if me.Role != api.RoleAdmin {
+			return api.Thread{}, "", &client.Error{Status: http.StatusForbidden, Message: "only admins can stop a thread"}
+		}
 		var list []string
 		for _, t := range found {
 			list = append(list, fmt.Sprintf("%s (%s on %s: %s)", t.ID, t.Tool, names[t.DeviceID], t.Title))

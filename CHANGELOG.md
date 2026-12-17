@@ -6,7 +6,11 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
-- Agent 1.6.0 tells Bield which sessions of Claude Code, Codex, OpenCode and Pi are running on a machine whose AI usage is watched, and whether each is working, waiting or idle, with their titles, which only admins can see. The titles are the first text from a session that leaves the machine. Bield doesn't show them on a page yet, and with **Watch** off the agent sends what 1.5.1 did ([#175](https://github.com/manasseh-fikadu/bield/issues/175)).
+- Agent 1.6.0 tells Bield which sessions of Claude Code, Codex, OpenCode and Pi are running on a machine whose AI usage is watched, and whether each is working, waiting or idle, with their titles, which only admins can see. The titles are the first text from a session that leaves the machine. With **Watch** off the agent sends what 1.5.1 did ([#175](https://github.com/manasseh-fikadu/bield/issues/175)).
+- A **Threads** page lists those sessions on every watched machine, waiting on you first, with search and filters, and `GET /api/threads` returns them. The demo has threads in every state. [The guide](https://manasseh-fikadu.github.io/bield/docs/threads/) says what each tool shows ([#190](https://github.com/manasseh-fikadu/bield/issues/190), [#192](https://github.com/manasseh-fikadu/bield/issues/192), [#194](https://github.com/manasseh-fikadu/bield/issues/194)).
+- A **Thread waiting on you** alert, on by default, for a question unanswered for 2 minutes, or a thread working with no activity for 10 minutes, which is how permission prompts show ([#193](https://github.com/manasseh-fikadu/bield/issues/193)).
+- Admins can **Stop** a thread, with SIGTERM over SSH, and force it with SIGKILL if it's still running ([#199](https://github.com/manasseh-fikadu/bield/issues/199)), and **Open** one that runs in tmux, in the browser terminal at its pane ([#200](https://github.com/manasseh-fikadu/bield/issues/200), [#202](https://github.com/manasseh-fikadu/bield/issues/202)).
+- `bield threads` and `bield threads stop`, and the `threads` and `threads_stop` MCP tools ([#201](https://github.com/manasseh-fikadu/bield/issues/201)).
 
 ## 0.10.2 - 2026-12-16
 
