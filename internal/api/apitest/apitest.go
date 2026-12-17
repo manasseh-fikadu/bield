@@ -8,6 +8,8 @@ package apitest
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"path/filepath"
@@ -116,7 +118,7 @@ func New(tb testing.TB, change ...func(*api.Options)) *Server {
 		Usage:    usage.NewRecorder(st, nil),
 		Checks:   runner,
 		Alerts:   engine,
-		SSH:      ssh.NewManager(ssh.Options{KeyDir: tb.TempDir(), Store: st, Tailnet: snapshot, Dial: tn.Dial}),
+		SSH:      ssh.NewManager(ssh.Options{KeyDir: tb.TempDir(), Store: st, Tailnet: snapshot, Dial: tn.Dial, DialLocal: refuse}),
 		Docker:   fleet,
 		Settings: prefs,
 		Notify:   notify.NewDispatcher(notify.Options{Store: st, Open: engine.Open, Settings: prefs}),
@@ -134,6 +136,14 @@ func New(tb testing.TB, change ...func(*api.Options)) *Server {
 	go func() { _ = srv.Serve(ln) }()
 	tb.Cleanup(func() { _ = srv.Close() })
 	return &Server{Tailnet: tn, Store: st, Alerts: engine, Feed: feed, Checks: runner, Options: opts}
+}
+
+// refuse is how the SSH manager of a test server connects to the machine
+// Bield runs on: not at all, so that no test logs in to a real sshd there.
+// The tailnet's Dial also fails until a test sets a dialer. A test that needs
+// SSH gives the server a manager with its own dialers, as sshtest.Route makes.
+func refuse(_ context.Context, network, addr string) (net.Conn, error) {
+	return nil, fmt.Errorf("apitest: dial %s %s: a test server makes no real connections; set Options.SSH with your own dialers", network, addr)
 }
 
 // Client returns an HTTP client whose requests reach the API as if the device
