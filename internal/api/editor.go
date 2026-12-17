@@ -159,7 +159,6 @@ func (h *handler) installEditor(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			out = editorMessage(err)
 		}
-		h.editorJobs.finish(accessID, err == nil, tail(strings.TrimSpace(out)))
 		switch {
 		case err != nil:
 			e.Level, e.Message = string(EventLevelError), "Installing VS Code on "+name+" failed"
@@ -169,7 +168,9 @@ func (h *handler) installEditor(w http.ResponseWriter, r *http.Request) {
 		default:
 			e.Message = "Installed VS Code (code-server " + res.Version + ") on " + name
 		}
+		// The line goes in first, so whoever sees the install end can read it.
 		h.addEvent(logCtx, e)
+		h.editorJobs.finish(accessID, err == nil, tail(strings.TrimSpace(out)))
 	}()
 	h.writeJSON(w, r, http.StatusAccepted, job)
 }
