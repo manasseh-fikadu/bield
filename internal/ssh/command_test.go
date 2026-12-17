@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -471,12 +472,15 @@ func TestSelectScript_tmux(t *testing.T) {
 		t.Skip("tmux isn't installed")
 	}
 	dir := t.TempDir()
-	tmux := func(args ...string) (string, error) {
-		c := exec.CommandContext(t.Context(), "tmux", append([]string{"-S", filepath.Join(dir, "s")}, args...)...) //nolint:gosec // G204: the test's own tmux.
+	tmuxIn := func(ctx context.Context, args ...string) (string, error) {
+		c := exec.CommandContext(ctx, "tmux", append([]string{"-S", filepath.Join(dir, "s")}, args...)...) //nolint:gosec // G204: the test's own tmux.
 		out, err := c.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	t.Cleanup(func() { _, _ = tmux("kill-server") })
+	tmux := func(args ...string) (string, error) { return tmuxIn(t.Context(), args...) }
+	// Not t.Context(), which is done by the time cleanups run, so the server
+	// would outlive the test.
+	t.Cleanup(func() { _, _ = tmuxIn(context.Background(), "kill-server") })
 	for _, args := range [][]string{
 		{"new-session", "-d", "-s", "work", "-x", "80", "-y", "24"},
 		{"new-window", "-t", "work"},
