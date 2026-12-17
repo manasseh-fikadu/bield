@@ -12,7 +12,7 @@
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with AGENT_VERSION in agent.sh.
-$AgentVersion = '1.5.1'
+$AgentVersion = '1.6.0'
 
 $Mode = 'loop'
 foreach ($a in $args) {
