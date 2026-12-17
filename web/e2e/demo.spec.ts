@@ -263,11 +263,31 @@ test('a viewer sees no titles or projects of threads', async ({ page }, info) =>
 			await expect(main.getByText(hidden, { exact: true })).toHaveCount(0);
 		}
 		await expect(main.getByText(/tmux|main:1\.0/)).toHaveCount(0);
+		await expect(main.getByRole('button', { name: 'Stop' })).toHaveCount(0);
 		expect(problems).toEqual([]);
 	} finally {
 		await page.unroute('**/api/**');
 		await page.request.delete(`/api/tokens/${token.id}`, { headers: { 'x-bield': '1' } });
 	}
+});
+
+test("a thread's Stop asks first, naming it and its machine, and the demo turns it off", async ({
+	page
+}) => {
+	const problems = await visit(page, '/threads');
+	const row = page
+		.getByRole('main')
+		.locator('section')
+		.filter({ hasText: 'MacBook Pro' })
+		.locator('li', { hasText: 'Fix flaky login test' });
+	await row.getByRole('button', { name: 'Stop' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('heading', { name: 'Stop Fix flaky login test?' })).toBeVisible();
+	await expect(dialog.getByText('On MacBook Pro')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Stop' }).click();
+	await expect(page.getByText('Stopping threads is turned off in this demo')).toBeVisible();
+	await expect(dialog).toBeVisible();
+	expect(problems.filter((p) => !p.includes('403'))).toEqual([]);
 });
 
 test('the Docker page lists containers, and its actions are off', async ({ page }) => {

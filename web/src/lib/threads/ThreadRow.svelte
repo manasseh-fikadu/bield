@@ -4,14 +4,18 @@
 	started and last did anything. The project and the tmux pane are only
 	there for admins, since the hub sends them to no one else. A stale thread,
 	whose machine stopped reporting, is greyed and says when it was last seen.
+	Admins get Stop on a thread whose process the hub knows.
 -->
 <script lang="ts">
+	import { page } from '$app/state';
+	import { isAdmin } from '#lib/access.js';
 	import type { Thread } from '#lib/api/types.js';
 	import { toolName } from '#lib/coding/coding.js';
 	import ToolMark from '#lib/coding/ToolMark.svelte';
 	import { ago } from '#lib/format.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import type { Tone } from '#lib/status.js';
+	import StopThread from './StopThread.svelte';
 	import { quietMinutes, stateLabels, type ThreadState } from './threads.js';
 
 	interface Props {
@@ -19,9 +23,11 @@
 		/** When its machine last reported, for a stale thread. */
 		seenAt?: string;
 		now?: number;
+		/** The name of its machine, for Stop. */
+		machine?: string;
 	}
 
-	let { thread: t, seenAt, now = Date.now() }: Props = $props();
+	let { thread: t, seenAt, now = Date.now(), machine }: Props = $props();
 
 	const tones: Record<ThreadState, Tone> = { waiting: 'amber', working: 'blue', idle: 'gray' };
 	const tone = $derived(tones[t.state as ThreadState] ?? 'gray');
@@ -57,6 +63,9 @@
 	<span class="flex shrink-0 items-center gap-3 pl-4 sm:pl-0">
 		{#if quiet}
 			<span class="text-[12px] text-fg-subtle">quiet {quiet} min</span>
+		{/if}
+		{#if t.pid && isAdmin(page.data.me)}
+			<StopThread thread={t} machine={machine ?? t.deviceId} />
 		{/if}
 		<Badge {tone} class={t.state === 'waiting' ? 'font-semibold' : undefined}>{label}</Badge>
 		<span class="w-28 text-right text-[12px] text-fg-faint">

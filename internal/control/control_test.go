@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +36,7 @@ func newMachine(t *testing.T, fakes map[string]string, env ...string) *machine {
 		t.Skip("the tests run the scripts on Linux")
 	}
 	m := &machine{t: t, bin: t.TempDir(), fake: t.TempDir()}
-	for _, tool := range []string{"sh", "cat", "sed", "awk", "getconf", "tr", "ps", "kill"} {
+	for _, tool := range []string{"sh", "cat", "sed", "awk", "getconf", "tr", "ps", "kill", "sleep"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			continue
@@ -268,6 +270,124 @@ func TestSend_sudo(t *testing.T) {
 	if err := Send(t.Context(), m, "box", Process{PID: 1, Name: strings.TrimSpace(string(comm))}, Term); !errors.Is(err, ErrNoSudo) {
 		t.Errorf("Send to PID 1 without sudo = %v, want ErrNoSudo", err)
 	}
+}
+
+// startThread starts a process that runs as a thread of claude would, by
+// that name, and returns it, its start in clock ticks, and a channel that
+// says how it ended. With ignoreTerm, it ignores SIGTERM.
+func startThread(t *testing.T, ignoreTerm bool) (*exec.Cmd, string, <-chan error) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "sleep", "60")
+	if ignoreTerm {
+		cmd = exec.CommandContext(t.Context(), "sh", "-c", "trap '' TERM; while :; do sleep 1; done")
+	}
+	cmd.Args[0] = "claude"
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	procs, pid := os.DirFS("/proc"), strconv.Itoa(cmd.Process.Pid)
+	stat, err := fs.ReadFile(procs, pid+"/stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(stat), ") ")
+	ticks := strings.Fields(after)[19]
+	for ignoreTerm {
+		// SIGTERM is bit 15 of SigIgn once the trap has run.
+		status, _ := fs.ReadFile(procs, pid+"/status")
+		_, ign, _ := strings.Cut(string(status), "SigIgn:\t")
+		if mask, err := strconv.ParseUint(ign[:min(16, len(ign))], 16, 64); err == nil && mask&(1<<14) != 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return cmd, ticks, done
+}
+
+func TestStopThread(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		ps   bool
+		sig  Signal
+		want string
+	}{
+		{name: "term", sig: Term, want: "terminated"},
+		{name: "kill", sig: Kill, want: "killed"},
+		{name: "term, by the start ps shows", ps: true, sig: Term, want: "terminated"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t, map[string]string{"id": fakeID})
+			cmd, start, done := startThread(t, false)
+			if tt.ps {
+				res, err := m.Exec(t.Context(), "box", `LC_ALL=C ps -o lstart= -p "$1"`, strconv.Itoa(cmd.Process.Pid))
+				if err != nil || res.Code != 0 {
+					t.Skip("no ps with lstart")
+				}
+				start = strings.Join(strings.Fields(string(res.Stdout)), " ")
+			}
+			p := ThreadProcess{PID: cmd.Process.Pid, Start: start, Tool: "claude"}
+			if err := StopThread(t.Context(), m, "box", p, tt.sig, 5*time.Second); err != nil {
+				t.Fatalf("StopThread = %v", err)
+			}
+			waitSignal(t, done, tt.want)
+		})
+	}
+}
+
+func TestStopThread_refuses(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, map[string]string{"id": fakeID})
+	cmd, start, done := startThread(t, false)
+	pid := cmd.Process.Pid
+	n, _ := strconv.Atoi(start)
+
+	for _, tt := range []struct {
+		name string
+		p    ThreadProcess
+		want error
+	}{
+		{"another start: the PID was reused", ThreadProcess{PID: pid, Start: strconv.Itoa(n + 1), Tool: "claude"}, ErrChanged},
+		{"another start, as ps shows it", ThreadProcess{PID: pid, Start: "Mon Jan  1 00:00:00 2024", Tool: "claude"}, ErrChanged},
+		{"another tool", ThreadProcess{PID: pid, Start: start, Tool: "codex"}, ErrChanged},
+		{"no start", ThreadProcess{PID: pid, Tool: "claude"}, ErrChanged},
+		{"PID 1", ThreadProcess{PID: 1, Start: start, Tool: "claude"}, ErrChanged},
+	} {
+		if err := StopThread(t.Context(), m, "box", tt.p, Term, time.Second); !errors.Is(err, tt.want) {
+			t.Errorf("%s: StopThread = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the thread ended with %v, want it still running", err)
+	default:
+	}
+
+	gone := exec.CommandContext(t.Context(), "true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "true"}, Term, time.Second); !errors.Is(err, ErrGone) {
+		t.Errorf("StopThread on a process that ended = %v, want ErrGone", err)
+	}
+}
+
+func TestStopThread_stillRunning(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, map[string]string{"id": fakeID})
+	cmd, start, done := startThread(t, true)
+	p := ThreadProcess{PID: cmd.Process.Pid, Start: start, Tool: "claude"}
+	if err := StopThread(t.Context(), m, "box", p, Term, time.Second); !errors.Is(err, ErrStillRunning) {
+		t.Fatalf("StopThread with SIGTERM = %v, want ErrStillRunning", err)
+	}
+	if err := StopThread(t.Context(), m, "box", p, Kill, 5*time.Second); err != nil {
+		t.Fatalf("StopThread with SIGKILL = %v", err)
+	}
+	waitSignal(t, done, "killed")
 }
 
 func TestSameName(t *testing.T) {

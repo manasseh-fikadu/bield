@@ -40,6 +40,9 @@ var (
 	// ErrChanged is a PID that belongs to another process than the one
 	// Bield saw.
 	ErrChanged = errors.New("the PID belongs to another process now")
+	// ErrStillRunning is a process that got the signal and hadn't ended
+	// when Bield stopped waiting.
+	ErrStillRunning = errors.New("the process is still running")
 	// ErrBadUnit is a unit's name that systemctl wouldn't take as it is.
 	ErrBadUnit = errors.New("a unit's name is letters, digits and :_.\\@- only")
 	// ErrBadUser is a user's name that can't be one.
@@ -129,6 +132,7 @@ const (
 	codeChanged  = 91
 	codeNoSudo   = 92
 	codeNoSystem = 93
+	codeRunning  = 94
 )
 
 // unitScript runs systemctl $2 on unit $1, as a system unit, or if $3 names
@@ -271,6 +275,88 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 		return ErrChanged
 	case codeNoSudo:
 		return ErrNoSudo
+	}
+	return failure("kill -"+string(sig)+" "+pid, res)
+}
+
+// A ThreadProcess is the process of a coding tool's thread, as the agent
+// reported it.
+type ThreadProcess struct {
+	PID int
+	// Start is when the process started, as the agent read it: in clock
+	// ticks since boot from /proc, or else as ps shows it.
+	Start string
+	// Tool is the name of the tool's program, such as claude.
+	Tool string
+}
+
+// threadScript sends signal $4 to process $1 if it's still the thread's: it
+// started at $2, read as the agent reads it, and its program is called $3.
+// Then it waits up to $5 seconds for the process to end. A zombie has ended.
+const threadScript = `pid=$1 want=$2 tool=$3 sig=$4 wait=$5
+look() {
+	case $want in
+	*[!0-9]*) st=$(LC_ALL=C ps -o state= -o lstart= -p "$pid" 2>/dev/null |
+		awk 'NR == 1 { s = $1; $1 = ""; sub(/^ /, ""); print s " " $0 }') ;;
+	*) st=$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | awk '{ print $1 " " $20 }') ;;
+	esac
+	state=${st%% *}
+	[ -n "$st" ] && [ "${state#Z}" = "$state" ] && [ "${st#* }" = "$want" ]
+}
+[ -r "/proc/$pid/stat" ] || [ -n "$(LC_ALL=C ps -o pid= -p "$pid" 2>/dev/null)" ] || exit 90
+look || exit 91
+if [ -r "/proc/$pid/cmdline" ]; then
+	args=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)
+else
+	args=$(LC_ALL=C ps -o args= -p "$pid" 2>/dev/null)
+fi
+arg0=$(printf '%s\n' "$args" | awk 'NR == 1 { print $1 }')
+[ "${arg0##*/}" = "$tool" ] || exit 91
+signal() {
+	kill -s "$sig" "$pid" 2>/dev/null && return
+	look || exit 0
+	[ "$(id -u)" = 0 ] && { kill -s "$sig" "$pid" || exit; return; }
+	command -v sudo >/dev/null 2>&1 || exit 92
+	sudo -n kill -s "$sig" "$pid" || exit
+}
+signal
+i=0
+while [ "$i" -lt "$wait" ]; do
+	sleep 1
+	look || exit 0
+	i=$((i + 1))
+done
+exit 94
+`
+
+// StopThread sends a signal to the process of a thread on a device, once it
+// has checked that the PID is still that process: that it started when the
+// agent said and runs the tool. Then it waits up to wait for it to end. It
+// returns ErrGone or ErrChanged if the PID isn't the thread's anymore, and
+// ErrStillRunning if it hadn't ended in time.
+func StopThread(ctx context.Context, r Remote, deviceID string, p ThreadProcess, sig Signal, wait time.Duration) error {
+	if p.PID <= 1 || p.Start == "" || p.Tool == "" {
+		return ErrChanged
+	}
+	if sig != Term && sig != Kill {
+		return fmt.Errorf("control: no signal %q", sig)
+	}
+	pid := strconv.Itoa(p.PID)
+	res, err := r.Exec(ctx, deviceID, threadScript, pid, p.Start, p.Tool, string(sig), strconv.Itoa(int(wait/time.Second)))
+	if err != nil {
+		return err
+	}
+	switch res.Code {
+	case 0:
+		return nil
+	case codeGone:
+		return ErrGone
+	case codeChanged:
+		return ErrChanged
+	case codeNoSudo:
+		return ErrNoSudo
+	case codeRunning:
+		return ErrStillRunning
 	}
 	return failure("kill -"+string(sig)+" "+pid, res)
 }

@@ -67,6 +67,7 @@ var demoRefusals = []demoRefusal{
 		"POST /api/devices/{id}/services/restart",
 		"POST /api/devices/{id}/processes/{pid}/stop",
 	}},
+	{"Stopping threads is", []string{"POST /api/threads/{device}/{id}/stop"}},
 	{"Starting, stopping and restarting containers is", []string{
 		"POST /api/devices/{id}/docker/containers/{cid}/start",
 		"POST /api/devices/{id}/docker/containers/{cid}/stop",

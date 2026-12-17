@@ -1217,6 +1217,16 @@ type ProcessStopResult struct {
 	Signal string `json:"signal"`
 }
 
+// ThreadStopResult is the response to POST /api/threads/{device}/{id}/stop.
+type ThreadStopResult struct {
+	// Signal is the signal Bield sent: "TERM", or "KILL" to a thread that a
+	// SIGTERM didn't stop.
+	Signal string `json:"signal"`
+	// Running says the thread was still running 5 seconds later, so the
+	// next Stop sends SIGKILL.
+	Running bool `json:"running"`
+}
+
 // UsageTotal sums up every process on a device.
 type UsageTotal struct {
 	CPU   float64 `json:"cpu"`

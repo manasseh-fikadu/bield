@@ -184,6 +184,7 @@ func (h *handler) routes(rt *router) {
 	// The live threads of the coding tools, whose titles, projects, tmux
 	// sessions and processes are for admins, as project names are.
 	rt.read("GET /api/threads", viewers, h.listThreads)
+	rt.write("POST /api/threads/{device}/{id}/stop", h.stopThread)
 	rt.write("DELETE /api/devices/{id}/agent", h.revokeAgent)
 	rt.write("POST /api/devices/{id}/agent/install", h.installAgent)
 	rt.write("POST /api/devices/{id}/agent/uninstall", h.uninstallAgent)
@@ -355,6 +356,8 @@ type handler struct {
 	diskScans diskScans
 	// limits keep a machine from calling the routes for agents in a loop.
 	limits limits
+	// terms are the threads a Stop sent SIGTERM that still run.
+	terms sentTerms
 }
 
 func (h *handler) health(w http.ResponseWriter, r *http.Request) {

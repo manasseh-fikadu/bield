@@ -23,6 +23,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/ssh/sshtest"
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/tailnet/tailnettest"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 )
 
 // sshEnv is the API on the test tailnet, where alice's laptop is a Mac
@@ -58,7 +59,7 @@ func newSSHEnv(t *testing.T, st *store.Store, stopping <-chan struct{}) *sshEnv 
 	e := &sshEnv{tn: tn, st: st, sshd: sshtest.New()}
 	tn.SetDialer(sshtest.Route(map[string]*sshtest.Server{laptopIP.String(): e.sshd}))
 	t.Cleanup(e.sshd.Close)
-	e.opts = withStore(t, tn, st, api.Options{Stopping: stopping})
+	e.opts = withStore(t, tn, st, api.Options{Stopping: stopping, Threads: threads.NewStore()})
 	t.Cleanup(func() {
 		// Run closes every connection when it stops.
 		ctx, cancel := context.WithCancel(context.Background())

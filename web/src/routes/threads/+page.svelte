@@ -241,7 +241,7 @@
 					{#if threads.length}
 						<ul class="divide-y divide-line">
 							{#each threads as t (`${t.tool}:${t.id}`)}
-								<ThreadRow thread={t} seenAt={d.lastReport} {now} />
+								<ThreadRow thread={t} seenAt={d.lastReport} {now} machine={d.name} />
 							{/each}
 						</ul>
 					{:else}

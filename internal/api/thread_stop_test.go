@@ -1,0 +1,140 @@
+package api_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/api"
+	"github.com/manasseh-fikadu/bield/internal/ssh/sshtest"
+	"github.com/manasseh-fikadu/bield/internal/store"
+)
+
+// threadProc is a process on the fake machine: when it started, its
+// program, and whether it ignores SIGTERM.
+type threadProc struct {
+	start, tool string
+	ignoresTerm bool
+}
+
+// threadMachine answers the script that stops a thread as a machine would,
+// with the processes in procs, and keeps the signals it sent.
+type threadMachine struct {
+	mu    sync.Mutex
+	procs map[string]threadProc
+	sent  []string
+}
+
+func (m *threadMachine) handle(x *sshtest.Exec) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if x.Pty != nil || !strings.Contains(x.Command, "lstart") {
+		return 0
+	}
+	// pid, start, tool, signal and how long to wait.
+	a := strings.Split(strings.Trim(x.Command[strings.LastIndex(x.Command, " sh ")+4:], "'"), "' '")
+	p, ok := m.procs[a[0]]
+	switch {
+	case !ok:
+		return 90
+	case p.start != a[1] || p.tool != a[2]:
+		return 91
+	}
+	m.sent = append(m.sent, "kill -"+a[3]+" "+a[0])
+	if a[3] == "TERM" && p.ignoresTerm {
+		return 94
+	}
+	delete(m.procs, a[0])
+	return 0
+}
+
+func (m *threadMachine) signals() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.sent...)
+}
+
+// threadsOn reports threads as a device's agent does, one to each pid and
+// start, as s1, s2 and so on.
+func threadsOn(t *testing.T, opts api.Options, historyID string, procs ...[2]string) {
+	t.Helper()
+	var list []string
+	for i, p := range procs {
+		list = append(list, fmt.Sprintf(`{"id":"s%d","tool":"claude","state":"working","title":"Fix the build %d","startedAt":%d,"lastActivityAt":%d,"pid":%s,"pidStart":%s}`,
+			i+1, i+1, time.Now().Unix(), time.Now().Unix(), p[0], p[1]))
+	}
+	body := `{"v":1,"threads":[` + strings.Join(list, ",") + `],"leftOut":0}`
+	if _, err := opts.Threads.Report(historyID, []byte(body), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStopThread(t *testing.T) {
+	t.Parallel()
+	e := newSSHEnv(t, testStore(t), nil)
+	e.setUp(t)
+	m := &threadMachine{procs: map[string]threadProc{
+		"4242": {start: "123456", tool: "claude"},
+		"4343": {start: "Wed Dec 16 10:00:00 2026", tool: "claude", ignoresTerm: true},
+		// The thread's PID now belongs to a process that started later.
+		"4444": {start: "999999", tool: "claude"},
+	}}
+	e.sshd.Handle(m.handle)
+	threadsOn(t, e.opts, "laptop", [2]string{"4242", "123456"},
+		[2]string{"4343", `"Wed Dec 16 10:00:00 2026"`}, [2]string{"4444", "555555"})
+	threadsOn(t, e.opts, store.HubID, [2]string{"77", "1"})
+
+	stop := func(id string) (int, api.ThreadStopResult, string) {
+		t.Helper()
+		var res api.ThreadStopResult
+		rec := send(t, e.h, http.MethodPost, "/api/threads/"+id+"/stop", laptopIP, "")
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res, rec.Body.String()
+	}
+
+	if code, res, body := stop("laptop/s1"); code != http.StatusOK || res != (api.ThreadStopResult{Signal: "TERM"}) {
+		t.Errorf("stop = %d %s, want 200 and SIGTERM", code, body)
+	}
+	if code, res, body := stop("laptop/s2"); code != http.StatusOK || res != (api.ThreadStopResult{Signal: "TERM", Running: true}) {
+		t.Errorf("stop one that ignores SIGTERM = %d %s, want 200 and still running", code, body)
+	}
+	if code, res, body := stop("laptop/s2"); code != http.StatusOK || res != (api.ThreadStopResult{Signal: "KILL"}) {
+		t.Errorf("stop it again = %d %s, want 200 and SIGKILL", code, body)
+	}
+	if code, _, body := stop("laptop/s3"); code != http.StatusConflict || !strings.Contains(body, "already ended") {
+		t.Errorf("stop a reused PID = %d %s, want 409 saying the thread already ended", code, body)
+	}
+	if code, _, body := stop("bield/s1"); code != http.StatusConflict || !strings.Contains(body, "SSH access isn't set up") {
+		t.Errorf("stop with no SSH = %d %s, want 409 saying SSH isn't set up", code, body)
+	}
+	for _, id := range []string{"laptop/nope", "nope/s1"} {
+		if code, _, body := stop(id); code != http.StatusNotFound {
+			t.Errorf("stop %s = %d %s, want 404", id, code, body)
+		}
+	}
+	m.procs["4242"] = threadProc{start: "123456", tool: "claude"}
+	if rec := send(t, e.h, http.MethodPost, "/api/threads/laptop/s1/stop", phoneIP, ""); rec.Code != http.StatusForbidden {
+		t.Errorf("stop as a viewer = %d, want 403", rec.Code)
+	}
+
+	if got, want := strings.Join(m.signals(), "|"), "kill -TERM 4242|kill -TERM 4343|kill -KILL 4343"; got != want {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	var msgs []string
+	for _, ev := range e.events(t, api.EventKindProcess) {
+		if ev.Actor != alice || ev.DeviceID != "laptop" {
+			t.Errorf("event %+v, want one by alice about the laptop", ev)
+		}
+		msgs = append(msgs, ev.Message)
+	}
+	want := "Force stopped the thread Fix the build 2 on laptop|" +
+		"Sent the thread Fix the build 2 on laptop SIGTERM, and it's still running|" +
+		"Stopped the thread Fix the build 1 on laptop"
+	if got := strings.Join(msgs, "|"); got != want {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
