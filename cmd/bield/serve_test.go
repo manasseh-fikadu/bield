@@ -483,6 +483,19 @@ func TestServe_demo(t *testing.T) {
 	if code, body := get(t, client, url[1]+"/api/events"); code != http.StatusOK || !strings.Contains(body, "Garage Pi went offline") {
 		t.Errorf("GET /api/events = %d %q, want the demo's log", code, body)
 	}
+	// Its coding tools have threads in every state, and one machine's are
+	// stale.
+	code, body = get(t, client, url[1]+"/api/threads")
+	var list api.ThreadList
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
+		t.Fatalf("GET /api/threads = %d %q, want the demo's threads", code, body)
+	}
+	if c := list.Counts; c.Working == 0 || c.Waiting == 0 || c.Idle == 0 || c.Machines < 2 {
+		t.Errorf("thread counts = %+v, want threads in every state on machines that report", c)
+	}
+	if !slices.ContainsFunc(list.Devices, func(d api.ThreadDevice) bool { return d.Stale }) {
+		t.Errorf("thread devices = %+v, want a stale one", list.Devices)
+	}
 	// Terminals need a real machine.
 	code, body = get(t, client, url[1]+"/api/devices/anything/terminal/sessions")
 	if code != http.StatusForbidden || !strings.Contains(body, "turned off in this demo") {

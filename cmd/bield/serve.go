@@ -36,6 +36,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/systemd"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 	"github.com/manasseh-fikadu/bield/internal/usage"
 	"github.com/manasseh-fikadu/bield/web"
 )
@@ -284,6 +285,9 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			}
 		}
 	}
+	// The live threads of the coding tools, which agents report to the API
+	// and the demo's made-up ones to the store.
+	threadStore := threads.NewStore()
 	feedOpts := api.FeedOptions{
 		Version:        buildVersion(),
 		Releases:       releases,
@@ -307,7 +311,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		host := world.Host()
 		host.SetWindow(cpuWindow)
 		wg.Go(func() { world.Run(ctx) })
-		wg.Go(func() { world.Report(ctx, demo.Sinks{Agents: registry, Usage: recorder}) })
+		wg.Go(func() { world.Report(ctx, demo.Sinks{Agents: registry, Usage: recorder, Threads: threadStore}) })
 		feedOpts.Host, feedOpts.HostChanged = host.Reading, host.Changes()
 	case hostmetrics.Supported:
 		// Tests build a Config by hand, without the default.
@@ -392,6 +396,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Feed:     feed,
 		Store:    st,
 		Agents:   registry,
+		Threads:  threadStore,
 		Usage:    recorder,
 		Checks:   runner,
 		Alerts:   engine,

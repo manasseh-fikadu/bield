@@ -11,6 +11,7 @@ import (
 	"github.com/manasseh-fikadu/bield/agent"
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/store"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 	"github.com/manasseh-fikadu/bield/internal/usage"
 )
 
@@ -20,8 +21,9 @@ const agentEvery = 15 * time.Second
 // Sinks is where the machines report to, which Bield's pieces take as they
 // do from a real agent's request.
 type Sinks struct {
-	Agents *agents.Registry
-	Usage  *usage.Recorder
+	Agents  *agents.Registry
+	Usage   *usage.Recorder
+	Threads *threads.Store
 }
 
 // counters are a machine's network counters, which only go up.
@@ -92,6 +94,7 @@ func (d *Demo) reportHub(ctx context.Context, s Sinks) {
 
 // send makes machine m's agent report what the machine was doing at now.
 func (d *Demo) send(ctx context.Context, s Sinks, m *machine, now time.Time) {
+	d.sendThreads(s.Threads, m, now)
 	var hb agents.Heartbeat
 	if err := json.Unmarshal(d.heartbeat(m, now), &hb); err != nil {
 		d.log.Error("read a made-up heartbeat", "machine", m.host, "error", err)
