@@ -417,7 +417,7 @@ func TestEnrollmentCode(t *testing.T) {
 		t.Fatalf("POST /api/agent/enroll = %d %s, want a secret", rec.Code, rec.Body)
 	}
 	if rec := sendBeat(t, h, serverIP, secret.Secret, laptopBeat); rec.Code != http.StatusOK {
-		t.Errorf("a heartbeat with the secret = %d %s, want 204", rec.Code, rec.Body)
+		t.Errorf("a heartbeat with the secret = %d %s, want 200", rec.Code, rec.Body)
 	}
 
 	// Only admins make codes.

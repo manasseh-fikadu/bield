@@ -146,6 +146,24 @@ func TestInference_hub(t *testing.T) {
 		t.Errorf("Bield kept a report of its own machine from an agent: %v", reports)
 	}
 
+	// With coding on, the hub takes its agent's heartbeats, and they ask
+	// for a report as anyone else's do.
+	if err := st.SetCoding(t.Context(), store.HubID, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ beat, want string }{
+		{beatFinding(""), `{"coding":{"enabled":true},"inference":{"enabled":true,"report":true}}`},
+		{beatFinding("0123"), `{"coding":{"enabled":true},"inference":{"enabled":true,"report":true}}`},
+		{beatFinding(runnersHash(runnersReport)), `{"coding":{"enabled":true},"inference":{"enabled":true}}`},
+	} {
+		if rec := sendBeat(t, h, bieldIP, secret, tt.beat); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != tt.want {
+			t.Errorf("heartbeat %s = %d %s, want 200 %s", tt.beat, rec.Code, rec.Body, tt.want)
+		}
+	}
+	if err := st.SetCoding(t.Context(), store.HubID, false); err != nil {
+		t.Fatal(err)
+	}
+
 	findRunners(t, opts, false)
 	if rec := sendAs(t, h, http.MethodPost, "/api/agent/inference", bieldIP, secret, runnersReport); rec.Code != http.StatusConflict ||
 		!strings.Contains(rec.Body.String(), `"inference":{"enabled":false}`) {

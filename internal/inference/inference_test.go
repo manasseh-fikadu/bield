@@ -60,6 +60,10 @@ func TestReport_clean(t *testing.T) {
 			`","process":"` + strings.Repeat("p", maxName) + `","unit":"` + strings.Repeat("u", maxName) + `","container":"` + strings.Repeat("c", maxName) +
 			`","models":[` + models(MaxModels-1) + `,{"id":"` + strings.Repeat("é", maxID) + `"}]}]}`},
 		{name: "no runners", body: `{"v":1,"runners":[]}`, want: []Runner{}},
+		{name: "a kind from a newer agent", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm-next","status":"up","models":[{"id":"m"}]}]}`,
+			want: []Runner{{Port: 8000, Kind: OpenAI, Status: Up, Models: []Model{{ID: "m"}}, Last: Event{EventFound, now}}}},
+		{name: "a model type from a newer agent", body: model(`,"type":"audio"`),
+			want: []Runner{{Port: 11434, Kind: "ollama", Status: Up, Models: []Model{{ID: "llama3.2:3b", Type: TypeUnknown}}, Last: Event{EventFound, now}}}},
 
 		{name: "not JSON", body: `{"v":1,`, wantErr: "can't read"},
 		{name: "a port that's text", body: `{"v":1,"runners":[{"port":"11434","kind":"ollama","status":"up","models":[]}]}`, wantErr: "can't read"},
@@ -69,7 +73,7 @@ func TestReport_clean(t *testing.T) {
 		{name: "no port", body: `{"v":1,"runners":[{"kind":"ollama","status":"up","models":[]}]}`, wantErr: "port 0"},
 		{name: "a port too high", body: runner(`,"port":65536`), wantErr: "port 65536"},
 		{name: "a port twice", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm","status":"up","models":[]},{"port":8000,"kind":"nim","status":"up","models":[]}]}`, wantErr: "twice"},
-		{name: "a proxy", body: runner(`,"kind":"litellm"`), wantErr: `kind "litellm"`},
+		{name: "a kind from a newer agent, with a status Bield doesn't know", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm-next","status":"busy","models":[]}]}`, wantErr: "status"},
 		{name: "no kind", body: `{"v":1,"runners":[{"port":1234,"status":"up","models":[]}]}`, wantErr: "kind"},
 		{name: "an unknown status", body: runner(`,"status":"busy"`), wantErr: "status"},
 		{name: "no status", body: `{"v":1,"runners":[{"port":1234,"kind":"lmstudio","models":[]}]}`, wantErr: "status"},
@@ -88,7 +92,6 @@ func TestReport_clean(t *testing.T) {
 		{name: "a model ID with a tab", body: model(`,"id":"llama\t3"`), wantErr: "no ID"},
 		{name: "a model twice", body: runner(`,"models":[{"id":"a"},{"id":"a"}]`), wantErr: "twice"},
 		{name: "an unknown model state", body: model(`,"state":"warm"`), wantErr: "state"},
-		{name: "an unknown model type", body: model(`,"type":"audio"`), wantErr: "type"},
 		{name: "a negative size", body: model(`,"size":-1`), wantErr: "size"},
 		{name: "a long quant", body: model(`,"quant":"` + strings.Repeat("q", maxName+1) + `"`), wantErr: "quant"},
 	} {

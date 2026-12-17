@@ -52,8 +52,16 @@ var Kinds = []string{
 	OpenAI,
 }
 
-// OpenAI is the kind of a runner the agent can't name.
+// OpenAI is the kind of a runner the agent can't name, and of one whose
+// kind this version of Bield doesn't know.
 const OpenAI = "openai"
+
+// TypeUnknown is the type of a model the agent can't tell, and of one whose
+// type this version of Bield doesn't know.
+const TypeUnknown = "unknown"
+
+// modelTypes are the model types Bield knows.
+var modelTypes = []string{"text", "vision", "embedding", "image", TypeUnknown}
 
 // A runner's states.
 const (
@@ -90,7 +98,10 @@ type Beat struct {
 //	  "models":[{"id":"llama3.2:3b","state":"loaded|available","type":"text|vision|embedding|image|unknown","ctx","size","quant"}]}],
 //	  "leftOut":0}
 //
-// Every field but port, kind, status and models can be left out. leftOut is
+// Every field but port, kind, status and models can be left out. A kind or
+// type Bield doesn't know is kept as openai or unknown, so that a newer agent
+// is never refused by an older Bield; any other field it can't take refuses
+// the whole report. leftOut is
 // how many runners the agent left out to send at most MaxRunners.
 type Report struct {
 	V       int `json:"v"`
@@ -343,8 +354,8 @@ func (rep Report) clean() ([]Runner, error) {
 			return nil, bad("port %d isn't 1-65535", r.Port)
 		case ports[r.Port]:
 			return nil, bad("port %d is in the report twice", r.Port)
-		case !slices.Contains(Kinds, r.Kind):
-			return nil, bad("kind %q isn't a runner Bield knows", cut(r.Kind))
+		case r.Kind == "":
+			return nil, bad("has no kind")
 		case r.Status != Up && r.Status != NeedsKey && r.Status != Stopped && r.Status != Failed:
 			return nil, bad("status %q isn't up, needs-key, stopped or error", cut(r.Status))
 		case r.Bind != "" && r.Bind != "loopback" && r.Bind != "all":
@@ -366,8 +377,16 @@ func (rep Report) clean() ([]Runner, error) {
 			}
 		}
 		ports[r.Port] = true
+		kind := r.Kind
+		if !slices.Contains(Kinds, kind) {
+			// A kind from a newer agent: keeping the runner as one that
+			// answers like OpenAI, rather than refusing the report, means a
+			// newer agent never blanks its machine on an older Bield. Agents
+			// still send only Kinds.
+			kind = OpenAI
+		}
 		run := Runner{
-			Port: int(r.Port), Bind: r.Bind, Kind: r.Kind, Version: r.Version, Status: r.Status, Error: r.Error,
+			Port: int(r.Port), Bind: r.Bind, Kind: kind, Version: r.Version, Status: r.Status, Error: r.Error,
 			PID: int(r.PID), Process: r.Process, Unit: r.Unit, UnitUser: r.UnitUser, Container: r.Container,
 			Models: make([]Model, 0, len(r.Models)),
 		}
@@ -380,15 +399,19 @@ func (rep Report) clean() ([]Runner, error) {
 				return nil, bad("model %q is in the report twice", cut(m.ID))
 			case m.State != "" && m.State != "loaded" && m.State != "available":
 				return nil, bad("model %d has state %q, not loaded or available", j, cut(m.State))
-			case m.Type != "" && !slices.Contains([]string{"text", "vision", "embedding", "image", "unknown"}, m.Type):
-				return nil, bad("model %d has type %q, not text, vision, embedding, image or unknown", j, cut(m.Type))
 			case m.Ctx < 0 || m.Size < 0:
 				return nil, bad("model %d has a negative ctx or size", j)
 			case !text(m.Quant, maxName):
 				return nil, bad("model %d has a quant that isn't printable text of at most %d characters", j, maxName)
 			}
 			ids[m.ID] = true
-			run.Models = append(run.Models, Model{ID: m.ID, State: m.State, Type: m.Type, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant})
+			typ := m.Type
+			if typ != "" && !slices.Contains(modelTypes, typ) {
+				// A type from a newer agent, kept for the same reason as a
+				// kind.
+				typ = TypeUnknown
+			}
+			run.Models = append(run.Models, Model{ID: m.ID, State: m.State, Type: typ, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant})
 		}
 		out = append(out, run)
 	}
