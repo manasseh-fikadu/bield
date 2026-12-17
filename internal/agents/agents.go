@@ -62,6 +62,9 @@ type Heartbeat struct {
 	// Threads is the states of the coding tools' live threads, which package
 	// threads reads. Agents older than threads leave it out.
 	Threads json.RawMessage `json:"threads"`
+	// Inference is the hash of the last report of model runners, which
+	// package inference reads. It's there only while finding them is on.
+	Inference json.RawMessage `json:"inference"`
 }
 
 type metrics struct {

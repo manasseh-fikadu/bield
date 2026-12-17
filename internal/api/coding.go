@@ -33,12 +33,13 @@ type codingFlag struct {
 	Enabled bool `json:"enabled"`
 }
 
-// heartbeatReply is what Bield answers a heartbeat with when the device's
-// coding tools are watched. If they're not, it answers 204, as it always did.
-// Threads is there only if the heartbeat had a "threads" field.
+// heartbeatReply is what Bield answers a heartbeat with. Coding is there only
+// when the device's coding tools are watched, and Threads only then if the
+// heartbeat had a "threads" field. Inference is always there.
 type heartbeatReply struct {
-	Coding  codingFlag     `json:"coding"`
-	Threads *threadsAnswer `json:"threads,omitempty"`
+	Coding    *codingFlag     `json:"coding,omitempty"`
+	Threads   *threadsAnswer  `json:"threads,omitempty"`
+	Inference inferenceAnswer `json:"inference"`
 }
 
 // codingEnabled reports whether a device's coding tools are watched. If Bield

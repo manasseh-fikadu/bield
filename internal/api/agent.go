@@ -76,13 +76,11 @@ func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		h.opts.Usage.Record(r.Context(), historyID, s)
 	}
 	h.log.Debug("took a heartbeat", "device", d.ID)
+	reply := heartbeatReply{Inference: h.takeInference(r, historyID, hb.Inference)}
 	if h.codingEnabled(r, historyID) {
-		h.writeJSON(w, r, http.StatusOK, heartbeatReply{
-			Coding: codingFlag{Enabled: true}, Threads: h.takeThreads(historyID, hb.Threads),
-		})
-		return
+		reply.Coding, reply.Threads = &codingFlag{Enabled: true}, h.takeThreads(historyID, hb.Threads)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	h.writeJSON(w, r, http.StatusOK, reply)
 }
 
 // refusesAgent reports whether a machine can't have an agent, because Bield
@@ -442,6 +440,7 @@ func (h *handler) revokeAgent(w http.ResponseWriter, r *http.Request) {
 // runs on, and stays.
 func (h *handler) forgetReports(ctx context.Context, historyID string) (bool, error) {
 	h.opts.Threads.Forget(historyID)
+	h.opts.Inference.Forget(historyID)
 	switch err := h.opts.Agents.Forget(ctx, historyID); {
 	case errors.Is(err, store.ErrNoAgent):
 		return false, nil

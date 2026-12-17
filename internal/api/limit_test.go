@@ -70,7 +70,7 @@ func TestRateLimit_heartbeat(t *testing.T) {
 	var ok, limited int
 	for _, c := range codes {
 		switch c {
-		case http.StatusNoContent:
+		case http.StatusOK:
 			ok++
 		case http.StatusTooManyRequests:
 			limited++

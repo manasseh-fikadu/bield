@@ -88,7 +88,7 @@ func TestStopThread(t *testing.T) {
 	}}
 	e.sshd.Handle(m.handle)
 	// An agent, so the list has the laptop's threads.
-	if rec := sendBeat(t, e.h, laptopIP, enrolled(t, e.st, "laptop"), laptopBeat); rec.Code != http.StatusNoContent {
+	if rec := sendBeat(t, e.h, laptopIP, enrolled(t, e.st, "laptop"), laptopBeat); rec.Code != http.StatusOK {
 		t.Fatalf("heartbeat = %d %s", rec.Code, rec.Body)
 	}
 	threadsOn(t, e.opts, "laptop", [2]string{"4242", "123456"},

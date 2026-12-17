@@ -57,18 +57,18 @@ func TestThreads(t *testing.T) {
 		}
 
 		// An agent older than threads doesn't hear of them.
-		beat(laptopBeat, `{"coding":{"enabled":true}}`)
-		beat(beatWith("", ""), `{"coding":{"enabled":true},"threads":{"report":true}}`)
+		beat(laptopBeat, `{"coding":{"enabled":true},"inference":{"enabled":false}}`)
+		beat(beatWith("", ""), `{"coding":{"enabled":true},"threads":{"report":true},"inference":{"enabled":false}}`)
 		body, hash := threadsReport("working")
 		if rec := sendAs(t, h, http.MethodPost, "/api/agent/threads", laptopIP, secret, body); rec.Code != http.StatusNoContent {
 			t.Fatalf("report = %d %s, want 204", rec.Code, rec.Body)
 		}
-		beat(beatWith(hash, `{"id":"s1","tool":"claude","s":"waiting"}`), `{"coding":{"enabled":true},"threads":{"report":false}}`)
+		beat(beatWith(hash, `{"id":"s1","tool":"claude","s":"waiting"}`), `{"coding":{"enabled":true},"threads":{"report":false},"inference":{"enabled":false}}`)
 		v, ok := opts.Threads.Device("laptop", time.Now())
 		if !ok || len(v.Threads) != 1 || v.Threads[0].State != threads.Waiting || v.Threads[0].Title != "Fix the build" {
 			t.Fatalf("threads = %+v, want s1 waiting, as the heartbeat says", v)
 		}
-		beat(beatWith("an older one", ""), `{"coding":{"enabled":true},"threads":{"report":true}}`)
+		beat(beatWith("an older one", ""), `{"coding":{"enabled":true},"threads":{"report":true},"inference":{"enabled":false}}`)
 
 		bad, _ := threadsReport("thinking")
 		if rec := sendAs(t, h, http.MethodPost, "/api/agent/threads", laptopIP, secret, bad); rec.Code != http.StatusBadRequest {
@@ -96,8 +96,8 @@ func TestThreads_watchOff(t *testing.T) {
 	secret := enrolled(t, st, "laptop")
 	body, hash := threadsReport("idle")
 
-	if rec := sendBeat(t, h, laptopIP, secret, beatWith(hash, "")); rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
-		t.Errorf("heartbeat = %d %s, want 204 and nothing about threads", rec.Code, rec.Body)
+	if rec := sendBeat(t, h, laptopIP, secret, beatWith(hash, "")); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != offAnswer {
+		t.Errorf("heartbeat = %d %s, want 200 and nothing about threads", rec.Code, rec.Body)
 	}
 	if rec := sendAs(t, h, http.MethodPost, "/api/agent/threads", laptopIP, secret, body); rec.Code != http.StatusConflict {
 		t.Errorf("report = %d %s, want 409", rec.Code, rec.Body)

@@ -52,10 +52,10 @@ func TestCoding_flow(t *testing.T) {
 	secret := enrolled(t, st, "laptop")
 	now := time.Now()
 
-	// Until an admin turns it on, the agent is told nothing, and its report
-	// is refused.
-	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusNoContent {
-		t.Fatalf("a heartbeat with coding off = %d %s, want 204", rec.Code, rec.Body)
+	// Until an admin turns it on, the agent is told nothing of it, and its
+	// report is refused.
+	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != offAnswer {
+		t.Fatalf("a heartbeat with coding off = %d %s, want 200 %s", rec.Code, rec.Body, offAnswer)
 	}
 	rec := sendAs(t, h, http.MethodPost, "/api/agent/sessions", laptopIP, secret, codingReport(now, "claude", "s1", "claude-x", "standard"))
 	if rec.Code != http.StatusConflict {

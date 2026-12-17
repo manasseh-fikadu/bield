@@ -48,6 +48,16 @@ type Settings struct {
 	// AIBudget is what the AI tools on the tailnet's machines can use before
 	// an alert.
 	AIBudget AIBudget `json:"aiBudget"`
+	// Inference is about the model runners on the tailnet's machines.
+	Inference Inference `json:"inference"`
+}
+
+// Inference is about the model runners on the tailnet's machines, such as
+// Ollama or vLLM.
+type Inference struct {
+	// Find is whether the agents look for runners and report them. Turning
+	// it off drops what they reported.
+	Find bool `json:"find"`
 }
 
 // General is how Bield presents itself.

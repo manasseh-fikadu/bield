@@ -21,6 +21,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/files"
+	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/notify"
 	"github.com/manasseh-fikadu/bield/internal/pricing"
 	"github.com/manasseh-fikadu/bield/internal/settings"
@@ -60,6 +61,9 @@ type Options struct {
 	// Threads keeps the live threads of each device's coding tools, in
 	// memory. Nil is a new one.
 	Threads *threads.Store
+	// Inference keeps the model runners on each device, in memory. Nil is a
+	// new one.
+	Inference *inference.Store
 	// Checks runs the checks. Required.
 	Checks *checks.Runner
 	// Alerts keeps the open alerts. Required.
@@ -139,6 +143,9 @@ func newHandler(opts Options) *handler {
 	}
 	if opts.Threads == nil {
 		opts.Threads = threads.NewStore()
+	}
+	if opts.Inference == nil {
+		opts.Inference = inference.NewStore()
 	}
 	h := &handler{opts: opts, log: opts.Logger, limits: newLimits()}
 	h.editorSessions.log = h.logEditorSession
@@ -293,6 +300,7 @@ func (h *handler) routes(rt *router) {
 	rt.agent("POST /api/agent/heartbeat", h.heartbeat)
 	rt.agent("POST /api/agent/sessions", h.codingSessions)
 	rt.agent("POST /api/agent/threads", h.agentThreads)
+	rt.agent("POST /api/agent/inference", h.agentInference)
 	rt.agent("DELETE /api/agent/enrollment", h.unenroll)
 
 	rt.read("GET /api/settings", admins, h.settings)

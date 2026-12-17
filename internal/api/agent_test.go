@@ -82,15 +82,15 @@ func TestHeartbeat(t *testing.T) {
 		// wantID is the ID the report is kept under, if it's taken.
 		wantID string
 	}{
-		{name: "a laptop", from: laptopIP, enrolledOn: "laptop", body: laptopBeat, wantCode: http.StatusNoContent, wantID: "laptop"},
-		{name: "a tagged server", from: serverIP, enrolledOn: "server", body: laptopBeat, wantCode: http.StatusNoContent, wantID: "server"},
+		{name: "a laptop", from: laptopIP, enrolledOn: "laptop", body: laptopBeat, wantCode: http.StatusOK, wantID: "laptop"},
+		{name: "a tagged server", from: serverIP, enrolledOn: "server", body: laptopBeat, wantCode: http.StatusOK, wantID: "server"},
 		{
 			name: "the hub, which Bield measures", from: bieldIP, enrolledOn: "bield", body: laptopBeat, measured: true,
 			wantCode: http.StatusConflict,
 		},
 		{
 			name: "the hub, which Bield can't measure", from: bieldIP, enrolledOn: "bield", body: laptopBeat,
-			wantCode: http.StatusNoContent, wantID: store.HubID,
+			wantCode: http.StatusOK, wantID: store.HubID,
 		},
 		{name: "another machine's secret", from: phoneIP, enrolledOn: "laptop", body: laptopBeat, wantCode: http.StatusForbidden},
 		{name: "a stranger", from: strangerIP, enrolledOn: "laptop", body: laptopBeat, wantCode: http.StatusForbidden},
@@ -99,7 +99,7 @@ func TestHeartbeat(t *testing.T) {
 		{name: "not JSON", from: laptopIP, enrolledOn: "laptop", body: `{"v":1`, wantCode: http.StatusBadRequest},
 		{
 			name: "a field Bield doesn't know", from: laptopIP, enrolledOn: "laptop", body: `{"v":1,"color":"red"}`,
-			wantCode: http.StatusNoContent, wantID: "laptop",
+			wantCode: http.StatusOK, wantID: "laptop",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,7 +209,7 @@ func TestHeartbeat_shows(t *testing.T) {
 		synctest.Wait()
 		nextSnapshot(t, events)
 
-		if rec := sendBeat(t, h, laptopIP, enrolled(t, st, "laptop"), laptopBeat); rec.Code != http.StatusNoContent {
+		if rec := sendBeat(t, h, laptopIP, enrolled(t, st, "laptop"), laptopBeat); rec.Code != http.StatusOK {
 			t.Fatalf("POST = %d %s", rec.Code, rec.Body)
 		}
 		time.Sleep(api.FeedGap)
@@ -416,7 +416,7 @@ func TestEnrollmentCode(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &secret); err != nil || rec.Code != http.StatusOK || secret.Secret == "" {
 		t.Fatalf("POST /api/agent/enroll = %d %s, want a secret", rec.Code, rec.Body)
 	}
-	if rec := sendBeat(t, h, serverIP, secret.Secret, laptopBeat); rec.Code != http.StatusNoContent {
+	if rec := sendBeat(t, h, serverIP, secret.Secret, laptopBeat); rec.Code != http.StatusOK {
 		t.Errorf("a heartbeat with the secret = %d %s, want 204", rec.Code, rec.Body)
 	}
 
@@ -648,7 +648,7 @@ func TestUnenroll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusNoContent {
+	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusOK {
 		t.Fatalf("POST = %d %s", rec.Code, rec.Body)
 	}
 	if rec := sendAs(t, h, http.MethodDelete, "/api/agent/enrollment", phoneIP, secret, ""); rec.Code != http.StatusForbidden {
@@ -682,7 +682,7 @@ func TestRevokeAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusNoContent {
+	if rec := sendBeat(t, h, laptopIP, secret, laptopBeat); rec.Code != http.StatusOK {
 		t.Fatalf("POST = %d %s", rec.Code, rec.Body)
 	}
 	// The server's agent is from before enrollment: it reported, but has no
@@ -754,7 +754,7 @@ func TestRevokeAgent_hub(t *testing.T) {
 		opts := withStore(t, tn, st, api.Options{})
 		h := api.New(opts)
 		secret := enrolled(t, st, "host")
-		if rec := sendBeat(t, h, hostIP, secret, laptopBeat); rec.Code != http.StatusNoContent {
+		if rec := sendBeat(t, h, hostIP, secret, laptopBeat); rec.Code != http.StatusOK {
 			t.Fatalf("POST = %d %s", rec.Code, rec.Body)
 		}
 		if rec := send(t, h, http.MethodDelete, "/api/devices/"+device+"/agent", laptopIP, ""); rec.Code != http.StatusNoContent {

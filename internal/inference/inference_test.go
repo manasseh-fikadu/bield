@@ -1,0 +1,323 @@
+package inference
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/agents"
+)
+
+// runner returns a report with one Ollama runner, with fields added to it.
+func runner(fields string) string {
+	return `{"v":1,"runners":[{"port":11434,"kind":"ollama","status":"up","models":[]` + fields + `}],"leftOut":0}`
+}
+
+// model returns a report with one Ollama runner that has one model, with
+// fields added to the model.
+func model(fields string) string {
+	return `{"v":1,"runners":[{"port":11434,"kind":"ollama","status":"up","models":[{"id":"llama3.2:3b"` + fields + `}]}]}`
+}
+
+func hashOf(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestReport_clean(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1800000000, 0)
+	full := `{"v":1,"runners":[{"port":11434,"bind":"loopback","kind":"ollama","version":"0.13.5","status":"up","error":"",
+		"pid":4242,"process":"ollama","unit":"ollama.service","unitUser":"","container":"","later":true,
+		"models":[{"id":"llama3.2:3b","state":"loaded","type":"text","ctx":131072,"size":2019393189,"quant":"Q4_K_M","later":1}]}],
+		"leftOut":2,"later":"a field a newer agent sends"}`
+	many := func(n int, one string) string { return strings.TrimSuffix(strings.Repeat(one+",", n), ",") }
+	models := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, `{"id":"m%d"},`, i)
+		}
+		return strings.TrimSuffix(b.String(), ",")
+	}
+	for _, tt := range []struct {
+		name, body, wantErr string
+		want                []Runner
+	}{
+		{name: "every field, and some Bield doesn't know", body: full, want: []Runner{{
+			Port: 11434, Bind: "loopback", Kind: "ollama", Version: "0.13.5", Status: Up, PID: 4242, Process: "ollama", Unit: "ollama.service",
+			Models: []Model{{ID: "llama3.2:3b", State: "loaded", Type: "text", Ctx: 131072, Size: 2019393189, Quant: "Q4_K_M"}},
+			Last:   Event{EventFound, now},
+		}}},
+		{name: "a runner that needs a key", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm","status":"needs-key","models":[]}]}`,
+			want: []Runner{{Port: 8000, Kind: "vllm", Status: NeedsKey, Models: []Model{}, Last: Event{EventFound, now}}}},
+		{name: "the longest of each", body: `{"v":1,"runners":[{"port":65535,"kind":"openai","status":"error","error":"` + strings.Repeat("e", maxError) +
+			`","process":"` + strings.Repeat("p", maxName) + `","unit":"` + strings.Repeat("u", maxName) + `","container":"` + strings.Repeat("c", maxName) +
+			`","models":[` + models(MaxModels-1) + `,{"id":"` + strings.Repeat("é", maxID) + `"}]}]}`},
+		{name: "no runners", body: `{"v":1,"runners":[]}`, want: []Runner{}},
+
+		{name: "not JSON", body: `{"v":1,`, wantErr: "can't read"},
+		{name: "a port that's text", body: `{"v":1,"runners":[{"port":"11434","kind":"ollama","status":"up","models":[]}]}`, wantErr: "can't read"},
+		{name: "another version", body: `{"v":2,"runners":[]}`, wantErr: "format"},
+		{name: "too many runners", body: `{"v":1,"runners":[` + many(MaxRunners+1, `{}`) + `]}`, wantErr: "at most 20 runners"},
+		{name: "too many models", body: runner(`,"models":[` + models(MaxModels+1) + `]`), wantErr: "at most 200"},
+		{name: "no port", body: `{"v":1,"runners":[{"kind":"ollama","status":"up","models":[]}]}`, wantErr: "port 0"},
+		{name: "a port too high", body: runner(`,"port":65536`), wantErr: "port 65536"},
+		{name: "a port twice", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm","status":"up","models":[]},{"port":8000,"kind":"nim","status":"up","models":[]}]}`, wantErr: "twice"},
+		{name: "a proxy", body: runner(`,"kind":"litellm"`), wantErr: `kind "litellm"`},
+		{name: "no kind", body: `{"v":1,"runners":[{"port":1234,"status":"up","models":[]}]}`, wantErr: "kind"},
+		{name: "an unknown status", body: runner(`,"status":"busy"`), wantErr: "status"},
+		{name: "no status", body: `{"v":1,"runners":[{"port":1234,"kind":"lmstudio","models":[]}]}`, wantErr: "status"},
+		{name: "an unknown bind", body: runner(`,"bind":"lan"`), wantErr: "bind"},
+		{name: "no models", body: `{"v":1,"runners":[{"port":1234,"kind":"lmstudio","status":"up"}]}`, wantErr: "models"},
+		{name: "a long error", body: runner(`,"error":"` + strings.Repeat("e", maxError+1) + `"`), wantErr: "error"},
+		{name: "an error on two lines", body: runner(`,"error":"no\nkey"`), wantErr: "error"},
+		{name: "a long process name", body: runner(`,"process":"` + strings.Repeat("p", maxName+1) + `"`), wantErr: "process"},
+		{name: "a long unit", body: runner(`,"unit":"` + strings.Repeat("u", maxName+1) + `"`), wantErr: "unit"},
+		{name: "a long container", body: runner(`,"container":"` + strings.Repeat("c", maxName+1) + `"`), wantErr: "container"},
+		{name: "a long version", body: runner(`,"version":"` + strings.Repeat("1", maxName+1) + `"`), wantErr: "version"},
+		{name: "a negative pid", body: runner(`,"pid":-1`), wantErr: "pid"},
+		{name: "a negative count left out", body: `{"v":1,"runners":[],"leftOut":-1}`, wantErr: "leftOut"},
+		{name: "a model with no ID", body: model(`,"id":""`), wantErr: "no ID"},
+		{name: "a long model ID", body: model(`,"id":"` + strings.Repeat("m", maxID+1) + `"`), wantErr: "no ID"},
+		{name: "a model ID with a tab", body: model(`,"id":"llama\t3"`), wantErr: "no ID"},
+		{name: "a model twice", body: runner(`,"models":[{"id":"a"},{"id":"a"}]`), wantErr: "twice"},
+		{name: "an unknown model state", body: model(`,"state":"warm"`), wantErr: "state"},
+		{name: "an unknown model type", body: model(`,"type":"audio"`), wantErr: "type"},
+		{name: "a negative size", body: model(`,"size":-1`), wantErr: "size"},
+		{name: "a long quant", body: model(`,"quant":"` + strings.Repeat("q", maxName+1) + `"`), wantErr: "quant"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewStore()
+			err := s.Report("laptop", []byte(tt.body), now)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Report = %v, want an error about %s", err, tt.wantErr)
+				}
+				if _, ok := s.Device("laptop", now); ok {
+					t.Error("the store kept a report it refused")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, ok := s.Device("laptop", now)
+			if !ok {
+				t.Fatal("the store didn't keep the report")
+			}
+			if tt.want != nil && !reflect.DeepEqual(v.Runners, tt.want) {
+				t.Errorf("runners = %+v, want %+v", v.Runners, tt.want)
+			}
+		})
+	}
+}
+
+// Every kind Bield knows is taken.
+func TestReport_kinds(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	for _, kind := range Kinds {
+		if err := s.Report("laptop", []byte(runner(`,"kind":"`+kind+`"`)), time.Now()); err != nil {
+			t.Errorf("a runner of kind %s: %v", kind, err)
+		}
+	}
+}
+
+// A refused report leaves the one before.
+func TestReport_refusedKeepsTheLast(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	now := time.Now()
+	if err := s.Report("laptop", []byte(runner("")), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Report("laptop", []byte(runner(`,"port":0`)), now); err == nil {
+		t.Fatal("a report with port 0 was taken")
+	}
+	if v, _ := s.Device("laptop", now); len(v.Runners) != 1 || v.Runners[0].Port != 11434 {
+		t.Errorf("runners = %+v, want the report before", v.Runners)
+	}
+}
+
+// The hub asks for a report when it has none, or when the heartbeat's hash
+// isn't that of the one it has, such as after a restart.
+func TestStore_hash(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	now := time.Now()
+	beat := func(s *Store, hash string) bool {
+		return s.Beat("laptop", []byte(`{"v":1,"hash":"`+hash+`"}`), now)
+	}
+	if !beat(s, "") {
+		t.Error("a first heartbeat didn't ask for a report")
+	}
+	body := runner("")
+	if err := s.Report("laptop", []byte(body), now); err != nil {
+		t.Fatal(err)
+	}
+	if beat(s, hashOf(body)) {
+		t.Error("a heartbeat with the report's hash asked for it again")
+	}
+	if !beat(s, hashOf(body+" ")) {
+		t.Error("a heartbeat with another hash didn't ask for a report")
+	}
+	for _, raw := range []string{``, `{"v":2,"hash":""}`, `{"v":1,"hash":7}`, `"nope"`} {
+		if s.Beat("laptop", []byte(raw), now) {
+			t.Errorf("a heartbeat field %q asked for a report", raw)
+		}
+	}
+	if restarted := NewStore(); !beat(restarted, hashOf(body)) {
+		t.Error("an empty store, as after a restart, didn't ask for a report")
+	}
+}
+
+// Runners go stale with their agent, and are dropped an hour after. A
+// heartbeat after that, with the old hash, doesn't bring them back.
+func TestStore_stale(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore()
+		body := runner("")
+		if err := s.Report("laptop", []byte(body), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(agents.StaleAfter)
+		if v, ok := s.Device("laptop", time.Now()); !ok || v.Stale {
+			t.Errorf("runners = %+v, %v; want them fresh until the agent is stale", v, ok)
+		}
+		time.Sleep(time.Second)
+		if v, _ := s.Device("laptop", time.Now()); !v.Stale {
+			t.Error("runners aren't stale once the agent is")
+		}
+		time.Sleep(DropAfter)
+		if _, ok := s.Device("laptop", time.Now()); ok {
+			t.Error("runners stayed an hour after the agent went stale")
+		}
+
+		if err := s.Report("laptop", []byte(body), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(agents.StaleAfter + DropAfter + time.Second)
+		if !s.Beat("laptop", []byte(`{"v":1,"hash":"`+hashOf(body)+`"}`), time.Now()) {
+			t.Error("a heartbeat an hour after the agent went stale didn't ask for a new report")
+		}
+		if _, ok := s.Device("laptop", time.Now()); ok {
+			t.Error("a heartbeat an hour after the agent went stale brought its old runners back")
+		}
+	})
+}
+
+// Each runner keeps what happened to it last: found, its status changed to
+// needs-key, or went away, which is kept for an hour.
+func TestStore_events(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore()
+		report := func(runners ...string) {
+			t.Helper()
+			if err := s.Report("laptop", []byte(`{"v":1,"runners":[`+strings.Join(runners, ",")+`]}`), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := func(port int, kind, status string) string {
+			return fmt.Sprintf(`{"port":%d,"kind":%q,"status":%q,"models":[]}`, port, kind, status)
+		}
+		last := func() (map[int]Event, []Gone) {
+			v, _ := s.Device("laptop", time.Now())
+			out := map[int]Event{}
+			for _, r := range v.Runners {
+				out[r.Port] = r.Last
+			}
+			return out, v.Gone
+		}
+
+		start := time.Now()
+		report(r(11434, "ollama", Up), r(8000, "vllm", Up))
+		time.Sleep(time.Minute)
+		report(r(11434, "ollama", Up), r(8000, "vllm", Up))
+		if got, _ := last(); got[11434] != (Event{EventFound, start}) || got[8000] != (Event{EventFound, start}) {
+			t.Errorf("events = %v, want both found at the start", got)
+		}
+
+		changed := time.Now()
+		report(r(11434, "ollama", NeedsKey), r(1234, "lmstudio", Up))
+		got, gone := last()
+		if got[11434] != (Event{EventNeedsKey, changed}) || got[1234] != (Event{EventFound, changed}) {
+			t.Errorf("events = %v, want Ollama needs a key and LM Studio found", got)
+		}
+		if want := []Gone{{Port: 8000, Kind: "vllm", Last: Event{EventWentAway, changed}}}; !reflect.DeepEqual(gone, want) {
+			t.Errorf("gone = %+v, want %+v", gone, want)
+		}
+
+		// Another runner on the same port is found again.
+		time.Sleep(time.Minute)
+		again := time.Now()
+		report(r(11434, "llama-server", Up), r(1234, "lmstudio", Up))
+		if got, _ := last(); got[11434] != (Event{EventFound, again}) || got[1234] != (Event{EventFound, changed}) {
+			t.Errorf("events = %v, want llama-server found on 11434", got)
+		}
+
+		time.Sleep(DropAfter)
+		report(r(11434, "llama-server", Up), r(1234, "lmstudio", Up))
+		if _, gone := last(); len(gone) != 0 {
+			t.Errorf("gone = %+v an hour after, want none", gone)
+		}
+	})
+}
+
+func TestStore_forget(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	now := time.Now()
+	for _, d := range []string{"laptop", "server", "hub"} {
+		if err := s.Report(d, []byte(runner("")), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Forget("laptop")
+	if _, ok := s.Device("laptop", now); ok {
+		t.Error("Forget left the laptop's runners")
+	}
+	if _, ok := s.Device("server", now); !ok {
+		t.Error("forgetting the laptop dropped the server's runners")
+	}
+	s.Clear()
+	for _, d := range []string{"server", "hub"} {
+		if _, ok := s.Device(d, now); ok {
+			t.Errorf("Clear left %s's runners", d)
+		}
+	}
+}
+
+// Run with -race.
+func TestStore_concurrent(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		id := fmt.Sprint("device", i%3)
+		wg.Go(func() {
+			for j := range 50 {
+				now := time.Now()
+				body := runner(fmt.Sprintf(`,"pid":%d`, j))
+				_ = s.Report(id, []byte(body), now)
+				s.Beat(id, []byte(`{"v":1,"hash":"`+hashOf(body)+`"}`), now)
+				if v, ok := s.Device(id, now); ok && len(v.Runners) > 0 {
+					_ = v.Runners[0].Models
+				}
+				switch j % 17 {
+				case 5:
+					s.Forget(id)
+				case 11:
+					s.Clear()
+				}
+			}
+		})
+	}
+	wg.Wait()
+}

@@ -105,20 +105,22 @@ func (h *handler) stillEnrolled(w http.ResponseWriter, r *http.Request) bool {
 // which is there to read the coding tools: Bield measures the machine itself,
 // so only the heartbeat's threads count.
 func (h *handler) hubBeat(w http.ResponseWriter, r *http.Request) {
-	reply := heartbeatReply{Coding: codingFlag{Enabled: true}}
+	reply := heartbeatReply{Coding: &codingFlag{Enabled: true}}
 	var hb struct {
-		Threads json.RawMessage `json:"threads"`
+		Threads   json.RawMessage `json:"threads"`
+		Inference json.RawMessage `json:"inference"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxHeartbeat)).Decode(&hb) == nil && len(hb.Threads) > 0 {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxHeartbeat)).Decode(&hb) == nil && (len(hb.Threads) > 0 || len(hb.Inference) > 0) {
 		h.agentsMu.RLock()
 		defer h.agentsMu.RUnlock()
 		if !h.stillEnrolled(w, r) {
 			return
 		}
-		if h.codingEnabled(r, store.HubID) {
+		if len(hb.Threads) > 0 && h.codingEnabled(r, store.HubID) {
 			reply.Threads = h.takeThreads(store.HubID, hb.Threads)
 		}
 	}
+	reply.Inference = h.takeInference(r, store.HubID, hb.Inference)
 	h.writeJSON(w, r, http.StatusOK, reply)
 }
 
