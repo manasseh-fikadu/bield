@@ -60,3 +60,25 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 	f.Poke()
 	h.writeJSON(w, r, http.StatusAccepted, f.update(now))
 }
+
+// checkUpdates answers POST /api/update-check, which looks for a newer
+// release right away, for the button in Settings. The banner and the feed
+// show one it finds.
+func (h *handler) checkUpdates(w http.ResponseWriter, r *http.Request) {
+	f := h.opts.Feed
+	c := f.opts.Releases.CheckNow(r.Context())
+	out := UpdateCheck{Current: f.opts.Version, Off: c.Off, Update: f.update(time.Now())}
+	if c.Latest != nil {
+		out.Latest = c.Latest.Version
+	}
+	if !c.At.IsZero() {
+		out.CheckedAt = &c.At
+	}
+	if c.Err != nil {
+		out.Error = c.Err.Error()
+	}
+	if out.Update != nil {
+		f.Poke()
+	}
+	h.writeJSON(w, r, http.StatusOK, out)
+}

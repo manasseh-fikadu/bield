@@ -23,12 +23,15 @@ const DefaultURL = "https://github.com/manasseh-fikadu/bield/releases"
 
 const (
 	// checkEvery is how often a Checker looks for a newer release.
-	checkEvery = 12 * time.Hour
+	checkEvery = 6 * time.Hour
 	// firstCheck is how long after Bield starts it first looks, so a
 	// service that keeps restarting doesn't ask GitHub each time.
 	firstCheck = time.Minute
 	// retryEvery is how soon it looks again after it couldn't.
 	retryEvery = time.Hour
+	// askEvery is the least time between two requests, so admins clicking
+	// Check for updates don't each make one.
+	askEvery = time.Minute
 )
 
 // A Release is one of Bield's releases.
@@ -61,6 +64,24 @@ type Checker struct {
 
 	mu     sync.Mutex
 	latest *Release
+	// asked is when the last request started, and checking is closed when
+	// it's done, nil if none is under way.
+	asked    time.Time
+	checking chan struct{}
+	last     Check
+}
+
+// A Check is what the last look for a newer release found.
+type Check struct {
+	// Latest is the latest release Bield knows of, nil if it hasn't found
+	// out yet.
+	Latest *Release
+	// At is when it last looked, zero if it hasn't.
+	At time.Time
+	// Err is why it couldn't, the last time it looked.
+	Err error
+	// Off says it didn't look, as admins turned update checks off.
+	Off bool
 }
 
 // NewChecker returns a Checker. Run makes it look.
@@ -94,8 +115,8 @@ func Demo(current string) *Checker {
 	}
 }
 
-// Run looks for a newer release a minute after it starts and then twice a
-// day, until ctx is done. It doesn't look while Enabled says not to, or if
+// Run looks for a newer release a minute after it starts and then every 6
+// hours, until ctx is done. It doesn't look while Enabled says not to, or if
 // the running build isn't a release.
 func (c *Checker) Run(ctx context.Context) {
 	if c.demo || canonical(c.opts.Current) == "" {
@@ -112,18 +133,61 @@ func (c *Checker) Run(ctx context.Context) {
 		if !c.enabled() {
 			continue
 		}
-		r, err := Latest(ctx, c.opts.Client, c.opts.URL)
-		if err != nil {
-			if ctx.Err() == nil {
-				c.opts.Logger.Info("couldn't look for a newer release of Bield", "error", err)
-				wait = retryEvery
-			}
-			continue
+		if err := c.check(ctx).Err; err != nil && ctx.Err() == nil {
+			c.opts.Logger.Info("couldn't look for a newer release of Bield", "error", err)
+			wait = retryEvery
+		}
+	}
+}
+
+// CheckNow looks for a newer release right away, as an admin asked, and
+// returns what it found. It makes at most one request a minute: a call
+// inside that minute returns the last check, and calls at the same time
+// share one request. It doesn't look while Enabled says not to, or on a nil
+// Checker. A demo never looks.
+func (c *Checker) CheckNow(ctx context.Context) Check {
+	if c == nil || !c.enabled() {
+		return Check{Off: true}
+	}
+	if c.demo {
+		return Check{Latest: c.latest, At: time.Now()}
+	}
+	// The request goes on if the admin who asked leaves, as others may
+	// be waiting for it too.
+	return c.check(context.WithoutCancel(ctx))
+}
+
+func (c *Checker) check(ctx context.Context) Check {
+	c.mu.Lock()
+	if wait := c.checking; wait != nil {
+		c.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
 		}
 		c.mu.Lock()
-		c.latest = &r
-		c.mu.Unlock()
+		defer c.mu.Unlock()
+		return c.last
 	}
+	if !c.asked.IsZero() && time.Since(c.asked) < askEvery {
+		defer c.mu.Unlock()
+		return c.last
+	}
+	done := make(chan struct{})
+	c.asked, c.checking = time.Now(), done
+	c.mu.Unlock()
+
+	r, err := Latest(ctx, c.opts.Client, c.opts.URL)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		c.latest = &r
+	}
+	c.last = Check{Latest: c.latest, At: time.Now(), Err: err}
+	c.checking = nil
+	close(done)
+	return c.last
 }
 
 // Newer returns the latest release if it's newer than the one running, or

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -108,7 +109,7 @@ func TestCheckerSchedule(t *testing.T) {
 		}{
 			{59 * time.Second, 0},
 			{2 * time.Second, 1},
-			{11 * time.Hour, 1},
+			{5 * time.Hour, 1},
 			{time.Hour, 2},
 		} {
 			time.Sleep(step.after)
@@ -118,6 +119,71 @@ func TestCheckerSchedule(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Admins clicking Check for updates make at most one request a minute
+// between them.
+func TestCheckNow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var asked atomic.Int32
+		redirect := redirectTo(t, "v0.10.0", &asked).Transport
+		// GitHub takes a second to answer, so clicks at the same time
+		// overlap.
+		client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			time.Sleep(time.Second)
+			return redirect.RoundTrip(r)
+		})}
+		c := release.NewChecker(release.Options{Current: "v0.9.0", URL: URL, Client: client})
+
+		var wg sync.WaitGroup
+		checks := make([]release.Check, 2)
+		for i := range checks {
+			wg.Go(func() { checks[i] = c.CheckNow(t.Context()) })
+		}
+		wg.Wait()
+		first := checks[0]
+		if n := asked.Load(); n != 1 {
+			t.Fatalf("two clicks at once asked %d times, want 1", n)
+		}
+		for _, got := range checks {
+			if got.Latest == nil || got.Latest.Version != "v0.10.0" || !got.At.Equal(first.At) || got.Err != nil || got.Off {
+				t.Errorf("CheckNow() = %+v, want v0.10.0, checked at %v", got, first.At)
+			}
+		}
+
+		time.Sleep(30 * time.Second)
+		if got := c.CheckNow(t.Context()); asked.Load() != 1 || !got.At.Equal(first.At) || got.Latest == nil {
+			t.Errorf("a click inside the minute asked %d times in all and got %+v, want 1 and the last check", asked.Load(), got)
+		}
+
+		time.Sleep(30 * time.Second)
+		if got := c.CheckNow(t.Context()); asked.Load() != 2 || !got.At.After(first.At) {
+			t.Errorf("a click after the minute asked %d times in all and got %+v, want 2 and a new check", asked.Load(), got)
+		}
+		if r := c.Newer(); r == nil || r.Version != "v0.10.0" {
+			t.Errorf("Newer() = %v, want v0.10.0", r)
+		}
+	})
+}
+
+// Turned off, or in a demo, CheckNow makes no request.
+func TestCheckNow_noRequest(t *testing.T) {
+	var asked atomic.Int32
+	off := release.NewChecker(release.Options{
+		Current: "v0.9.0", URL: URL, Client: redirectTo(t, "v0.10.0", &asked),
+		Enabled: func() bool { return false },
+	})
+	if got := off.CheckNow(t.Context()); !got.Off || got.Latest != nil || asked.Load() != 0 {
+		t.Errorf("turned off, CheckNow() = %+v and asked %d times, want off and none", got, asked.Load())
+	}
+	var none *release.Checker
+	if got := none.CheckNow(t.Context()); !got.Off {
+		t.Errorf("a nil Checker's CheckNow() = %+v, want off", got)
+	}
+	// A demo has no client, so a request would fail.
+	if got := release.Demo("v0.9.0").CheckNow(t.Context()); got.Off || got.Err != nil || got.Latest == nil || got.Latest.Version != "v0.10.0" || got.At.IsZero() {
+		t.Errorf("a demo's CheckNow() = %+v, want its v0.10.0", got)
+	}
 }
 
 func TestCheckerSkipsBuildsThatArentReleases(t *testing.T) {

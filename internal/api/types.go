@@ -222,7 +222,7 @@ type GeneralSettings struct {
 	// SetupDone is whether an admin finished or skipped the first-run setup,
 	// which the app shows admins until then.
 	SetupDone bool `json:"setupDone"`
-	// CheckForUpdates is whether Bield asks GitHub twice a day which release
+	// CheckForUpdates is whether Bield asks GitHub every 6 hours which release
 	// is the latest, to tell admins when there's a newer one.
 	CheckForUpdates bool `json:"checkForUpdates"`
 }
@@ -597,6 +597,25 @@ type HubUpdate struct {
 	// it should have finished. journalctl -u bield-upgrade says why it
 	// didn't.
 	Failed bool `json:"failed,omitempty"`
+}
+
+// UpdateCheck answers POST /api/update-check: what Bield found when an admin
+// asked it to look for a newer release right away.
+type UpdateCheck struct {
+	// Current is the version that's running.
+	Current string `json:"current"`
+	// Off says Bield didn't look, as Check for new releases is off.
+	Off bool `json:"off,omitempty"`
+	// Latest is the latest release, "" if Bield doesn't know it yet.
+	Latest string `json:"latest,omitempty"`
+	// Update is the newer release, as the snapshot has it, or nil if
+	// there's none.
+	Update *HubUpdate `json:"update,omitempty"`
+	// CheckedAt is when Bield last asked GitHub. It asks at most once a
+	// minute, so a check right after another returns that one.
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// Error says why Bield couldn't find out, the last time it asked.
+	Error string `json:"error,omitempty"`
 }
 
 // UpdateInstall says how a newer release gets installed.

@@ -3,11 +3,14 @@
 	whether it looks for new releases.
 -->
 <script lang="ts">
-	import { changeSettings } from '#lib/api/client.js';
-	import type { SettingsView } from '#lib/api/types.js';
+	import { changeSettings, checkForUpdates } from '#lib/api/client.js';
+	import type { SettingsView, UpdateCheck } from '#lib/api/types.js';
+	import { ago } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import { Draft } from '#lib/settings/draft.svelte.js';
 	import FormCard from '#lib/settings/FormCard.svelte';
 	import { changedFields, publicUrlProblem } from '#lib/settings.js';
+	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Input from '#lib/ui/Input.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
@@ -27,6 +30,20 @@
 	const problem = $derived(
 		draft.value.name.trim() === '' ? 'Give Bield a name.' : publicUrlProblem(draft.value.publicUrl)
 	);
+
+	let checking = $state(false);
+	let check = $state.raw<UpdateCheck | null>(null);
+
+	async function checkNow() {
+		checking = true;
+		try {
+			check = await checkForUpdates();
+		} catch {
+			// checkForUpdates showed the error.
+		} finally {
+			checking = false;
+		}
+	}
 
 	async function save() {
 		saving = true;
@@ -74,11 +91,37 @@
 			<label for="{id}-updates">
 				<span class="block text-[13px] font-medium text-fg">Check for new releases</span>
 				<span class="block text-[12px] text-fg-subtle">
-					Bield asks GitHub twice a day which release is the latest, and tells admins when there's a
-					newer one. Nothing about your tailnet is sent.
+					Bield asks GitHub every 6 hours which release is the latest, and tells admins when there's
+					a newer one. Nothing about your tailnet is sent.
 				</span>
 			</label>
 			<Switch id="{id}-updates" bind:checked={draft.value.checkForUpdates} />
+		</div>
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-muted">
+			<span>You're on Bield {check?.current ?? live.snapshot?.hub.version}.</span>
+			<Button size="xs" loading={checking} onclick={checkNow}>Check for updates</Button>
+			<span role="status">
+				{#if check?.off}
+					Checking for new releases is off, so Bield didn't look.
+				{:else if check}
+					{#if check.error}
+						Couldn't find out: {check.error}.
+					{:else if check.update}
+						Bield {check.update.version} is out.
+						<a
+							href={check.update.url}
+							class="text-fg underline hover:text-fg-muted"
+							target="_blank"
+							rel="noreferrer"
+						>
+							What's new
+						</a>
+					{:else}
+						That's the latest release.
+					{/if}
+					Checked {ago(check.checkedAt)}.
+				{/if}
+			</span>
 		</div>
 	</div>
 </FormCard>

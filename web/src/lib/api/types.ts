@@ -312,7 +312,7 @@ export interface GeneralSettings {
    */
   setupDone: boolean;
   /**
-   * CheckForUpdates is whether Bield asks GitHub twice a day which release
+   * CheckForUpdates is whether Bield asks GitHub every 6 hours which release
    * is the latest, to tell admins when there's a newer one.
    */
   checkForUpdates: boolean;
@@ -850,6 +850,38 @@ export interface HubUpdate {
    * didn't.
    */
   failed?: boolean;
+}
+/**
+ * UpdateCheck answers POST /api/update-check: what Bield found when an admin
+ * asked it to look for a newer release right away.
+ */
+export interface UpdateCheck {
+  /**
+   * Current is the version that's running.
+   */
+  current: string;
+  /**
+   * Off says Bield didn't look, as Check for new releases is off.
+   */
+  off?: boolean;
+  /**
+   * Latest is the latest release, "" if Bield doesn't know it yet.
+   */
+  latest?: string;
+  /**
+   * Update is the newer release, as the snapshot has it, or nil if
+   * there's none.
+   */
+  update?: HubUpdate;
+  /**
+   * CheckedAt is when Bield last asked GitHub. It asks at most once a
+   * minute, so a check right after another returns that one.
+   */
+  checkedAt?: string /* RFC 3339 */;
+  /**
+   * Error says why Bield couldn't find out, the last time it asked.
+   */
+  error?: string;
 }
 /**
  * UpdateInstall says how a newer release gets installed.
