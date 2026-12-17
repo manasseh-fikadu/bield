@@ -102,7 +102,7 @@ release:
 
     ### What has been run
 
-    - The agent's thread reader on the made-up files, with a fake `ps`, `tmux` and `/proc`, under bash 5.2 in CI, and once outside CI under a bash 3.2.57 built on Linux, with mawk and busybox awk.
+    - The 1.6.0 agent's thread tests on the made-up files, with a fake `ps`, `tmux` and `/proc`, under bash 5.3 in CI, and outside CI under a bash 3.2.57 built on Linux, with mawk and busybox awk.
     - Go tests with `-race` in CI, against a fake tailnet and fake SSH: the hub keeping and dropping threads, `GET /api/threads` for admins, viewers and viewer tokens, the waiting alert with each of its cases, Stop and Open, and `bield threads` and the MCP tools.
     - Stop's process check against real processes on Linux, and Open's pane selection with a real tmux on its own socket.
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone (the Threads page, its search and filters, the Stop dialog, Open, and a viewer seeing no titles, Stop or Open) and a release build that starts the image.
