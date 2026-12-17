@@ -121,6 +121,39 @@ func TestCheckerSchedule(t *testing.T) {
 	})
 }
 
+// After a check fails, Run looks again an hour later, and then every 6
+// hours once it works.
+func TestCheckerRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var asked atomic.Int32
+		redirect := redirectTo(t, "v1.0.0", nil).Transport
+		client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if asked.Add(1) == 1 {
+				return nil, errors.New("no network")
+			}
+			return redirect.RoundTrip(r)
+		})}
+		run(t, release.NewChecker(release.Options{Current: "v0.9.0", URL: URL, Client: client}))
+
+		for _, step := range []struct {
+			after time.Duration
+			want  int32
+		}{
+			{time.Minute + time.Second, 1},
+			{time.Hour - 2*time.Second, 1},
+			{2 * time.Second, 2},
+			{6*time.Hour - 2*time.Second, 2},
+			{2 * time.Second, 3},
+		} {
+			time.Sleep(step.after)
+			synctest.Wait()
+			if got := asked.Load(); got != step.want {
+				t.Fatalf("asked %d times, want %d", got, step.want)
+			}
+		}
+	})
+}
+
 // Admins clicking Check for updates make at most one request a minute
 // between them.
 func TestCheckNow(t *testing.T) {
@@ -175,6 +208,10 @@ func TestCheckNow_noRequest(t *testing.T) {
 	})
 	if got := off.CheckNow(t.Context()); !got.Off || got.Latest != nil || asked.Load() != 0 {
 		t.Errorf("turned off, CheckNow() = %+v and asked %d times, want off and none", got, asked.Load())
+	}
+	dev := release.NewChecker(release.Options{Current: "dev", URL: URL, Client: redirectTo(t, "v1.0.0", &asked)})
+	if got := dev.CheckNow(t.Context()); !got.NotRelease || got.Latest != nil || asked.Load() != 0 {
+		t.Errorf("a dev build's CheckNow() = %+v and asked %d times, want not a release and none", got, asked.Load())
 	}
 	var none *release.Checker
 	if got := none.CheckNow(t.Context()); !got.Off {

@@ -324,6 +324,15 @@ test("Settings' Check for updates finds the demo's made-up release", async ({ pa
 	await expect(result).toContainText(/Bield v\d+\.\d+\.\d+ is out\./);
 	await expect(result).toContainText('Checked just now.');
 	await expect(result.getByRole('link', { name: "What's new" })).toBeVisible();
+
+	// Until the switch is saved, the button would go by the old setting.
+	const button = page.getByRole('button', { name: 'Check for updates' });
+	const toggle = page.getByRole('switch', { name: /Check for new releases/ });
+	await toggle.click();
+	await expect(button).toBeDisabled();
+	await expect(page.getByRole('status').filter({ hasText: 'Save first.' })).toBeVisible();
+	await toggle.click();
+	await expect(button).toBeEnabled();
 	expect(problems).toEqual([]);
 });
 

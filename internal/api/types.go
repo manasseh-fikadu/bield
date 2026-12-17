@@ -606,6 +606,9 @@ type UpdateCheck struct {
 	Current string `json:"current"`
 	// Off says Bield didn't look, as Check for new releases is off.
 	Off bool `json:"off,omitempty"`
+	// NotRelease says Bield didn't look, as the running build isn't a
+	// release, such as one built from source.
+	NotRelease bool `json:"notRelease,omitempty"`
 	// Latest is the latest release, "" if Bield doesn't know it yet.
 	Latest string `json:"latest,omitempty"`
 	// Update is the newer release, as the snapshot has it, or nil if

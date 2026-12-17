@@ -865,6 +865,11 @@ export interface UpdateCheck {
    */
   off?: boolean;
   /**
+   * NotRelease says Bield didn't look, as the running build isn't a
+   * release, such as one built from source.
+   */
+  notRelease?: boolean;
+  /**
    * Latest is the latest release, "" if Bield doesn't know it yet.
    */
   latest?: string;

@@ -32,6 +32,8 @@
 	);
 
 	let checking = $state(false);
+	// The button follows the saved switch, so it waits until that's saved.
+	const unsaved = $derived(draft.value.checkForUpdates !== draft.base.checkForUpdates);
 	let check = $state.raw<UpdateCheck | null>(null);
 
 	async function checkNow() {
@@ -99,10 +101,16 @@
 		</div>
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-muted">
 			<span>You're on Bield {check?.current ?? live.snapshot?.hub.version}.</span>
-			<Button size="xs" loading={checking} onclick={checkNow}>Check for updates</Button>
+			<Button size="xs" loading={checking} disabled={unsaved} onclick={checkNow}>
+				Check for updates
+			</Button>
 			<span role="status">
-				{#if check?.off}
+				{#if unsaved}
+					Save first.
+				{:else if check?.off}
 					Checking for new releases is off, so Bield didn't look.
+				{:else if check?.notRelease}
+					This build isn't a release, so Bield doesn't check for updates.
 				{:else if check}
 					{#if check.error}
 						Couldn't find out: {check.error}.

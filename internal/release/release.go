@@ -82,6 +82,9 @@ type Check struct {
 	Err error
 	// Off says it didn't look, as admins turned update checks off.
 	Off bool
+	// NotRelease says it didn't look, as the running build isn't a
+	// release, so it can't tell whether one is newer.
+	NotRelease bool
 }
 
 // NewChecker returns a Checker. Run makes it look.
@@ -143,14 +146,17 @@ func (c *Checker) Run(ctx context.Context) {
 // CheckNow looks for a newer release right away, as an admin asked, and
 // returns what it found. It makes at most one request a minute: a call
 // inside that minute returns the last check, and calls at the same time
-// share one request. It doesn't look while Enabled says not to, or on a nil
-// Checker. A demo never looks.
+// share one request. It doesn't look while Enabled says not to, on a nil
+// Checker, or if the running build isn't a release. A demo never looks.
 func (c *Checker) CheckNow(ctx context.Context) Check {
 	if c == nil || !c.enabled() {
 		return Check{Off: true}
 	}
 	if c.demo {
 		return Check{Latest: c.latest, At: time.Now()}
+	}
+	if canonical(c.opts.Current) == "" {
+		return Check{NotRelease: true}
 	}
 	// The request goes on if the admin who asked leaves, as others may
 	// be waiting for it too.

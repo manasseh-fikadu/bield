@@ -67,7 +67,7 @@ func (h *handler) upgrade(w http.ResponseWriter, r *http.Request) {
 func (h *handler) checkUpdates(w http.ResponseWriter, r *http.Request) {
 	f := h.opts.Feed
 	c := f.opts.Releases.CheckNow(r.Context())
-	out := UpdateCheck{Current: f.opts.Version, Off: c.Off, Update: f.update(time.Now())}
+	out := UpdateCheck{Current: f.opts.Version, Off: c.Off, NotRelease: c.NotRelease, Update: f.update(time.Now())}
 	if c.Latest != nil {
 		out.Latest = c.Latest.Version
 	}
