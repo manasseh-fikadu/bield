@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -548,6 +549,32 @@ func TestEditor_failedInstall(t *testing.T) {
 	events := e.events(t, api.EventKindEditor)
 	if len(events) != 2 || events[1].Level != string(api.EventLevelError) || events[1].Message != "Installing VS Code on laptop failed" {
 		t.Errorf("events = %+v", events)
+	}
+}
+
+// slowLog is a logger that takes a while with each line, as one writing to
+// a slow disk would.
+type slowLog struct{}
+
+func (slowLog) Enabled(context.Context, slog.Level) bool { return true }
+func (slowLog) Handle(context.Context, slog.Record) error {
+	time.Sleep(200 * time.Millisecond)
+	return nil
+}
+func (h slowLog) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h slowLog) WithGroup(string) slog.Handler      { return h }
+
+// An install is over only once the activity log has its line, so whoever
+// sees it end can read the line.
+func TestEditor_installLogsBeforeItEnds(t *testing.T) {
+	t.Parallel()
+	e := newEditorEnv(t)
+	e.opts.Logger = slog.New(slowLog{})
+	e.h = api.New(e.opts)
+	e.laptop.failInstall = "The download's SHA-256 is 00, not ab, so Bield didn't install it."
+	e.install(t)
+	if events := e.events(t, api.EventKindEditor); len(events) != 1 {
+		t.Errorf("when the install ended, the activity log had %+v", events)
 	}
 }
 
