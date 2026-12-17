@@ -51,6 +51,9 @@ func TestThreads_cast(t *testing.T) {
 			}
 			for _, th := range v.Threads {
 				states[th.State]++
+				if th.Tool == "pi" && th.State == threads.Waiting {
+					t.Errorf("step %d: Pi thread %s is waiting, which the agent never reports", step, th.ID)
+				}
 				if seen[th.ID] == nil {
 					seen[th.ID] = map[string]bool{}
 				}
