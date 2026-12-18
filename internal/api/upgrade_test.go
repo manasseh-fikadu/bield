@@ -3,9 +3,11 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/manasseh-fikadu/bield/internal/api"
@@ -116,6 +118,77 @@ func TestUpgrade_refused(t *testing.T) {
 		})
 	}
 }
+
+// An admin's Check for updates asks GitHub right away, and the snapshot shows
+// the newer release it finds. Viewers can't ask.
+func TestCheckUpdates(t *testing.T) {
+	t.Parallel()
+	var asked atomic.Int32
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked.Add(1)
+		h := http.Header{"Location": {"https://releases.example/tag/v0.10.0"}}
+		return &http.Response{StatusCode: http.StatusFound, Header: h, Body: http.NoBody, Request: r}, nil
+	})}
+	var on atomic.Bool
+	on.Store(true)
+	releases := release.NewChecker(release.Options{
+		Current: "v0.9.0", URL: "https://releases.example", Client: client, Enabled: on.Load,
+	})
+	st := testStore(t)
+	h := api.New(upgradeOptions(t, st, api.FeedOptions{Version: "v0.9.0", Releases: releases}))
+	check := func() (u api.UpdateCheck) {
+		t.Helper()
+		rec := send(t, h, http.MethodPost, "/api/update-check", laptopIP, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("check = %d %s, want 200", rec.Code, rec.Body)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+
+	on.Store(false)
+	if u := check(); !u.Off || u.Latest != "" || u.Update != nil || u.CheckedAt != nil || asked.Load() != 0 {
+		t.Errorf("turned off, check = %+v and asked %d times, want off and none", u, asked.Load())
+	}
+	on.Store(true)
+
+	var snap api.Snapshot
+	get(t, h, "/api/snapshot", phoneIP, &snap)
+	if snap.Hub.Update != nil {
+		t.Fatalf("update before a check = %+v, want none", snap.Hub.Update)
+	}
+
+	viewerToken := newToken(t, st, "status", store.Viewer, alice)
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"a viewer":       send(t, h, http.MethodPost, "/api/update-check", phoneIP, ""),
+		"a viewer token": withToken(t, h, http.MethodPost, "/api/update-check", laptopIP, viewerToken, ""),
+	} {
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s's check = %d %s, want 403", name, rec.Code, rec.Body)
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("viewers asked GitHub %d times", n)
+	}
+
+	u := check()
+	if u.Current != "v0.9.0" || u.Off || u.Latest != "v0.10.0" || u.Update == nil || u.Update.Version != "v0.10.0" || u.CheckedAt == nil || u.Error != "" {
+		t.Errorf("check = %+v, want v0.10.0 found now", u)
+	}
+	get(t, h, "/api/snapshot", phoneIP, &snap)
+	if snap.Hub.Update == nil || snap.Hub.Update.Version != "v0.10.0" {
+		t.Errorf("update after the check = %+v, want v0.10.0", snap.Hub.Update)
+	}
+	if again := check(); asked.Load() != 1 || again.CheckedAt == nil || !again.CheckedAt.Equal(*u.CheckedAt) {
+		t.Errorf("a second check asked %d times in all, at %v, want 1 and the first one's", asked.Load(), again.CheckedAt)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // upgradeOptions returns the options of a Bield on the test tailnet whose
 // feed has feed's options for releases.

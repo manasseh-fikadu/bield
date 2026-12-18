@@ -4,6 +4,14 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- **Check for updates** in Settings, General, looks for a newer release right away, for admins, instead of waiting for the next check. Bield asks GitHub at most once a minute however often it's clicked, and not at all with **Check for new releases** off. `POST /api/update-check` does the same.
+
+### Changed
+
+- Bield looks for a newer release every 6 hours, up from twice a day.
+
 ## 0.11.0 - 2026-12-17
 
 This release adds Threads: the live sessions of Claude Code, Codex, OpenCode and Pi on your machines, which of them wait on you, an alert when one does, and Stop and Open for admins. It needs agent 1.6.0 with **Watch** on, on Linux or macOS; Windows machines have no threads. Threads hasn't been tried on macOS or with macOS's bash 3.2, nor with real Codex, OpenCode or Pi sessions: the agent has only read made-up test files (`agent/testdata/threads`). The database is unchanged.
