@@ -2459,7 +2459,7 @@ inf_name() {
   if inf_has /api/ping .online; then return 1; fi
   case "$hint" in koboldcpp | mlx-lm | nim) kind=$hint ;; *) kind=openai ;; esac
   # Any web app answers 401 or 403, so one that nothing named counts only for a runner's process.
-  [ "$kind" != openai ] || [ "$status" = up ] || [ "$OTHER" = 0 ]
+  [ "$status" = up ] || [ "$OTHER" = 0 ]
 }
 
 # The systemd unit of a process, its user's ID for a user unit, and its Docker container, from

@@ -199,6 +199,15 @@ H X-Jenkins: 2.492
 == skip-spring java 121 1 java -jar app.jar
 * 401 {"timestamp":"2026-12-18T10:00:00.000+00:00","status":401,"error":"Unauthorized","path":"/v1/models"}
 
+# A login in front of any web server, whose Server header would hint at NIM or mlx_lm.
+== skip-nginx-basic nginx 122 1 nginx: master process /usr/sbin/nginx
+H Server: nginx/1.24.0
+* 401 <html><head><title>401 Authorization Required</title></head></html>
+
+== skip-python-403 python3 123 1 python3 app.py
+H Server: BaseHTTP/0.6 Python/3.12.3
+* 403 {"error":"forbidden"}
+
 # Bield's own hub.
 == skip-bield
 H X-Bield: 1
