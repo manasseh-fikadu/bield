@@ -62,7 +62,7 @@ type General struct {
 	// SetupDone is whether an admin finished or skipped the first-run setup,
 	// which the app shows admins until then.
 	SetupDone bool `json:"setupDone"`
-	// CheckForUpdates is whether Bield asks GitHub twice a day which release
+	// CheckForUpdates is whether Bield asks GitHub every 6 hours which release
 	// is the latest, to tell admins when there's a newer one.
 	CheckForUpdates bool `json:"checkForUpdates"`
 }

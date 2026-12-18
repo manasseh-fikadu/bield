@@ -53,6 +53,7 @@ import type {
 	SetSSH,
 	SSHSetup,
 	TerminalSessions,
+	UpdateCheck,
 	UsageHistory,
 	WhoCanView
 } from './types.js';
@@ -513,6 +514,14 @@ export function changeSettings(change: ChangeSettings, success = 'Saved'): Promi
  */
 export function upgrade(): Promise<HubUpdate> {
 	return mutate('POST', 'upgrade');
+}
+
+/**
+ * Asks Bield to look for a newer release now. It asks GitHub at most once a
+ * minute, so a check right after another answers with that one. Admins only.
+ */
+export function checkForUpdates(): Promise<UpdateCheck> {
+	return mutate('POST', 'update-check');
 }
 
 /** The services on the machine Bield runs on, to pick the ones to watch from. Admins only. */

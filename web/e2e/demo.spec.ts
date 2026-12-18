@@ -315,6 +315,27 @@ test("a thread's Stop asks first, naming it and its machine, and the demo turns 
 	expect(problems.filter((p) => !p.includes('403'))).toEqual([]);
 });
 
+test("Settings' Check for updates finds the demo's made-up release", async ({ page }) => {
+	const problems = await visit(page, '/settings');
+
+	await expect(page.getByText(/You're on Bield /)).toBeVisible();
+	await page.getByRole('button', { name: 'Check for updates' }).click();
+	const result = page.getByRole('status').filter({ hasText: 'Checked' });
+	await expect(result).toContainText(/Bield v\d+\.\d+\.\d+ is out\./);
+	await expect(result).toContainText('Checked just now.');
+	await expect(result.getByRole('link', { name: "What's new" })).toBeVisible();
+
+	// Until the switch is saved, the button would go by the old setting.
+	const button = page.getByRole('button', { name: 'Check for updates' });
+	const toggle = page.getByRole('switch', { name: /Check for new releases/ });
+	await toggle.click();
+	await expect(button).toBeDisabled();
+	await expect(page.getByRole('status').filter({ hasText: 'Save first.' })).toBeVisible();
+	await toggle.click();
+	await expect(button).toBeEnabled();
+	expect(problems).toEqual([]);
+});
+
 test('the Docker page lists containers, and its actions are off', async ({ page }) => {
 	await visit(page, '/devices');
 	await deviceLink(page, 'NAS').click();
