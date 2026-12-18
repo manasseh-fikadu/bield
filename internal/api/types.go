@@ -3373,8 +3373,11 @@ type Thread struct {
 type InferenceList struct {
 	// Find is whether an admin turned on finding them. While it's off,
 	// there are none.
-	Find    bool              `json:"find"`
-	Runners []InferenceRunner `json:"runners"`
+	Find bool `json:"find"`
+	// LeftOut are the machines whose agent left runners or models out of
+	// its report, over its limits of 20 runners and 200 models a runner.
+	LeftOut []InferenceLeftOut `json:"leftOut"`
+	Runners []InferenceRunner  `json:"runners"`
 }
 
 // InferenceServed is how Bield reaches a runner, to serve its models.
@@ -3393,6 +3396,13 @@ const (
 	// InferenceServedNo is a runner Bield can't serve, for the ServedReason.
 	InferenceServedNo InferenceServed = "no"
 )
+
+// InferenceLeftOut is how many runners or models a machine's agent left out
+// of its report.
+type InferenceLeftOut struct {
+	Device string `json:"device"`
+	Count  int    `json:"count"`
+}
 
 // InferenceGone is the Status of a runner that went away in the last hour.
 const InferenceGone = "gone"

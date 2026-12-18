@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/inference"
@@ -99,13 +100,20 @@ var eventTexts = map[string]string{
 // writeJSON leaves their ports, processes, units and containers out for
 // viewers.
 func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
-	out := InferenceList{Find: h.findRunners(r), Runners: []InferenceRunner{}}
+	out := InferenceList{Find: h.findRunners(r), LeftOut: []InferenceLeftOut{}, Runners: []InferenceRunner{}}
 	p := h.opts.Feed.fresh(r.Context())
 	if !out.Find || p == nil {
 		h.writeJSON(w, r, http.StatusOK, out)
 		return
 	}
 	device, access, now := r.URL.Query().Get("device"), h.opts.SSH.Access(), time.Now()
+	// The snapshot's order picks which device names a machine with two, such
+	// as the hub's; the list is by name.
+	type machine struct {
+		d   Device
+		key string
+	}
+	var machines []machine
 	seen := map[string]bool{}
 	for _, d := range p.snap.Devices {
 		_, key, ok := h.deviceByID(d.ID)
@@ -113,9 +121,19 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[key] = true
+		machines = append(machines, machine{d, key})
+	}
+	slices.SortStableFunc(machines, func(a, b machine) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.d.Name), strings.ToLower(b.d.Name)), cmp.Compare(a.d.DNSName, b.d.DNSName))
+	})
+	for _, m := range machines {
+		d, key := m.d, m.key
 		v, ok := h.opts.Inference.Device(key, now)
 		if !ok {
 			continue
+		}
+		if v.LeftOut > 0 {
+			out.LeftOut = append(out.LeftOut, InferenceLeftOut{Device: d.ID, Count: v.LeftOut})
 		}
 		runners := make([]InferenceRunner, 0, len(v.Runners)+len(v.Gone))
 		for _, run := range v.Runners {
@@ -132,7 +150,7 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, g := range v.Gone {
 			runners = append(runners, InferenceRunner{
-				Kind: g.Kind, Status: InferenceGone, Served: InferenceServedNo, ServedReason: "it went away",
+				Kind: g.Kind, Status: InferenceGone, Served: InferenceServedNo, ServedReason: notRunning,
 				Models: []InferenceModel{}, Port: g.Port, LastEvent: InferenceEvent{Text: eventTexts[g.Last.What], At: g.Last.At},
 			})
 		}
@@ -149,22 +167,24 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Runners = append(out.Runners, runners...)
 	}
-	slices.SortStableFunc(out.Runners, func(a, b InferenceRunner) int { return cmp.Compare(a.DeviceName, b.DeviceName) })
 	h.writeJSON(w, r, http.StatusOK, out)
 }
+
+// notRunning is why Bield doesn't serve a runner that stopped or went away.
+const notRunning = "it isn't running"
 
 // served says how Bield reaches a runner of the device whose history is kept
 // under key, by the plan's rule: on the machine it runs on, directly; else
 // over SSH to 127.0.0.1, or at the machine's tailnet address if it has no
-// SSH and the runner listens on all addresses. access is how Bield logs in
-// to each machine.
+// working SSH login and the runner listens on all addresses. access is how
+// Bield logs in to each machine.
 func served(run inference.Runner, key string, access map[string]ssh.Access) (InferenceServed, string) {
 	a, hasSSH := access[key]
 	switch {
 	case run.Status == inference.NeedsKey:
 		return InferenceServedNo, "it needs its own key"
 	case run.Status == inference.Stopped:
-		return InferenceServedNo, "it isn't running"
+		return InferenceServedNo, notRunning
 	case run.Status != inference.Up:
 		return InferenceServedNo, "it answers with an error"
 	case key == store.HubID:
@@ -173,6 +193,8 @@ func served(run inference.Runner, key string, access map[string]ssh.Access) (Inf
 		return InferenceServedSSH, ""
 	case run.Bind == "all":
 		return InferenceServedTailnet, ""
+	case hasSSH:
+		return InferenceServedNo, "Bield's SSH login to this machine is failing"
 	}
 	return InferenceServedNo, "set up SSH for this machine"
 }

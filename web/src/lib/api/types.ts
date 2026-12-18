@@ -4755,6 +4755,11 @@ export interface InferenceList {
    * there are none.
    */
   find: boolean;
+  /**
+   * LeftOut are the machines whose agent left runners or models out of
+   * its report, over its limits of 20 runners and 200 models a runner.
+   */
+  leftOut: InferenceLeftOut[];
   runners: InferenceRunner[];
 }
 /**
@@ -4782,6 +4787,14 @@ export const InferenceServedNo = "no";
  * The values of InferenceServed.
  */
 export type InferenceServed = typeof InferenceServedSSH | typeof InferenceServedTailnet | typeof InferenceServedLocal | typeof InferenceServedNo;
+/**
+ * InferenceLeftOut is how many runners or models a machine's agent left out
+ * of its report.
+ */
+export interface InferenceLeftOut {
+  device: string;
+  count: number /* int */;
+}
 /**
  * InferenceGone is the Status of a runner that went away in the last hour.
  */
