@@ -290,6 +290,21 @@ export interface Settings {
    * AIBudget is what the AI tools can use before an alert.
    */
   aiBudget: AIBudgetSettings;
+  /**
+   * Inference is about the model runners on the tailnet's machines.
+   */
+  inference: InferenceSettings;
+}
+/**
+ * InferenceSettings are about the model runners on the tailnet's machines,
+ * such as Ollama or vLLM.
+ */
+export interface InferenceSettings {
+  /**
+   * Find is whether the agents look for runners and report them. Turning
+   * it off drops what they reported.
+   */
+  find: boolean;
 }
 /**
  * GeneralSettings are how Bield presents itself.
@@ -554,6 +569,7 @@ export interface ChangeSettings {
    */
   notifications?: ChangeNotifications;
   aiBudget?: ChangeAIBudget;
+  inference?: ChangeInference;
   /**
    * WatchedUnits replaces the whole list when it's there, even if it's
    * empty.
@@ -605,6 +621,12 @@ export interface ChangeRules {
    * ThreadWaiting turns AlertRules.ThreadWaiting on or off.
    */
   threadWaiting?: boolean;
+}
+/**
+ * ChangeInference changes InferenceSettings.
+ */
+export interface ChangeInference {
+  find?: boolean;
 }
 /**
  * ChangeAIBudget changes AIBudgetSettings.
@@ -4721,4 +4743,121 @@ export interface Thread {
    * last 10 minutes didn't stop it.
    */
   force?: boolean;
+}
+/**
+ * InferenceList is the response to GET /api/inference?device=, the model
+ * runners, such as Ollama or vLLM, on every machine whose agent finds them,
+ * sorted by machine name, then kind, then port. device picks one machine's.
+ */
+export interface InferenceList {
+  /**
+   * Find is whether an admin turned on finding them. While it's off,
+   * there are none.
+   */
+  find: boolean;
+  runners: InferenceRunner[];
+}
+/**
+ * InferenceServed is how Bield reaches a runner, to serve its models.
+ */
+/**
+ * InferenceServedSSH is over the machine's Bield SSH connection, to the
+ * runner on 127.0.0.1.
+ */
+export const InferenceServedSSH = "ssh";
+/**
+ * InferenceServedTailnet is at the machine's tailnet address, as Bield
+ * has no SSH there and the runner listens on all addresses.
+ */
+export const InferenceServedTailnet = "tailnet";
+/**
+ * InferenceServedLocal is a runner on the machine Bield runs on.
+ */
+export const InferenceServedLocal = "local";
+/**
+ * InferenceServedNo is a runner Bield can't serve, for the ServedReason.
+ */
+export const InferenceServedNo = "no";
+/**
+ * The values of InferenceServed.
+ */
+export type InferenceServed = typeof InferenceServedSSH | typeof InferenceServedTailnet | typeof InferenceServedLocal | typeof InferenceServedNo;
+/**
+ * InferenceGone is the Status of a runner that went away in the last hour.
+ */
+export const InferenceGone = "gone";
+/**
+ * InferenceRunner is one program on a machine that serves models.
+ */
+export interface InferenceRunner {
+  device: string;
+  deviceName: string;
+  /**
+   * Name is the label of its kind, such as "Ollama", and "Ollama 2" for the
+   * second on the machine, by port.
+   */
+  name: string;
+  kind: string;
+  version?: string;
+  /**
+   * Status is up, needs-key (it answers 401, so Bield can't list its
+   * models), stopped, error, or gone.
+   */
+  status: string;
+  error?: string;
+  /**
+   * Stale says the machine's agent went quiet, so the runner may be gone.
+   */
+  stale: boolean;
+  lastSeenAt: string /* RFC 3339 */;
+  served: InferenceServed;
+  /**
+   * ServedReason says why Bield can't serve it, while Served is no.
+   */
+  servedReason?: string;
+  lastEvent: InferenceEvent;
+  models: InferenceModel[];
+  /**
+   * Port is where it listens, and Bind loopback or all, the addresses it
+   * listens on.
+   */
+  port?: number /* int */;
+  bind?: string;
+  pid?: number /* int */;
+  process?: string;
+  unit?: string;
+  unitUser?: string;
+  container?: string;
+}
+/**
+ * InferenceEvent is what happened to a runner last: found, needs its own
+ * key, or went away.
+ */
+export interface InferenceEvent {
+  text: string;
+  at: string /* RFC 3339 */;
+}
+/**
+ * InferenceModel is one model a runner serves.
+ */
+export interface InferenceModel {
+  id: string;
+  /**
+   * State is loaded (in memory now) or available (the runner loads it on
+   * the first request), or "" if the runner doesn't say.
+   */
+  state?: string;
+  /**
+   * Type is text, vision, embedding, image or unknown.
+   */
+  type?: string;
+  ctx?: number /* int64 */;
+  size?: number /* int64 */;
+  quant?: string;
+  /**
+   * Requests1h and Errors1h count the requests Bield sent it in the last
+   * hour, and those that failed.
+   */
+  requests1h: number /* int */;
+  errors1h: number /* int */;
 }

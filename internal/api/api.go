@@ -191,6 +191,9 @@ func (h *handler) routes(rt *router) {
 	// The live threads of the coding tools, whose titles, projects, tmux
 	// sessions and processes are for admins, as project names are.
 	rt.read("GET /api/threads", viewers, h.listThreads)
+	// The model runners on each machine, whose ports, processes, units and
+	// containers are for admins.
+	rt.read("GET /api/inference", viewers, h.listInference)
 	rt.write("POST /api/threads/{device}/{id}/stop", h.stopThread)
 	rt.write("DELETE /api/devices/{id}/agent", h.revokeAgent)
 	rt.write("POST /api/devices/{id}/agent/install", h.installAgent)

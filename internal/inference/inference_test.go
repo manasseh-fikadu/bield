@@ -126,7 +126,13 @@ func TestReport_clean(t *testing.T) {
 func TestReport_kinds(t *testing.T) {
 	t.Parallel()
 	s := NewStore()
+	if len(Labels) != len(Kinds) {
+		t.Errorf("%d labels for %d kinds", len(Labels), len(Kinds))
+	}
 	for _, kind := range Kinds {
+		if Labels[kind] == "" {
+			t.Errorf("kind %s has no label", kind)
+		}
 		if err := s.Report("laptop", []byte(runner(`,"kind":"`+kind+`"`)), time.Now()); err != nil {
 			t.Errorf("a runner of kind %s: %v", kind, err)
 		}

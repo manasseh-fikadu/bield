@@ -56,6 +56,15 @@ var Kinds = []string{
 // kind this version of Bield doesn't know.
 const OpenAI = "openai"
 
+// Labels name each of Kinds for people.
+var Labels = map[string]string{
+	"ollama": "Ollama", "lmstudio": "LM Studio", "vllm": "vLLM", "sglang": "SGLang", "llama-server": "llama.cpp",
+	"llamafile": "llamafile", "llama-swap": "llama-swap", "localai": "LocalAI", "text-generation-webui": "text-generation-webui",
+	"tgi": "TGI", "jan": "Jan", "koboldcpp": "KoboldCpp", "xinference": "Xinference", "mlx-lm": "MLX LM", "tabbyapi": "TabbyAPI",
+	"aphrodite": "Aphrodite", "lmdeploy": "LMDeploy", "docker-model-runner": "Docker Model Runner", "nim": "NVIDIA NIM",
+	"mlc-llm": "MLC LLM", "lemonade": "Lemonade", OpenAI: "OpenAI-compatible",
+}
+
 // TypeUnknown is the type of a model the agent can't tell, and of one whose
 // type this version of Bield doesn't know.
 const TypeUnknown = "unknown"

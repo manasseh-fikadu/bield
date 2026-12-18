@@ -13,6 +13,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/api/apitest"
 	"github.com/manasseh-fikadu/bield/internal/client"
+	"github.com/manasseh-fikadu/bield/internal/inference"
 )
 
 // newClient returns a client for the test API that acts as the device at from.
@@ -218,5 +219,40 @@ func TestClient_watch(t *testing.T) {
 	var e *client.Error
 	if !errors.As(err, &e) || e.Status != http.StatusForbidden {
 		t.Errorf("a tagged server's Watch() = %v, want a 403", err)
+	}
+}
+
+// Inference has the runners once an admin turns finding them on, with where
+// they listen only for an admin.
+func TestClient_inference(t *testing.T) {
+	t.Parallel()
+	runners := inference.NewStore()
+	s := apitest.New(t, func(o *api.Options) { o.Inference = runners })
+	admin, viewer := newClient(t, s, apitest.LaptopIP), newClient(t, s, apitest.PhoneIP)
+	ctx := t.Context()
+	if l, err := viewer.Inference(ctx, ""); err != nil || l.Find || len(l.Runners) != 0 {
+		t.Fatalf("Inference() with finding off = %+v, %v, want none", l, err)
+	}
+	on := true
+	if v, err := admin.ChangeSettings(ctx, api.ChangeSettings{Inference: &api.ChangeInference{Find: &on}}); err != nil || !v.Settings.Inference.Find {
+		t.Fatalf("ChangeSettings() = %+v, %v, want finding on", v.Settings.Inference, err)
+	}
+	if err := runners.Report("laptop", []byte(`{"v":1,"runners":[{"port":11434,"bind":"loopback","kind":"ollama","status":"up","models":[]}]}`), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		c        *client.Client
+		device   string
+		wantPort int
+		want     int
+	}{
+		{admin, "", 11434, 1},
+		{viewer, "laptop", 0, 1},
+		{admin, "phone", 0, 0},
+	} {
+		l, err := tt.c.Inference(ctx, tt.device)
+		if err != nil || !l.Find || len(l.Runners) != tt.want || tt.want > 0 && (l.Runners[0].Port != tt.wantPort || l.Runners[0].Name != "Ollama") {
+			t.Errorf("Inference(%q) = %+v, %v, want %d runners on port %d", tt.device, l, err, tt.want, tt.wantPort)
+		}
 	}
 }

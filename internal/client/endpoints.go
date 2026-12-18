@@ -340,6 +340,16 @@ func (c *Client) StopThread(ctx context.Context, device, id string) (r api.Threa
 	return r, c.do(ctx, http.MethodPost, path, nil, nil, &r)
 }
 
+// Inference returns the model runners on every machine, or on the device
+// with an ID if it isn't "".
+func (c *Client) Inference(ctx context.Context, device string) (l api.InferenceList, err error) {
+	q := url.Values{}
+	if device != "" {
+		q.Set("device", device)
+	}
+	return l, c.do(ctx, http.MethodGet, "/api/inference", q, nil, &l)
+}
+
 // ChangeSettings changes the settings it names, and returns all of them.
 func (c *Client) ChangeSettings(ctx context.Context, in api.ChangeSettings) (s api.SettingsView, err error) {
 	return s, c.do(ctx, http.MethodPatch, "/api/settings", nil, in, &s)

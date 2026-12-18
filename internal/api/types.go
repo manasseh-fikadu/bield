@@ -208,6 +208,16 @@ type Settings struct {
 	Notifications NotificationSettings `json:"notifications"`
 	// AIBudget is what the AI tools can use before an alert.
 	AIBudget AIBudgetSettings `json:"aiBudget"`
+	// Inference is about the model runners on the tailnet's machines.
+	Inference InferenceSettings `json:"inference"`
+}
+
+// InferenceSettings are about the model runners on the tailnet's machines,
+// such as Ollama or vLLM.
+type InferenceSettings struct {
+	// Find is whether the agents look for runners and report them. Turning
+	// it off drops what they reported.
+	Find bool `json:"find"`
 }
 
 // GeneralSettings are how Bield presents itself.
@@ -385,6 +395,7 @@ type ChangeSettings struct {
 	// go to are changed by their own requests.
 	Notifications *ChangeNotifications `json:"notifications,omitempty"`
 	AIBudget      *ChangeAIBudget      `json:"aiBudget,omitempty"`
+	Inference     *ChangeInference     `json:"inference,omitempty"`
 	// WatchedUnits replaces the whole list when it's there, even if it's
 	// empty.
 	WatchedUnits []string `json:"watchedUnits,omitempty"`
@@ -427,6 +438,11 @@ type ChangeRules struct {
 	AIBudget     *bool `json:"aiBudget,omitempty"`
 	// ThreadWaiting turns AlertRules.ThreadWaiting on or off.
 	ThreadWaiting *bool `json:"threadWaiting,omitempty"`
+}
+
+// ChangeInference changes InferenceSettings.
+type ChangeInference struct {
+	Find *bool `json:"find,omitempty"`
 }
 
 // ChangeAIBudget changes AIBudgetSettings.
@@ -3349,4 +3365,90 @@ type Thread struct {
 	// Force says the next Stop sends SIGKILL, as a SIGTERM from one in the
 	// last 10 minutes didn't stop it.
 	Force bool `json:"force,omitempty" bield:"secret"`
+}
+
+// InferenceList is the response to GET /api/inference?device=, the model
+// runners, such as Ollama or vLLM, on every machine whose agent finds them,
+// sorted by machine name, then kind, then port. device picks one machine's.
+type InferenceList struct {
+	// Find is whether an admin turned on finding them. While it's off,
+	// there are none.
+	Find    bool              `json:"find"`
+	Runners []InferenceRunner `json:"runners"`
+}
+
+// InferenceServed is how Bield reaches a runner, to serve its models.
+type InferenceServed string
+
+// The values of InferenceServed.
+const (
+	// InferenceServedSSH is over the machine's Bield SSH connection, to the
+	// runner on 127.0.0.1.
+	InferenceServedSSH InferenceServed = "ssh"
+	// InferenceServedTailnet is at the machine's tailnet address, as Bield
+	// has no SSH there and the runner listens on all addresses.
+	InferenceServedTailnet InferenceServed = "tailnet"
+	// InferenceServedLocal is a runner on the machine Bield runs on.
+	InferenceServedLocal InferenceServed = "local"
+	// InferenceServedNo is a runner Bield can't serve, for the ServedReason.
+	InferenceServedNo InferenceServed = "no"
+)
+
+// InferenceGone is the Status of a runner that went away in the last hour.
+const InferenceGone = "gone"
+
+// InferenceRunner is one program on a machine that serves models.
+type InferenceRunner struct {
+	Device     string `json:"device"`
+	DeviceName string `json:"deviceName"`
+	// Name is the label of its kind, such as "Ollama", and "Ollama 2" for the
+	// second on the machine, by port.
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Version string `json:"version,omitempty"`
+	// Status is up, needs-key (it answers 401, so Bield can't list its
+	// models), stopped, error, or gone.
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+	// Stale says the machine's agent went quiet, so the runner may be gone.
+	Stale      bool            `json:"stale"`
+	LastSeenAt time.Time       `json:"lastSeenAt"`
+	Served     InferenceServed `json:"served"`
+	// ServedReason says why Bield can't serve it, while Served is no.
+	ServedReason string           `json:"servedReason,omitempty"`
+	LastEvent    InferenceEvent   `json:"lastEvent"`
+	Models       []InferenceModel `json:"models"`
+	// Port is where it listens, and Bind loopback or all, the addresses it
+	// listens on.
+	Port      int    `json:"port,omitempty" bield:"secret"`
+	Bind      string `json:"bind,omitempty" bield:"secret"`
+	PID       int    `json:"pid,omitempty" bield:"secret"`
+	Process   string `json:"process,omitempty" bield:"secret"`
+	Unit      string `json:"unit,omitempty" bield:"secret"`
+	UnitUser  string `json:"unitUser,omitempty" bield:"secret"`
+	Container string `json:"container,omitempty" bield:"secret"`
+}
+
+// InferenceEvent is what happened to a runner last: found, needs its own
+// key, or went away.
+type InferenceEvent struct {
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+// InferenceModel is one model a runner serves.
+type InferenceModel struct {
+	ID string `json:"id"`
+	// State is loaded (in memory now) or available (the runner loads it on
+	// the first request), or "" if the runner doesn't say.
+	State string `json:"state,omitempty"`
+	// Type is text, vision, embedding, image or unknown.
+	Type  string `json:"type,omitempty"`
+	Ctx   int64  `json:"ctx,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Quant string `json:"quant,omitempty"`
+	// Requests1h and Errors1h count the requests Bield sent it in the last
+	// hour, and those that failed.
+	Requests1h int `json:"requests1h"`
+	Errors1h   int `json:"errors1h"`
 }

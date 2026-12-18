@@ -325,6 +325,8 @@ func TestChanges(t *testing.T) {
 			[]string{"Turned off alerts for AI usage budgets"}},
 		{"the thread waiting rule", func(s *settings.Settings) { s.Rules.ThreadWaiting = false },
 			[]string{"Turned off alerts for threads waiting on you"}},
+		{"finding model runners", func(s *settings.Settings) { s.Inference.Find = true },
+			[]string{"Turned finding local model runners on"}},
 		{"several parts", func(s *settings.Settings) { s.General.Name, s.Rules.Disk = "Lab", false },
 			[]string{`Renamed Bield to "Lab"`, "Turned off alerts for disk"}},
 	} {

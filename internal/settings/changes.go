@@ -108,6 +108,9 @@ func Changes(before, after Settings) []string {
 		out = append(out, "Changed how long Bield keeps history: "+strings.Join(keep, ", "))
 	}
 	out = append(out, notificationChanges(before.Notifications, after.Notifications)...)
+	if before.Inference.Find != after.Inference.Find {
+		out = append(out, "Turned finding local model runners "+map[bool]string{true: "on", false: "off"}[after.Inference.Find])
+	}
 	if msg := budgetChanges(before.AIBudget, after.AIBudget); msg != "" {
 		out = append(out, msg)
 	}

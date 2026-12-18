@@ -121,6 +121,9 @@ func (b ChangeSettings) apply(s *settings.Settings) error {
 			set(&qu.AllowCritical, q.AllowCritical)
 		}
 	}
+	if i := b.Inference; i != nil {
+		set(&s.Inference.Find, i.Find)
+	}
 	if b.WatchedUnits != nil {
 		s.WatchedUnits = cleanUnits(b.WatchedUnits)
 	}
@@ -173,7 +176,8 @@ func newSettings(s settings.Settings) Settings {
 			RemindHours: s.Notifications.RemindHours,
 			Quiet:       QuietHours(s.Notifications.Quiet),
 		},
-		AIBudget: AIBudgetSettings(s.AIBudget),
+		AIBudget:  AIBudgetSettings(s.AIBudget),
+		Inference: InferenceSettings(s.Inference),
 	}
 }
 
