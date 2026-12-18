@@ -147,11 +147,14 @@ For each port, stop at the first step that names the runner:
 7. **Nothing matched:** an OpenAI-shaped list with an unknown `owned_by` is
    kind `openai`, unless one of the proxy checks matched. LiteLLM's list has
    `owned_by: "openai"`, so the proxy check must run before this. A server
-   whose `/v1/models` gave 401 and that steps 4 and 5 can't name is kind
-   `openai` too, with status `needs-key`. With a key on, that is SGLang
-   (every route but `/health`, `/ready` and `/metrics` needs the key, and
-   `/health` is on the never-send list), and LM Studio if its greeting needs
-   the key too (its docs say every request does; not checked).
+   whose `/v1/models` gave 401 or 403 and that steps 4 and 5 can't name is
+   kind `openai` too, with status `needs-key`, but only when its process
+   matches a runner's fingerprint: any web app, such as Jenkins or a Spring
+   app, answers 401 or 403, so without that it is left out. With a key on,
+   that is SGLang (every route but `/health`, `/ready` and `/metrics` needs
+   the key, and `/health` is on the never-send list), and LM Studio if its
+   greeting needs the key too (its docs say every request does; not
+   checked).
 
 With a key on, the runners whose GETs never answer 401 need none of this:
 KoboldCpp and TGI guard only POSTs, and Ollama, mlx_lm.server, Docker Model
