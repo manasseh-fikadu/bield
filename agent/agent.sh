@@ -2362,11 +2362,14 @@ END {
 }'
 
 # The listening TCP sockets: address, pid and process name, the last two empty for a process
-# this user can't see.
+# this user can't see. On macOS, where the agent runs as the user, lsof leaves out the sockets
+# of other users' processes, so a runner started as root or another user isn't found at all.
+# lsof writes a space in a process name as \x20.
 inf_listen() {
   if [ "$OS" = Darwin ]; then
     lsof +c 0 -nP -iTCP -sTCP:LISTEN 2>/dev/null | LC_ALL=C awk -v us="$US" 'NR > 1 && $NF == "(LISTEN)" {
       n = $1; for (i = 2; i <= NF - 9; i++) n = n " " $i
+      gsub(/\\x20/, " ", n)
       print $(NF - 1) us $(NF - 8) us n }'
   else
     ss -ltnpH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; u = $0
@@ -2455,6 +2458,8 @@ inf_name() {
   if inf_has /api/config .name && case "$(jv .name)" in *'Open WebUI'*) true ;; *) false ;; esac; then return 1; fi
   if inf_has /api/ping .online; then return 1; fi
   case "$hint" in koboldcpp | mlx-lm | nim) kind=$hint ;; *) kind=openai ;; esac
+  # Any web app answers 401 or 403, so one that nothing named counts only for a runner's process.
+  [ "$kind" != openai ] || [ "$status" = up ] || [ "$OTHER" = 0 ]
 }
 
 # The systemd unit of a process, its user's ID for a user unit, and its Docker container, from
@@ -2557,9 +2562,9 @@ inf_probe() {
 
 # Prints the report of the model runners on this machine, at most 20.
 inference_print() {
-  local INF _ PORT HOST BIND PID PNAME
+  local INF OTHER PORT HOST BIND PID PNAME
   INF=$(mktemp -d "${TMPDIR:-/tmp}/bield-inference.XXXXXX") || return 1
-  inf_candidates | while IFS="$US" read -r _ PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
+  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
   LC_ALL=C awk -v max=20 'NR <= max { o = o (NR > 1 ? "," : "") $0 }
     END { printf "{\"v\":1,\"runners\":[%s],\"leftOut\":%d}\n", o, (NR > max ? NR - max : 0) }' "$INF/runners"
   rm -rf "$INF"

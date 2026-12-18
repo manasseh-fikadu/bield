@@ -299,6 +299,8 @@
     "bind": "all",
     "kind": "openai",
     "status": "needs-key",
+    "pid": 108,
+    "process": "local-ai",
     "models": []
   },
   "sglang": {
@@ -317,6 +319,8 @@
     "bind": "all",
     "kind": "openai",
     "status": "needs-key",
+    "pid": 107,
+    "process": "python3",
     "models": []
   },
   "tabbyapi": {

@@ -56,6 +56,7 @@ const inferenceData = "testdata/inference"
 type fakeRunner struct {
 	name, proc, cgroup string
 	headers            [][2]string
+	never              []string
 	routes             map[string]fakeRoute
 }
 
@@ -83,6 +84,8 @@ func readFakeRunners(t *testing.T) []*fakeRunner {
 		case strings.HasPrefix(line, "H "):
 			k, v, _ := strings.Cut(line[2:], ": ")
 			all[len(all)-1].headers = append(all[len(all)-1].headers, [2]string{k, v})
+		case strings.HasPrefix(line, "never "):
+			all[len(all)-1].never = strings.Fields(line[6:])
 		case strings.HasPrefix(line, "cgroup "):
 			all[len(all)-1].cgroup = strings.ReplaceAll(line[7:], "UID", strconv.Itoa(os.Getuid()))
 		default:
@@ -101,8 +104,13 @@ func readFakeRunners(t *testing.T) []*fakeRunner {
 func (r *fakeRunner) serve(t *testing.T) int {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet || req.Header.Get("Authorization") != "" {
+		if req.Method != http.MethodGet || req.Header.Get("Authorization") != "" || req.URL.RawQuery != "" {
 			t.Errorf("%s: got %s %s with Authorization %q", r.name, req.Method, req.URL, req.Header.Get("Authorization"))
+		}
+		for _, p := range r.never {
+			if req.URL.Path == p || strings.HasSuffix(p, "/") && p != "/" && strings.HasPrefix(req.URL.Path, p) {
+				t.Errorf("%s: got GET %s, which the README says never to send", r.name, req.URL)
+			}
 		}
 		for _, h := range r.headers {
 			w.Header().Set(h[0], h[1])
@@ -306,7 +314,8 @@ func TestInference_limits(t *testing.T) {
 	}
 }
 
-// macOS: the ports come from lsof, and there are no units or containers.
+// macOS: the ports come from lsof, which writes a space in a name as \x20, and there are no
+// units or containers.
 func TestInference_macOS(t *testing.T) {
 	m := newInferenceMachine(t)
 	port := (&fakeRunner{name: "lmstudio", routes: map[string]fakeRoute{
@@ -314,9 +323,11 @@ func TestInference_macOS(t *testing.T) {
 	}}).serve(t)
 	writeExec(t, filepath.Join(m.bin, "uname"), "#!/bin/sh\necho Darwin\n")
 	writeExec(t, filepath.Join(m.bin, "lsof"), fmt.Sprintf(`#!/bin/sh
-echo 'COMMAND     PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME'
-echo 'LM Studio   301   me     40u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:%d (LISTEN)'
-echo 'ControlCe   302   me     10u  IPv6 0x1234567890abcdee      0t0  TCP *:7000 (LISTEN)'
+cat <<'EOF'
+COMMAND     PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+LM\x20Studio 301   me     40u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:%d (LISTEN)
+ControlCe   302   me     10u  IPv6 0x1234567890abcdee      0t0  TCP *:7000 (LISTEN)
+EOF
 `, port))
 	writeFile(t, filepath.Join(m.proc, "301", "cgroup"), "0::/system.slice/lmstudio.service\n")
 	m.ps.WriteString("    301       1 /Applications/LM Studio.app/Contents/MacOS/LM Studio\n")
