@@ -1,0 +1,12 @@
+: keepalive 2048/4096
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000002", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": "Hello"}}]}
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000002", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": " there"}}]}
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000002", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"role": "assistant"}}]}
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000002", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion", "model": "default_model", "created": 1765960000, "choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15, "prompt_tokens_details": {"cached_tokens": 0}}}
+
+data: [DONE]
+

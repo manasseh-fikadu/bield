@@ -1,0 +1,409 @@
+{
+  "aphrodite": {
+    "bind": "all",
+    "kind": "aphrodite",
+    "status": "up",
+    "models": [
+      {
+        "id": "Qwen/Qwen2.5-7B-Instruct",
+        "state": "loaded",
+        "ctx": 32768
+      },
+      {
+        "id": "my-lora",
+        "state": "loaded"
+      }
+    ]
+  },
+  "aphrodite-needs-key": {
+    "bind": "all",
+    "kind": "aphrodite",
+    "status": "needs-key",
+    "models": []
+  },
+  "docker-model-runner": {
+    "bind": "all",
+    "kind": "docker-model-runner",
+    "status": "up",
+    "pid": 106,
+    "process": "com.docker.backend",
+    "container": "0123456789ab",
+    "models": [
+      {
+        "id": "ai/demo-chat:latest",
+        "state": "available"
+      },
+      {
+        "id": "ai/demo-coder:7B-Q4_K_M",
+        "state": "available"
+      }
+    ]
+  },
+  "jan": {
+    "bind": "all",
+    "kind": "jan",
+    "status": "up",
+    "models": [
+      {
+        "id": "llama3.2-3b-instruct",
+        "state": "available"
+      },
+      {
+        "id": "qwen2.5-7b-instruct",
+        "state": "available"
+      }
+    ]
+  },
+  "jan-needs-key": {
+    "bind": "all",
+    "kind": "jan",
+    "status": "needs-key",
+    "models": []
+  },
+  "koboldcpp": {
+    "bind": "all",
+    "kind": "koboldcpp",
+    "status": "up",
+    "models": [
+      {
+        "id": "koboldcpp/qwen2.5-7b-instruct-q4_k_m",
+        "state": "loaded"
+      }
+    ]
+  },
+  "lemonade": {
+    "bind": "all",
+    "kind": "lemonade",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-7b-instruct-GGUF",
+        "state": "available"
+      }
+    ]
+  },
+  "lemonade-needs-key": {
+    "bind": "all",
+    "kind": "lemonade",
+    "status": "needs-key",
+    "models": []
+  },
+  "llama-server": {
+    "bind": "all",
+    "kind": "llama-server",
+    "status": "up",
+    "pid": 104,
+    "process": "llama-server",
+    "models": [
+      {
+        "id": "smollm2-135m",
+        "state": "loaded"
+      }
+    ]
+  },
+  "llama-server-needs-key": {
+    "bind": "all",
+    "kind": "llama-server",
+    "status": "needs-key",
+    "models": []
+  },
+  "llama-server-router": {
+    "bind": "all",
+    "kind": "llama-server",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-7b-instruct-q4_k_m",
+        "state": "available"
+      }
+    ]
+  },
+  "llama-swap": {
+    "bind": "all",
+    "kind": "llama-swap",
+    "status": "up",
+    "models": [
+      {
+        "id": "nomic-embed-text-v1.5",
+        "state": "available"
+      },
+      {
+        "id": "qwen2.5-7b-instruct",
+        "state": "loaded"
+      }
+    ]
+  },
+  "llama-swap-needs-key": {
+    "bind": "all",
+    "kind": "llama-swap",
+    "status": "needs-key",
+    "models": []
+  },
+  "llamafile": {
+    "bind": "all",
+    "kind": "llamafile",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-7b-instruct-q4_k_m.gguf",
+        "state": "loaded"
+      }
+    ]
+  },
+  "lmdeploy": {
+    "bind": "all",
+    "kind": "lmdeploy",
+    "status": "up",
+    "models": [
+      {
+        "id": "Qwen/Qwen2.5-7B-Instruct",
+        "state": "loaded"
+      },
+      {
+        "id": "mylora",
+        "state": "loaded"
+      }
+    ]
+  },
+  "lmdeploy-needs-key": {
+    "bind": "all",
+    "kind": "lmdeploy",
+    "status": "needs-key",
+    "models": []
+  },
+  "lmstudio": {
+    "bind": "all",
+    "kind": "lmstudio",
+    "status": "up",
+    "pid": 102,
+    "process": "LM Studio",
+    "models": [
+      {
+        "id": "qwen2-vl-7b-instruct",
+        "state": "available",
+        "type": "vision",
+        "ctx": 32768,
+        "quant": "4bit"
+      },
+      {
+        "id": "meta-llama-3.1-8b-instruct",
+        "state": "available",
+        "type": "text",
+        "ctx": 131072,
+        "quant": "Q4_K_M"
+      },
+      {
+        "id": "text-embedding-nomic-embed-text-v1.5",
+        "state": "available",
+        "type": "embedding",
+        "ctx": 2048,
+        "quant": "Q4_0"
+      }
+    ]
+  },
+  "localai": {
+    "bind": "all",
+    "kind": "localai",
+    "status": "up",
+    "models": [
+      {
+        "id": "nomic-embed-text-v1.5",
+        "state": "available"
+      },
+      {
+        "id": "qwen2.5-7b-instruct-q4_k_m.gguf",
+        "state": "available"
+      }
+    ]
+  },
+  "mlc-llm": {
+    "bind": "all",
+    "kind": "mlc-llm",
+    "status": "up",
+    "models": [
+      {
+        "id": "HF://mlc-ai/qwen2.5-7b-instruct-q4f16_1-MLC",
+        "state": "loaded"
+      }
+    ]
+  },
+  "mlc-llm-needs-key": {
+    "bind": "all",
+    "kind": "mlc-llm",
+    "status": "needs-key",
+    "models": []
+  },
+  "mlx-lm": {
+    "bind": "all",
+    "kind": "mlx-lm",
+    "status": "up",
+    "models": [
+      {
+        "id": "mlx-community/Qwen2.5-7B-Instruct-4bit",
+        "state": "available"
+      },
+      {
+        "id": "qwen2.5-7b-instruct-4bit",
+        "state": "available"
+      }
+    ]
+  },
+  "nim": {
+    "bind": "all",
+    "kind": "nim",
+    "status": "up",
+    "models": [
+      {
+        "id": "meta/llama-3.1-8b-instruct",
+        "state": "loaded"
+      }
+    ]
+  },
+  "ollama": {
+    "bind": "all",
+    "kind": "ollama",
+    "status": "up",
+    "pid": 101,
+    "process": "ollama",
+    "unit": "ollama.service",
+    "models": [
+      {
+        "id": "all-minilm:latest",
+        "state": "loaded",
+        "type": "embedding",
+        "ctx": 512,
+        "size": 45960996,
+        "quant": "F16"
+      },
+      {
+        "id": "smollm2:135m",
+        "state": "loaded",
+        "type": "text",
+        "ctx": 8192,
+        "size": 270898672,
+        "quant": "F16"
+      }
+    ]
+  },
+  "openai": {
+    "bind": "all",
+    "kind": "openai",
+    "status": "up",
+    "models": [
+      {
+        "id": "house-model"
+      }
+    ]
+  },
+  "openai-needs-key": {
+    "bind": "all",
+    "kind": "openai",
+    "status": "needs-key",
+    "pid": 108,
+    "process": "local-ai",
+    "models": []
+  },
+  "sglang": {
+    "bind": "all",
+    "kind": "sglang",
+    "status": "up",
+    "models": [
+      {
+        "id": "Qwen/Qwen2.5-7B-Instruct",
+        "state": "loaded",
+        "ctx": 32768
+      }
+    ]
+  },
+  "sglang-needs-key": {
+    "bind": "all",
+    "kind": "openai",
+    "status": "needs-key",
+    "pid": 107,
+    "process": "python3",
+    "models": []
+  },
+  "tabbyapi": {
+    "bind": "all",
+    "kind": "tabbyapi",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-7b-instruct-exl3",
+        "state": "available",
+        "ctx": 16384
+      }
+    ]
+  },
+  "tabbyapi-needs-key": {
+    "bind": "all",
+    "kind": "tabbyapi",
+    "status": "needs-key",
+    "models": []
+  },
+  "text-generation-webui": {
+    "bind": "all",
+    "kind": "text-generation-webui",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-7b-instruct-Q4_K_M.gguf",
+        "state": "loaded"
+      }
+    ]
+  },
+  "tgi": {
+    "bind": "all",
+    "kind": "tgi",
+    "version": "3.3.6-dev0",
+    "status": "up",
+    "pid": 105,
+    "process": "docker-proxy",
+    "container": "tgi-1",
+    "models": [
+      {
+        "id": "Qwen/Qwen2.5-7B-Instruct",
+        "state": "loaded"
+      }
+    ]
+  },
+  "vllm": {
+    "bind": "all",
+    "kind": "vllm",
+    "status": "up",
+    "pid": 103,
+    "process": "python3",
+    "unit": "vllm.service",
+    "unitUser": "USER",
+    "models": [
+      {
+        "id": "Qwen/Qwen2.5-7B-Instruct",
+        "state": "loaded",
+        "ctx": 32768
+      }
+    ]
+  },
+  "vllm-needs-key": {
+    "bind": "all",
+    "kind": "vllm",
+    "status": "needs-key",
+    "models": []
+  },
+  "xinference": {
+    "bind": "all",
+    "kind": "xinference",
+    "status": "up",
+    "models": [
+      {
+        "id": "qwen2.5-instruct",
+        "state": "loaded",
+        "quant": "none"
+      },
+      {
+        "id": "bge-m3",
+        "state": "loaded",
+        "quant": "none"
+      }
+    ]
+  }
+}

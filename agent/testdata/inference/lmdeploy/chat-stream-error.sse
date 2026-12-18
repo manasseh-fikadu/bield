@@ -1,0 +1,4 @@
+data: {"error": {"message": "Failed to parse output: <exception text>", "type": "invalid_request_error", "code": 400, "param": null, "object": "error"}}
+
+data: [DONE]
+

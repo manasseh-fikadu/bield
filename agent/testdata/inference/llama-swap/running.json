@@ -1,0 +1,1 @@
+{"running":[{"model":"qwen2.5-7b-instruct","state":"ready","cmd":"/home/demo/llama-server --port 5800 -m /home/demo/models/qwen2.5-7b-instruct-q4_k_m.gguf","proxy":"http://localhost:5800","ttl":300,"name":"Qwen2.5 7B Instruct","description":"Q4_K_M, 8k context"}]}

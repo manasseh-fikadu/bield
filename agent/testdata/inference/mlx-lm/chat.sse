@@ -1,0 +1,8 @@
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000001", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": "Hello"}}]}
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000001", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": null, "delta": {"role": "assistant", "content": " there"}}]}
+
+data: {"id": "chatcmpl-3f1c2a9e-0000-4000-8000-000000000001", "system_fingerprint": "0.32.2-<mlx version>-<platform.platform()>-<gpu arch>", "object": "chat.completion.chunk", "model": "default_model", "created": 1765960000, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"role": "assistant"}}]}
+
+data: [DONE]
+

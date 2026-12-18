@@ -1,0 +1,8 @@
+data: {"id": "chatcmpl-EXAMPLE0000000000000000", "object": "chat.completion.chunk", "created": 1735689600, "model": "Qwen/Qwen2.5-7B-Instruct", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hello"}}]}
+
+data: {"id": "chatcmpl-EXAMPLE0000000000000000", "object": "chat.completion.chunk", "created": 1735689600, "model": "Qwen/Qwen2.5-7B-Instruct", "choices": [{"index": 0, "delta": {"role": "assistant", "content": " there"}}]}
+
+data: {"id": "chatcmpl-EXAMPLE0000000000000000", "object": "chat.completion.chunk", "created": 1735689600, "model": "Qwen/Qwen2.5-7B-Instruct", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": "stop"}]}
+
+data: [DONE]
+

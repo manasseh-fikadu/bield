@@ -1,0 +1,29 @@
+# GET /api/tags
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 958
+
+# GET /v1/models
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 194
+
+# GET /v1/models with Authorization: Bearer test-key
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 194
+
+# GET /v1/models/nope:1b
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+Content-Length: 100
+
+# POST /v1/chat/completions, stream
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Transfer-Encoding: chunked
+
+# OPTIONS /v1/models, Origin: http://example.test
+HTTP/1.1 403 Forbidden
+Allow: GET
+Content-Length: 0

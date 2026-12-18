@@ -1,0 +1,4 @@
+data: {"error": {"object": "error", "message": "<error text>", "type": "BadRequestError", "param": null, "code": 400}}
+
+data: [DONE]
+

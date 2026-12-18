@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 401,
+    "message": "An authentication key is required",
+    "type": "invalid_request_error"
+  }
+}

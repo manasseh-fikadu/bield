@@ -1,0 +1,1 @@
+{"models":[{"name":"ai/demo-chat:latest","model":"ai/demo-chat:latest","modified_at":"2025-03-24T11:49:41Z","size":0,"digest":"sha256:3d1b6a6c0a4f5e2b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b","details":{"format":"gguf","family":"llama","families":["llama"],"parameter_size":"361.82M","quantization_level":"Q4_K_M"}}]}

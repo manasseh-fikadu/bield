@@ -1,0 +1,1 @@
+[{"url":"https://example.test/gallery/qwen2.5-7b-instruct.yaml","name":"qwen2.5-7b-instruct","description":"Example entry","license":"apache-2.0","tags":["llm","gguf"],"gallery":{"url":"https://example.test/gallery/index.yaml","name":"example-gallery"},"backend":"llama-cpp"}]

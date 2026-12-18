@@ -1,0 +1,214 @@
+# The fake runners of TestInference_kinds, each on a port of its own, made from the samples in
+# this directory. find.golden.json has what --inference-print says of each, and a name starting
+# with "skip-" must give no runner at all.
+#
+#   == <name> [<process name, with _ for a space> <pid> <parent pid> <arguments...>]
+#   H <header>: <value>          on every reply
+#   <path> <status> <body>       a GET; "*" is any other path, which is 404 otherwise
+#   cgroup <line>                the process's /proc/<pid>/cgroup
+#   never <path>...              GETs the README says never to send, ending in / for any path
+#                                under it
+#
+# A body is a file here when it names one, else the text itself. Files ending in .json and text
+# starting with {, [ or " are sent as application/json, text starting with < as HTML, the rest
+# as plain text.
+
+== ollama ollama 101 1 /usr/local/bin/ollama serve
+/ 200 ollama/root.txt
+/api/tags 200 ollama/api-tags.json
+/api/ps 200 ollama/api-ps.json
+/v1/models 200 ollama/v1-models.json
+cgroup 0::/system.slice/ollama.service
+
+== lmstudio LM_Studio 102 1 /Applications/LM Studio.app/Contents/MacOS/LM Studio
+/v1/models 200 lmstudio/models.json
+/api/v0/models 200 lmstudio/api-v0-models.json
+/lmstudio-greeting 200 lmstudio/lmstudio-greeting.json
+* 200 {"error":"Unexpected endpoint or method."}
+
+== vllm python3 103 1 python3 -m vllm.entrypoints.openai.api_server --api-key sk-test
+never /health_generate
+H Server: uvicorn
+/v1/models 200 vllm/models.json
+/version 200 vllm/version.json
+cgroup 0::/user.slice/user-1000.slice/user@UID.service/app.slice/vllm.service
+
+== vllm-needs-key
+never /health_generate
+/v1/models 401 vllm/401.json
+/version 200 vllm/version.json
+
+== sglang
+never /health /health_generate /flush_cache /freeze_gc /set_trace_level /open_session /close_session
+/ 200 sglang/root.json
+/v1/models 200 sglang/models.json
+
+== sglang-needs-key python3 107 1 python3 -m sglang.launch_server --api-key sk-test
+never /health /health_generate /flush_cache /freeze_gc /set_trace_level /open_session /close_session
+/ 401 sglang/401.json
+/v1/models 401 sglang/401.json
+
+== llama-server llama-server 104 1 llama-server -m /models/qwen.gguf --port 8080
+never /slots /lora-adapters
+H Server: llama.cpp
+/v1/models 200 llama-server/v1-models.json
+/props 200 llama-server/props.json
+
+== llama-server-router
+never /slots /lora-adapters
+H Server: llama.cpp
+/v1/models 200 llama-server/router-v1-models.json
+
+== llama-server-needs-key
+never /slots /lora-adapters
+H Server: llama.cpp
+/v1/models 401 llama-server/401.json
+
+== llamafile
+never /slots /lora-adapters
+H Server: llama.cpp
+/v1/models 200 llamafile/models.json
+
+== llama-swap
+never /unload /upstream/
+/v1/models 200 llama-swap/models.json
+
+== llama-swap-needs-key
+never /unload /upstream/
+/v1/models 401 llama-swap/401.json
+
+== localai
+/v1/models 200 localai/models.json
+/.well-known/localai.json 200 localai/well-known-docs-example.json
+
+== text-generation-webui
+/v1/models 200 text-generation-webui/models.json
+
+== tgi docker-proxy 105 1 /usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 8080
+never / /health /ping
+/info 200 tgi/info.json
+/v1/models 200 tgi/models.json
+
+== jan
+/v1/models 200 jan/models.json
+
+== jan-needs-key
+/v1/models 401 jan/401.txt
+/openapi.json 200 {"openapi":"3.0.0","info":{"title":"Jan API Server Endpoints","version":"1"},"paths":{}}
+
+== koboldcpp
+H Server: KoboldCppServer 1
+/v1/models 200 koboldcpp/models.json
+/api/extra/version 200 koboldcpp/version.json
+
+== xinference
+/v1/models 200 xinference/models.json
+/v1/cluster/auth 200 xinference/cluster-auth.json
+
+== mlx-lm
+H Server: BaseHTTP/0.6 Python/3.12.3
+/v1/models 200 mlx-lm/models.json
+* 404 Not Found
+
+== tabbyapi
+/v1/models 200 tabbyapi/models.json
+
+== tabbyapi-needs-key
+/v1/models 401 tabbyapi/401.json
+/.well-known/serviceinfo 200 tabbyapi/serviceinfo.json
+
+== aphrodite
+/v1/models 200 aphrodite/models.json
+
+== aphrodite-needs-key
+/v1/models 401 aphrodite/401.json
+/api/extra/version 200 aphrodite/kobold-extra-version.json
+/version 200 aphrodite/version.json
+
+== lmdeploy
+never /terminate /nodes/terminate_all
+/v1/models 200 lmdeploy/models.json
+
+== lmdeploy-needs-key
+never /terminate /nodes/terminate_all
+/v1/models 401 lmdeploy/401.json
+
+== docker-model-runner com.docker.backend 106 1 com.docker.backend
+never /models/
+/ 200 docker-model-runner/root.txt
+/v1/models 200 docker-model-runner/models.json
+cgroup 0::/system.slice/docker-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.scope
+
+== nim
+H Server: nginx/1.24.0
+/v1/models 200 nim/models.json
+
+== mlc-llm
+/v1/models 200 mlc-llm/models.json
+
+== mlc-llm-needs-key
+/v1/models 401 mlc-llm/401.json
+/openapi.json 200 {"info":{"title":"MLC LLM","version":"0.1"},"paths":{"/microserving/prep_recv":{}}}
+
+== lemonade
+/v1/models 200 lemonade/models.json
+
+== lemonade-needs-key
+/v1/models 401 lemonade/401.json
+/live 200 lemonade/live.json
+
+== openai
+/v1/models 200 {"object":"list","data":[{"id":"house-model","object":"model","owned_by":"someone"}]}
+
+== openai-needs-key local-ai 108 1 local-ai run
+/v1/models 403 {"error":"forbidden"}
+
+# GPT4All waits for a later part.
+== skip-gpt4all
+/v1/models 200 gpt4all/models.json
+
+== skip-litellm
+never /health /health/drain
+/v1/models 200 proxies/litellm-models.json
+/health/liveliness 200 "I'm alive!"
+
+== skip-litellm-needs-key
+never /health /health/drain
+/v1/models 401 proxies/litellm-401.json
+/health/liveliness 200 "I'm alive!"
+
+== skip-open-webui
+/v1/models 401 proxies/openwebui-401.json
+/api/config 200 {"name":"Open WebUI","version":"0.14.1"}
+
+== skip-anythingllm
+never /api/env-dump
+* 200 <!doctype html><title>AnythingLLM</title>
+/v1/models 403 proxies/anythingllm-403.json
+/api/ping 200 {"online":true}
+
+# A web app on 8080 that answers every path with its page.
+== skip-web-app
+* 200 <!doctype html><title>Shop</title>
+
+# Apps that want a login for every path, on a usual port, with no runner's process.
+== skip-jenkins java 120 1 java -jar /usr/share/java/jenkins.war
+H X-Jenkins: 2.492
+* 403 <html><head><title>Authentication required</title></head></html>
+
+== skip-spring java 121 1 java -jar app.jar
+* 401 {"timestamp":"2026-12-18T10:00:00.000+00:00","status":401,"error":"Unauthorized","path":"/v1/models"}
+
+# A login in front of any web server, whose Server header would hint at NIM or mlx_lm.
+== skip-nginx-basic nginx 122 1 nginx: master process /usr/sbin/nginx
+H Server: nginx/1.24.0
+* 401 <html><head><title>401 Authorization Required</title></head></html>
+
+== skip-python-403 python3 123 1 python3 app.py
+H Server: BaseHTTP/0.6 Python/3.12.3
+* 403 {"error":"forbidden"}
+
+# Bield's own hub.
+== skip-bield
+H X-Bield: 1
+/v1/models 200 {"object":"list","data":[{"id":"house-model","object":"model","owned_by":"someone"}]}

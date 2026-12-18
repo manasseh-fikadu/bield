@@ -1,0 +1,10 @@
+data: {"id":"0f8e4c5e2b1a4d6c9e7f3a2b1c0d9e8f","object":"chat.completion.chunk","created":1765000000,"model":"Qwen/Qwen2.5-7B-Instruct","choices":[{"index":0,"delta":{"reasoning_content":null,"role":"assistant","content":""},"logprobs":null,"finish_reason":null,"matched_stop":null}]}
+
+data: {"id":"0f8e4c5e2b1a4d6c9e7f3a2b1c0d9e8f","object":"chat.completion.chunk","created":1765000000,"model":"Qwen/Qwen2.5-7B-Instruct","choices":[{"index":0,"delta":{"reasoning_content":null,"content":"Hello"},"logprobs":null,"finish_reason":null,"matched_stop":null}]}
+
+data: {"id":"0f8e4c5e2b1a4d6c9e7f3a2b1c0d9e8f","object":"chat.completion.chunk","created":1765000000,"model":"Qwen/Qwen2.5-7B-Instruct","choices":[{"index":0,"delta":{"reasoning_content":null,"content":" there"},"logprobs":null,"finish_reason":null,"matched_stop":null}]}
+
+data: {"id":"0f8e4c5e2b1a4d6c9e7f3a2b1c0d9e8f","object":"chat.completion.chunk","created":1765000000,"model":"Qwen/Qwen2.5-7B-Instruct","choices":[{"index":0,"delta":{"reasoning_content":null},"logprobs":null,"finish_reason":"stop","matched_stop":151645}]}
+
+data: [DONE]
+

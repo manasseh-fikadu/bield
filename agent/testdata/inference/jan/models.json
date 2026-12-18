@@ -1,0 +1,1 @@
+{"object":"list","data":[{"id":"llama3.2-3b-instruct","object":"model","created":1,"owned_by":"llama.cpp"},{"id":"qwen2.5-7b-instruct","object":"model","created":1,"owned_by":"llama.cpp"},{"id":"gpt-4o-mini","object":"model","created":1,"owned_by":"remote"}]}

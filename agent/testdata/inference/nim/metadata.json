@@ -1,0 +1,12 @@
+{
+  "version": "2.1.7",
+  "modelInfo": [
+    {}
+  ],
+  "assetInfo": [
+    {}
+  ],
+  "licenseInfo": {},
+  "profile_id": "07cd4f2bddd7a14ca84bab0a32602889fd0ae0eb76dc2eb0fc32594d065011a4",
+  "profile_name": "vllm-bf16-tp1-pp1"
+}

@@ -1,0 +1,29 @@
+# GET /v1/models without a key, when apiKeys is set
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm="llama-swap"
+Content-Type: application/json
+
+# same request from a browser fetch (Sec-Fetch-Mode set) or the UI
+WWW-Authenticate: Bearer realm="llama-swap"
+
+# GET /health (public)
+HTTP/1.1 200 OK
+
+OK
+
+# GET / (public)
+HTTP/1.1 302 Found
+Location: ui/
+
+# GET /upstream (public)
+HTTP/1.1 302 Found
+Location: ui/#/models
+
+# streamed chat proxied from the child server: upstream headers, minus upstream CORS headers, plus
+X-Accel-Buffering: no
+
+# loading-state stream (sendLoadingState: true, model not ready)
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Connection: keep-alive

@@ -1,0 +1,1 @@
+{"error":{"message":"The requested endpoint does not exist","path":"/v1/does-not-exist","type":"not_found"}}

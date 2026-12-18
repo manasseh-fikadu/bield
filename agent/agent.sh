@@ -2295,6 +2295,281 @@ thr_forget() {
   rm -f "$TDIR/beat" "$TDIR/beat.new" "$TDIR/sent" "$TDIR/want" "$TDIR/refused" "$TDIR/report.json" "$TDIR/list" "$TDIR/key" 2>/dev/null
 }
 
+# Finding the model runners on this machine, such as Ollama or vLLM. agent/testdata/inference/README.md
+# says what each one answers, and the order the probe asks in. --inference-print lists the
+# listening TCP ports, sends a few GETs to 127.0.0.1 (or ::1) on the likely ones, and prints
+#   {"v":1,"runners":[{"port","bind","kind","version","status","pid","process","unit","unitUser",
+#     "container","models":[{"id","state","type","ctx","size","quant"}]}],"leftOut":0}
+# It sends only GETs that change nothing and load no model, and never a key, so a runner that
+# wants one is "needs-key". Process arguments are matched in memory, never kept or printed.
+# INFERENCE_PORTS, the usual ports, and INFERENCE_PROC are for tests.
+INFERENCE_PORTS="${INFERENCE_PORTS:-11434 1234 8000 30000 9931 8080 5000 3000 1337 5001 9997 2242 23333 12434 13305}"
+INFERENCE_PROC="${INFERENCE_PROC:-/proc}"
+# Processes that serve models, by their arguments, and those whose children on other ports are
+# their own helpers, by their name.
+INF_RUNNER='ollama|lm ?studio|llmster|vllm|sglang|llama-server|llamafile|llama-swap|local-?ai|text-generation-(router|launcher|webui)|jan-desktop|koboldcpp|xinference|mlx_lm|tabbyapi|aphrodite|sonar serve|lmdeploy|model-runner|mlc_llm|lemond|lemonade'
+INF_OWNER='^(ollama|lemond|lemonade|llama-swap|llama-server|jan|model-runner)'
+
+# JSON, one token a line, as "path<TAB>value" lines, such as .data[0].id<TAB>"llama3.2:3b". An
+# empty object or array is a value, {} or [].
+# shellcheck disable=SC2016
+INF_FLAT='
+function at() { return d ? pa[d] (ty[d] == "{" ? "." ky[d] : "[" n[d] "]") : "" }
+$0 == "{" || $0 == "[" { p = at(); if (d) has[d] = 1; d++; ty[d] = $0; pa[d] = p; n[d] = 0; wk[d] = ($0 == "{"); has[d] = 0; next }
+$0 == "}" || $0 == "]" { if (d && !has[d]) print pa[d] "\t" (ty[d] == "{" ? "{}" : "[]"); if (d) d--; next }
+$0 == "," { if (ty[d] == "[") n[d]++; else wk[d] = 1; next }
+$0 == ":" { next }
+d && ty[d] == "{" && wk[d] { ky[d] = substr($0, 2, length($0) - 2); wk[d] = 0; next }
+{ if (d) has[d] = 1; print at() "\t" $0 }'
+
+# The models of a list (b is .data or .models) as the report has them, at most 200. psf is
+# Ollama'"'"'s /api/ps, the loaded ones. A model whose ID isn'"'"'t plain text is left out, a path is
+# cut to its file name, and cloud models of Ollama and Jan are left out.
+# shellcheck disable=SC2016
+INF_LIST='
+function str(s, m) { return (s ~ /^"[ -~]*"$/ && s !~ /\\/ && length(s) <= m + 2) ? s : "" }
+function num(s) { return s ~ /^[0-9]+$/ ? s : "" }
+function one(a, b, c) { return a != "" ? a : b != "" ? b : c }
+FILENAME == psf { if ($1 ~ /^\.models\[[0-9]+\]\.name$/) up[$2] = 1; next }
+index($1, b "[") == 1 {
+  k = substr($1, length(b) + 2); i = k; sub(/\].*/, "", i); sub(/^[0-9]+\]\.?/, "", k)
+  if (!(i in v)) { v[i] = 1; o[++n] = i }
+  if (k ~ /^capabilities\[/) k = "cap" $2
+  v[i, k] = $2
+}
+END {
+  printf "["
+  for (j = 1; j <= n && c < 200; j++) {
+    i = o[j]; id = str(one(v[i, "id"], v[i, "name"]), 256)
+    if (id == "" || v[i, "remote_model"] != "" || v[i, "owned_by"] == "\"remote\"") continue
+    if (id ~ /^"\//) { sub(/.*\//, "", id); id = "\"" id }
+    if (id == "\"\"" || (id in seen)) continue
+    seen[id] = 1; s = one(v[i, "state"], v[i, "status.value"]); t = v[i, "type"]
+    if (kind == "ollama") st = (v[i, "name"] in up) ? "loaded" : "available"
+    else if (s != "") st = (s == "\"loaded\"") ? "loaded" : "available"
+    else if (kind ~ /^(localai|jan|mlx-lm|docker-model-runner|lemonade|tabbyapi|llama-swap)$/) st = "available"
+    else st = (kind == "openai") ? "" : "loaded"
+    ty = (v[i, "cap\"embedding\""] != "" || t == "\"embeddings\"") ? "embedding" : (v[i, "cap\"vision\""] != "" || t == "\"vlm\"") ? "vision" : (v[i, "cap\"completion\""] != "" || t == "\"llm\"") ? "text" : ""
+    printf "%s{\"id\":%s", (c++ ? "," : ""), id
+    if (st != "") printf ",\"state\":\"%s\"", st
+    if (ty != "") printf ",\"type\":\"%s\"", ty
+    x = num(one(v[i, "details.context_length"], v[i, "max_model_len"], v[i, "max_context_length"])); if (x != "") printf ",\"ctx\":%s", x
+    x = (kind == "ollama") ? num(v[i, "size"]) : ""; if (x != "") printf ",\"size\":%s", x
+    x = str(one(v[i, "details.quantization_level"], v[i, "quantization"]), 120); if (x != "" && x != "\"\"") printf ",\"quant\":%s", x
+    printf "}"
+  }
+  print "]"
+}'
+
+# The listening TCP sockets: address, pid and process name, the last two empty for a process
+# this user can't see. On macOS, where the agent runs as the user, lsof leaves out the sockets
+# of other users' processes, so a runner started as root or another user isn't found at all.
+# lsof writes a space in a process name as \x20.
+inf_listen() {
+  if [ "$OS" = Darwin ]; then
+    lsof +c 0 -nP -iTCP -sTCP:LISTEN 2>/dev/null | LC_ALL=C awk -v us="$US" 'NR > 1 && $NF == "(LISTEN)" {
+      n = $1; for (i = 2; i <= NF - 9; i++) n = n " " $i
+      gsub(/\\x20/, " ", n)
+      print $(NF - 1) us $(NF - 8) us n }'
+  else
+    ss -ltnpH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; u = $0
+      if (sub(/.*users:\(\("/, "", u)) { n = u; sub(/".*/, "", n); p = u; sub(/^[^"]*",pid=/, "", p); sub(/[^0-9].*/, "", p) }
+      print $4 us p us n }'
+  fi
+}
+
+# The ports to probe, at most 30: those of a runner's process first, then the usual ports, each
+# with a 0 or 1 for that, the port, the address to probe, the bind, the pid and the process name.
+# A port that only listens on another address, or that a runner's own helper holds, is left out.
+inf_candidates() {
+  inf_listen > "$INF/listen"
+  LC_ALL=C ps -Aww -o pid=,ppid=,args= 2>/dev/null | LC_ALL=C awk -v lf="$INF/listen" -v us="$US" \
+    -v usual=" $INFERENCE_PORTS " -v re="$INF_RUNNER" -v owner="$INF_OWNER" '
+    { a = tolower($0); sub(/^ *[0-9]+ +[0-9]+ */, "", a); par[$1] = $2
+      if (a ~ re) run[$1] = 1
+      sub(/ .*/, "", a); sub(/.*\//, "", a); if (a ~ owner) own[$1] = 1 }
+    END {
+      while ((getline l < lf) > 0) {
+        split(l, f, us); port = f[1]; sub(/.*:/, "", port); host = f[1]; sub(/:[^:]*$/, "", host); sub(/%.*/, "", host)
+        if (port !~ /^[0-9]+$/ || port + 0 < 1 || port + 0 > 65535) continue
+        if (host ~ /^127\./ || host ~ /^\[::ffff:127\./) { b = "loopback"; v4 = 1 }
+        else if (host == "[::1]") { b = "loopback"; v4 = 0 }
+        else if (host == "0.0.0.0" || host == "*") { b = "all"; v4 = 1 }
+        else if (host == "[::]") { b = "all"; v4 = 0 }
+        else continue
+        if (!(port in bind)) ports[++n] = port
+        if (b == "all" || !(port in bind)) bind[port] = b
+        if (v4) ip4[port] = 1
+        if (f[2] ~ /^[1-9][0-9]*$/) { listens[f[2]] = 1; if (pid[port] == "") { pid[port] = f[2]; name[port] = f[3] } }
+      }
+      for (i = 1; i <= n; i++) {
+        p = ports[i]; q = pid[p]
+        if (q != "" && (par[q] in own) && (par[q] in listens)) continue
+        r = (q != "" && (q in run))
+        if (!r && !index(usual, " " p " ")) continue
+        nm = name[p]; gsub(/[^ -~]/, "?", nm)
+        print (r ? 0 : 1) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us substr(nm, 1, 120)
+      }
+    }' | LC_ALL=C sort -t "$US" -k1,1n -k2,2n | head -n 30
+}
+
+# GETs a path of the port being probed, with no key and a 2 s limit: the headers in $INF/h, the
+# body in $INF/b, and its JSON in $INF/f. ST is the status, 000 when nothing answered and hub
+# for Bield's own hub.
+inf_get() {
+  rm -f "$INF/h" "$INF/b"
+  ST=$(curl -q -s -g -m 2 --max-filesize 1048576 --noproxy '*' --proto =http -H 'Accept: application/json' \
+    -D "$INF/h" -o "$INF/b" -w '%{http_code}' "http://$HOST:$PORT$1" 2>/dev/null) || ST=000
+  touch "$INF/h" "$INF/b"
+  if grep -qi '^x-bield:' "$INF/h"; then ST=hub; fi
+  LC_ALL=C grep -oE '"([^"\\]|\\.)*"|[][{}:,]|[^][{}:,"[:space:]]+' "$INF/b" | LC_ALL=C awk "$INF_FLAT" > "$INF/f"
+}
+
+# A value of the last reply, such as .data[0].id, as JSON.
+jv() { LC_ALL=C awk -F "$TAB" -v k="$1" '$1 == k { print $2; exit }' "$INF/f"; }
+
+# Whether a GET answers 200 with JSON that has a value at a path.
+inf_has() {
+  inf_get "$1"
+  [ "$ST" = 200 ] && grep -qi '^content-type: *application/json' "$INF/h" && [ -n "$(jv "$2")" ]
+}
+
+# Names a server that the model list didn't, with GETs that need no key, and fails for a proxy
+# or chat app that can forward to paid cloud APIs.
+inf_name() {
+  if inf_has /api/extra/version .result && [ "$(jv .result)" = '"KoboldCpp"' ]; then
+    kind=aphrodite
+    [ "$hint" = koboldcpp ] && kind=koboldcpp
+  elif inf_has /.well-known/localai.json .endpoints.models; then kind=localai
+  elif inf_has /.well-known/serviceinfo .software.name && [ "$(jv .software.name)" = '"TabbyAPI"' ]; then kind=tabbyapi
+  elif inf_has /lmstudio-greeting .lmstudio; then kind=lmstudio
+  elif inf_has /v1/cluster/auth .auth; then kind=xinference
+  elif inf_has /props .build_info; then kind=llama-server
+  elif [ "$status" = needs-key ] && inf_has /version .version && [ "$(wc -l < "$INF/f")" -eq 1 ]; then kind=vllm
+  elif [ "$status" = needs-key ] && inf_has /live .status && [ "$(jv .status)" = '"ok"' ]; then kind=lemonade
+  elif [ "$status" = needs-key ] && inf_has /openapi.json .info.title; then
+    if [ "$(jv .info.title)" = '"Jan API Server Endpoints"' ]; then kind=jan
+    elif grep -q '^\.paths\./v1/internal/' "$INF/f"; then kind=text-generation-webui
+    elif grep -q '^\.paths\./microserving/' "$INF/f"; then kind=mlc-llm
+    fi
+  fi
+  [ -n "$kind" ] && return 0
+  if inf_has /health/liveliness '' && [ "$(jv '')" = "\"I'm alive!\"" ]; then return 1; fi
+  if inf_has /api/config .name && case "$(jv .name)" in *'Open WebUI'*) true ;; *) false ;; esac; then return 1; fi
+  if inf_has /api/ping .online; then return 1; fi
+  case "$hint" in koboldcpp | mlx-lm | nim) kind=$hint ;; *) kind=openai ;; esac
+  # Any web app answers 401 or 403, so one that nothing named counts only for a runner's process.
+  [ "$status" = up ] || [ "$OTHER" = 0 ]
+}
+
+# The systemd unit of a process, its user's ID for a user unit, and its Docker container, from
+# its cgroup.
+inf_cgroup() {
+  LC_ALL=C awk -F/ -v us="$US" '/^0::/ || /name=systemd:/ {
+      u = ""; uid = ""; c = ""
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^user@[0-9]+\.service$/) { uid = $i; gsub(/[^0-9]/, "", uid) }
+        else if ($i ~ /\.service$/) u = $i
+        if ($i ~ /^docker-[0-9a-f]+\.scope$/) c = substr($i, 8, 12)
+        else if ($(i - 1) == "docker" && $i ~ /^[0-9a-f]+$/ && length($i) == 64) c = substr($i, 1, 12)
+      }
+      if (/^0::/) exit
+    }
+    END { if (c != "") u = ""; gsub(/[^ -~]/, "?", u); print substr(u, 1, 120) us (u == "" ? "" : uid) us c }' "$INFERENCE_PROC/$1/cgroup" 2>/dev/null
+}
+
+# Probes one port, in the README's order, and prints its runner if it is one.
+inf_probe() {
+  local kind="" status=up hint="" ver="" owned created models extra="" unit="" uid="" ctr=""
+  inf_get /info
+  case "$ST" in 000 | hub) return ;; esac
+  case "$(sed -n 's/^[Ss]erver: *//p' "$INF/h" | head -n 1)" in
+    llama.cpp*) hint=llama-server ;; KoboldCppServer*) hint=koboldcpp ;; BaseHTTP*) hint=mlx-lm ;; nginx*) hint=nim ;;
+  esac
+  : > "$INF/ps"
+  if [ "$(jv .router)" = '"text-generation-router"' ]; then
+    # TGI's GET / is its health check, which can run a generation.
+    kind=tgi ver=$(jv .version)
+  else
+    inf_get /
+    [ "$ST" = hub ] && return
+    case "$(head -n 1 "$INF/b")" in
+      'Ollama is running'*) kind=ollama ;;
+      'Docker Model Runner is running'*) kind=docker-model-runner ;;
+      '"SGLang is running"'*) kind=sglang ;;
+    esac
+  fi
+  if [ "$kind" = ollama ]; then
+    inf_get /api/ps && mv "$INF/f" "$INF/ps"
+    inf_get /api/tags
+    [ "$ST" = 200 ] || return
+    mv "$INF/f" "$INF/list"
+  else
+    inf_get /v1/models
+    case "$ST" in
+      401 | 403) status=needs-key ;;
+      200) [ -n "$(jv .data)$(jv '.data[0].id')" ] || return ;;
+      *) return ;;
+    esac
+    cp "$INF/f" "$INF/list"
+    owned=$(jv '.data[0].owned_by') created=$(jv '.data[0].created')
+    if [ -z "$kind" ] && [ "$status" = up ]; then
+      case "$owned" in
+        '"organization_owner"') kind=lmstudio ;;
+        '"vllm"') kind=vllm; [ "$hint" = nim ] && kind=nim ;;
+        '"sglang"' | '"lmdeploy"' | '"lemonade"' | '"koboldcpp"' | '"llama-swap"' | '"xinference"') kind=${owned//\"/} ;;
+        '"sonar"' | '"aphrodite"') kind=aphrodite ;;
+        '"MLC-LLM"') kind=mlc-llm ;;
+        '"docker"') kind=docker-model-runner ;;
+        '"llamacpp"') kind=llama-server ;;
+        '"llama.cpp"' | '"mlx"' | '"remote"') [ "$created" = 1 ] && kind=jan ;;
+        '"user"') [ "$created" = 0 ] && kind=text-generation-webui ;;
+        '"tabbyAPI"') kind=tabbyapi ;;
+        '"humanity"') return ;; # GPT4All, left for later
+      esac
+    elif [ -z "$kind" ]; then
+      if [ "$hint" = llama-server ]; then kind=llama-server
+      elif [ "$(jv .src)" = '"llama-swap"' ]; then kind=llama-swap
+      elif [ "$(jv .message)" = '"Unauthorized."' ] && [ "$(jv .object)" = '"error"' ]; then kind=lmdeploy
+      fi
+    fi
+    [ -n "$kind" ] || inf_name || return
+  fi
+  if [ "$kind" = llama-server ]; then
+    case "$PNAME$(LC_ALL=C awk -F "$TAB" '$1 == ".data[0].id" { print $2 }' "$INF/list")" in *llamafile* | *'"/zip/'*) kind=llamafile ;; esac
+  fi
+  if [ "$kind" = lmstudio ] && [ "$status" = up ] && inf_has /api/v0/models '.data[0].id'; then cp "$INF/f" "$INF/list"; fi
+  models='[]'
+  if [ "$status" = up ]; then
+    models=$(LC_ALL=C awk -F "$TAB" -v b="$([ "$kind" = ollama ] && echo .models || echo .data)" -v kind="$kind" -v psf="$INF/ps" "$INF_LIST" "$INF/ps" "$INF/list")
+  fi
+  ver=$(printf '%s\n' "$ver" | LC_ALL=C awk '/^"[ -~]*"$/ && !/\\/ && length($0) <= 122')
+  if [ -n "$PID" ]; then
+    extra=",\"pid\":$PID,\"process\":$(json_str "$PNAME")"
+    if [ "$PNAME" = docker-proxy ]; then
+      command -v docker >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 &&
+        ctr=$(timeout 2 docker ps --filter "publish=$PORT" --format '{{.Names}}' 2>/dev/null | head -n 1)
+    elif [ "$OS" = Linux ]; then
+      IFS="$US" read -r unit uid ctr < <(inf_cgroup "$PID")
+    fi
+    [ -n "$unit" ] && extra="$extra,\"unit\":$(json_str "$unit")"
+    [ -n "$uid" ] && extra="$extra,\"unitUser\":$(json_str "$(id -nu "$uid" 2>/dev/null || echo "$uid")")"
+    [ -n "$ctr" ] && extra="$extra,\"container\":$(json_str "${ctr:0:120}")"
+  fi
+  printf '{"port":%s,"bind":"%s","kind":"%s"%s,"status":"%s"%s,"models":%s}\n' \
+    "$PORT" "$BIND" "$kind" "${ver:+,\"version\":$ver}" "$status" "$extra" "$models"
+}
+
+# Prints the report of the model runners on this machine, at most 20.
+inference_print() {
+  local INF OTHER PORT HOST BIND PID PNAME
+  INF=$(mktemp -d "${TMPDIR:-/tmp}/bield-inference.XXXXXX") || return 1
+  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
+  LC_ALL=C awk -v max=20 'NR <= max { o = o (NR > 1 ? "," : "") $0 }
+    END { printf "{\"v\":1,\"runners\":[%s],\"leftOut\":%d}\n", o, (NR > max ? NR - max : 0) }' "$INF/runners"
+  rm -rf "$INF"
+}
+
 CODING=0
 NEXT_SCAN=0
 SCAN_PID=""
@@ -2367,6 +2642,12 @@ fi
 # sending it.
 if [ "${1:-}" = "--threads-print" ]; then
   threads_print
+  exit $?
+fi
+
+# Finds the model runners on this machine and prints the report.
+if [ "${1:-}" = "--inference-print" ]; then
+  inference_print
   exit $?
 fi
 

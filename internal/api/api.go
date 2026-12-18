@@ -326,6 +326,8 @@ func (h *handler) routes(rt *router) {
 	// install.sh's upgrade service installs the latest release as root, and
 	// restarts Bield. It takes nothing from the request.
 	rt.write("POST /api/upgrade", h.upgrade)
+	// It asks GitHub at most once a minute, whoever clicks.
+	rt.write("POST /api/update-check", h.checkUpdates)
 
 	rt.read("GET /api/debug/tailnet", admins, h.debugTailnet)
 

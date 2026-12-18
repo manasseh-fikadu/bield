@@ -1,0 +1,10 @@
+data: {"id": "chatcmpl-AbCdEfGhIjKlMnOpQrStUvWxYz012345", "object": "chat.completion.chunk", "created": 1765000000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": "b0000-0000000", "choices": [{"index": 0, "delta": {"role": "assistant", "content": null}, "finish_reason": null}]}
+
+data: {"id": "chatcmpl-AbCdEfGhIjKlMnOpQrStUvWxYz012345", "object": "chat.completion.chunk", "created": 1765000000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": "b0000-0000000", "choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": null}]}
+
+data: {"id": "chatcmpl-AbCdEfGhIjKlMnOpQrStUvWxYz012345", "object": "chat.completion.chunk", "created": 1765000000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": "b0000-0000000", "choices": [{"index": 0, "delta": {"content": " there"}, "finish_reason": null}]}
+
+data: {"id": "chatcmpl-AbCdEfGhIjKlMnOpQrStUvWxYz012345", "object": "chat.completion.chunk", "created": 1765000000, "model": "qwen2.5-7b-instruct-Q4_K_M.gguf", "system_fingerprint": "b0000-0000000", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "timings": {"cache_n": 0, "prompt_n": 12, "prompt_ms": 40.1, "prompt_per_token_ms": 3.34, "prompt_per_second": 299.25, "predicted_n": 3, "predicted_ms": 21.0, "predicted_per_token_ms": 7.0, "predicted_per_second": 142.86}}
+
+data: [DONE]
+
