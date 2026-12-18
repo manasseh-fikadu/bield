@@ -96,13 +96,15 @@ there.
 For each port, stop at the first step that names the runner:
 
 1. **Skip Bield's own hub:** a reply with an `X-Bield` header.
-2. **`GET /info` first, on 3000, 8080 and any port a TGI process
-   (`text-generation-router` or `text-generation-launcher`) holds:**
-   `"router":"text-generation-router"` is TGI. Then skip step 3: TGI's `GET /`
-   is its health check, which can run a generation (see
+2. **`GET /info` first, on every port:** `"router":"text-generation-router"`
+   is TGI. Every port, not only 3000 and 8080, because TGI usually runs in
+   Docker, where the host port belongs to Docker (`docker-proxy` on Linux,
+   Docker Desktop on macOS) and not to a TGI process. Then skip step 3: TGI's
+   `GET /` is its health check, which can run a generation (see
    [GETs to never send](#gets-to-never-send)). Its models come from this
-   reply and `GET /v1/models`. Other runners on these ports answer `/info`
-   with 404 or 401, and the probe goes on.
+   reply and `GET /v1/models`. Any reply without that field goes on, whatever
+   its status: most runners answer `/info` with 404 or 401, but LM Studio
+   and AnythingLLM answer unknown routes with 200.
 3. **`GET /`, unless step 2 found TGI:** `Ollama is running` (text) is Ollama;
    `Docker Model Runner is running` is Docker Model Runner; the JSON string
    `"SGLang is running"` is SGLang. Read the `Server` header on the port's
@@ -172,7 +174,7 @@ All of these change something or start work, even though they are GETs:
   `/close_session`, and the memory and profiling GETs.
 - **vLLM:** `/health_generate`.
 - **TGI:** `/`, `/health` and `/ping` can run a generation after a failure.
-  This is why the probe sends `GET /info` first on its ports (step 2).
+  This is why the probe sends `GET /info` first on every port (step 2).
 - **LMDeploy:** `/terminate`, and `/nodes/terminate_all` on its proxy.
 - **llama-swap:** `/unload` (stops every model), `/upstream/<model>/...` and
   the `?model=` GETs (they start one).
