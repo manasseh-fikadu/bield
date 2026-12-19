@@ -19,7 +19,7 @@ func sendAllInference(d *Demo, st *inference.Store, now time.Time) {
 // The cast runs the runners the Inference page shows: Ollama with three
 // models, one loaded, LM Studio with two, one each of vLLM, SGLang and
 // llama-server, one that needs its own key, a stopped unit, one that answers
-// with an error, and one on a stale machine. Bield sends their loaded models
+// with an error, one on a stale machine, and one that went away. Bield sends their loaded models
 // requests, whose counts drift a little each minute.
 func TestInference_cast(t *testing.T) {
 	t.Parallel()
@@ -30,7 +30,7 @@ func TestInference_cast(t *testing.T) {
 	for step := range 10 {
 		now := d.start.Add(time.Duration(step) * time.Minute)
 		sendAllInference(d, st, now)
-		var got, stale []string
+		var got, stale, gone []string
 		total := 0
 		for _, m := range d.machines {
 			v, ok := st.Device(historyID(m), now)
@@ -39,6 +39,9 @@ func TestInference_cast(t *testing.T) {
 			}
 			if v.Stale {
 				stale = append(stale, m.host)
+			}
+			for _, g := range v.Gone {
+				gone = append(gone, fmt.Sprintf("%s %s %d went away %v ago", m.host, g.Kind, g.Port, now.Sub(g.Last.At)))
 			}
 			for _, r := range v.Runners {
 				loaded := 0
@@ -73,6 +76,9 @@ func TestInference_cast(t *testing.T) {
 		if !slices.Equal(stale, []string{"work-mac"}) {
 			t.Errorf("step %d: stale machines = %q, want work-mac", step, stale)
 		}
+		if want := fmt.Sprintf("desktop llama-server 8081 went away %v ago", 5*time.Minute+time.Duration(step)*time.Minute); !slices.Equal(gone, []string{want}) {
+			t.Errorf("step %d: gone = %q, want %q", step, gone, want)
+		}
 		totals = append(totals, total)
 	}
 	for i := 1; i < len(totals); i++ {
@@ -82,6 +88,27 @@ func TestInference_cast(t *testing.T) {
 	}
 	if slices.Min(totals) == slices.Max(totals) {
 		t.Errorf("requests stayed at %d for 10 minutes, want them to drift", totals[0])
+	}
+}
+
+// The runner that comes and goes runs in the last 10 minutes of each hour, and
+// is gone the rest of it, so the page always shows it.
+func TestInference_away(t *testing.T) {
+	t.Parallel()
+	d := New(Options{Devices: 12, Listen: "127.0.0.1:0"})
+	t.Cleanup(d.Close)
+	st := inference.NewStore()
+	desktop := slices.IndexFunc(d.machines, func(m *machine) bool { return m.host == "desktop" })
+	for _, c := range []struct {
+		after time.Duration
+		up    bool
+	}{{0, false}, {49 * time.Minute, false}, {55 * time.Minute, true}, {61 * time.Minute, false}, {115 * time.Minute, true}} {
+		now := d.start.Add(c.after)
+		d.sendInference(st, d.machines[desktop], now)
+		v, _ := st.Device(historyID(d.machines[desktop]), now)
+		if up := len(v.Runners) == 2; up != c.up || up == (len(v.Gone) == 1) {
+			t.Errorf("after %v: %d runners, %d gone; want it running: %v", c.after, len(v.Runners), len(v.Gone), c.up)
+		}
 	}
 }
 

@@ -47,6 +47,9 @@ func TestHeaders_api(t *testing.T) {
 		{"data", "/api/health", laptopIP},
 		{"a refusal", "/api/settings", strangerIP},
 		{"an unknown route", "/api/nope", laptopIP},
+		{"models", "/v1/models", laptopIP},
+		{"a 401 from /v1", "/v1/models", strangerIP},
+		{"a 404 from /v1", "/v1/nope", laptopIP},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -58,6 +61,8 @@ func TestHeaders_api(t *testing.T) {
 				"Content-Security-Policy":      "frame-ancestors 'self'",
 				"Cross-Origin-Resource-Policy": "same-origin",
 				"Cross-Origin-Opener-Policy":   "same-origin",
+				// So that an agent never takes Bield for a model runner.
+				api.CSRFHeader: "hub",
 			} {
 				if got := rec.Header().Get(name); got != want {
 					t.Errorf("%s = %q, want %q", name, got, want)
@@ -74,7 +79,7 @@ func TestHeaders_api(t *testing.T) {
 		req := newRequest(t, http.MethodGet, "/api/me", laptopIP)
 		req.Host = "evil.example.com"
 		rec := serve(h, req)
-		if rec.Code != http.StatusMisdirectedRequest || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		if rec.Code != http.StatusMisdirectedRequest || rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get(api.CSRFHeader) == "" {
 			t.Errorf("got %d with nosniff %q, want the 421 to have the headers", rec.Code, rec.Header().Get("X-Content-Type-Options"))
 		}
 	})

@@ -48,6 +48,7 @@ for (const [path, heading] of [
 	['/alerts', 'Alerts'],
 	['/checks', 'Checks'],
 	['/threads', 'Threads'],
+	['/inference', 'Inference'],
 	['/docker', /^\d+ of \d+ running/],
 	['/activity', 'Activity'],
 	['/devices/coding', 'AI usage'],
@@ -334,6 +335,109 @@ test("Settings' Check for updates finds the demo's made-up release", async ({ pa
 	await toggle.click();
 	await expect(button).toBeEnabled();
 	expect(problems).toEqual([]);
+});
+
+test('the inference page shows every runner of the demo, and searches and filters them', async ({
+	page
+}) => {
+	const problems = await visit(page, '/inference');
+	const main = page.getByRole('main');
+	const machine = (name: string) =>
+		main.locator('section', { has: page.locator(`[data-machine="${name}"]`) });
+
+	// A runner that went away counts for nothing.
+	for (const [label, value] of [
+		['Runners', '9'],
+		['Models', '9'],
+		['Loaded', '6']
+	]) {
+		await expect(main.locator('dt', { hasText: label }).locator('+ dd')).toHaveText(value);
+	}
+	const desktop = machine('Desktop');
+	await expect(desktop.getByText('brightwing:8b', { exact: true })).toBeVisible();
+	await expect(desktop.getByText('served over SSH · found', { exact: false })).toBeVisible();
+	await expect(desktop.getByText(':11434', { exact: true })).toBeVisible();
+	await expect(desktop.getByText('ollama.service', { exact: true })).toBeVisible();
+	await expect(desktop.locator('li[data-status="gone"]')).toContainText(/llama\.cpp.*went away/);
+	await expect(desktop.locator('li[data-status="gone"]').getByRole('button')).toHaveCount(0);
+	await expect(machine('New York VPS')).toContainText(
+		"Needs its own API key; Bield can't use it yet."
+	);
+	await expect(machine('New York VPS')).toContainText('not served: it needs its own key');
+	await expect(machine('NAS').locator('li[data-status="stopped"]')).toContainText(
+		"not served: it isn't running"
+	);
+	await expect(machine('Frankfurt VPS')).toContainText('HTTP 502 from /v1/models');
+	await expect(machine('Frankfurt VPS')).toContainText('not served: it answers with an error');
+	await expect(machine('Work laptop').getByText(/^Stopped reporting, last seen/)).toBeVisible();
+
+	await main.getByLabel('Search models').fill('BRIGHTWING');
+	await expect(page).toHaveURL(/[?&]q=BRIGHTWING/);
+	await expect(main.locator('section')).toHaveCount(1);
+	await expect(desktop.getByText('tallfern-coder:14b')).toHaveCount(0);
+
+	await main.getByLabel('Search models').fill('');
+	await main.getByLabel('State').selectOption('gone');
+	await expect(page).toHaveURL(/[?&]state=gone/);
+	await expect(main.locator('li[data-status]')).toHaveCount(1);
+
+	await page.goto('/inference?kind=nothing');
+	await main.getByRole('button', { name: 'Show every runner' }).click();
+	await expect(page).toHaveURL(/\/inference$/);
+	await expect(main.locator('section').first()).toBeVisible();
+	expect(problems).toEqual([]);
+});
+
+test('the inference page says when the switch is off or nothing is found', async ({ page }) => {
+	let list = { find: false, leftOut: [], runners: [] };
+	await page.route('**/api/inference', (route) => route.fulfill({ json: list }));
+	const problems = await visit(page, '/inference');
+	const main = page.getByRole('main');
+
+	await expect(main.getByText("Bield isn't looking for model runners")).toBeVisible();
+	await main.getByRole('link', { name: 'Open Settings' }).click();
+	await expect(page).toHaveURL(/\/settings\?tab=inference$/);
+	await expect(page.getByRole('switch', { name: /Find local model runners/ })).toBeChecked();
+
+	list = { ...list, find: true };
+	await page.goto('/inference');
+	await expect(main.getByText('No runners found')).toBeVisible();
+	await expect(main.getByText(/Bield looks for Ollama, LM Studio, vLLM/)).toBeVisible();
+	expect(problems).toEqual([]);
+});
+
+test('a viewer sees no ports, processes, units or containers of runners', async ({
+	page
+}, info) => {
+	const made = await page.request.post('/api/tokens', {
+		headers: { 'x-bield': '1' },
+		data: {
+			name: `e2e-models-${info.project.name}-${Date.now()}`,
+			role: 'viewer',
+			days: 1
+		}
+	});
+	expect(made.ok()).toBe(true);
+	const { token, secret } = await made.json();
+	await page.route('**/api/**', (route) =>
+		route.continue({
+			headers: { ...route.request().headers(), authorization: `Bearer ${secret}` }
+		})
+	);
+	try {
+		const problems = await visit(page, '/inference');
+		const main = page.getByRole('main');
+
+		await expect(main.getByText('brightwing:8b', { exact: true })).toBeVisible();
+		await expect(main.getByText(/^:\d+$/)).toHaveCount(0);
+		for (const hidden of ['ollama.service', 'llama-swap.service', 'python3', 'vllm', 'localai']) {
+			await expect(main.getByText(hidden, { exact: true })).toHaveCount(0);
+		}
+		expect(problems).toEqual([]);
+	} finally {
+		await page.unroute('**/api/**');
+		await page.request.delete(`/api/tokens/${token.id}`, { headers: { 'x-bield': '1' } });
+	}
 });
 
 test('the Docker page lists containers, and its actions are off', async ({ page }) => {
