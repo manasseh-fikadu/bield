@@ -7,165 +7,16 @@ package agent_test
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
-
-// inferenceBeat is the heartbeat's inference field, as inference.Beat in internal/inference.
-type inferenceBeat struct {
-	V    int    `json:"v"`
-	Hash string `json:"hash"`
-}
-
-// inferenceHub answers heartbeats and runner reports as Bield does: every answer to a heartbeat
-// says whether finding runners is on, and while it is, a heartbeat whose hash isn't that of the
-// last report taken asks for a report. An older hub says nothing about runners and has no route.
-type inferenceHub struct {
-	mu         sync.Mutex
-	find       bool
-	older      bool
-	refuse     int    // the status of every heartbeat's answer, with no inference key, when not 0
-	status     int    // the answer to a report
-	hash       string // of the last report taken
-	heartbeats [][]byte
-	reports    [][]byte
-	// While slowPost is set, the hub keeps a report as it comes in but waits 4 s, longer than
-	// between heartbeats, before it answers.
-	slowPost bool
-}
-
-func newInferenceHub(t *testing.T) (*inferenceHub, string) {
-	t.Helper()
-	h := &inferenceHub{status: http.StatusOK}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		kept := false
-		if r.URL.Path == "/api/agent/inference" && h.slowPost {
-			h.reports = append(h.reports, b)
-			kept = true
-			h.mu.Unlock()
-			select {
-			case <-time.After(4 * time.Second):
-			case <-r.Context().Done():
-			}
-			h.mu.Lock()
-		}
-		switch {
-		case r.URL.Path == "/api/agent/heartbeat":
-			h.heartbeats = append(h.heartbeats, b)
-			if h.refuse != 0 {
-				w.WriteHeader(h.refuse)
-				_, _ = io.WriteString(w, `{"error":"this agent's secret isn't one Bield knows"}`)
-				return
-			}
-			if h.older {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			var hb struct {
-				Inference *inferenceBeat `json:"inference"`
-			}
-			_ = json.Unmarshal(b, &hb)
-			report := h.find && hb.Inference != nil && hb.Inference.V == 1 && (h.hash == "" || h.hash != hb.Inference.Hash)
-			if report {
-				_, _ = io.WriteString(w, `{"inference":{"enabled":true,"report":true}}`)
-				return
-			}
-			_, _ = fmt.Fprintf(w, `{"inference":{"enabled":%t}}`, h.find)
-		case r.URL.Path == "/api/agent/inference" && !h.older:
-			if !kept {
-				h.reports = append(h.reports, b)
-			}
-			if !h.find {
-				w.WriteHeader(http.StatusConflict)
-				_, _ = io.WriteString(w, `{"error":"Bield isn't finding model runners","inference":{"enabled":false}}`)
-				return
-			}
-			if h.status/100 == 2 {
-				h.hash = sha(b)
-			}
-			w.WriteHeader(h.status)
-			if h.status == http.StatusBadRequest {
-				_, _ = io.WriteString(w, `{"error":"a runner's status must be up, needs-key, stopped or error","inference":{"enabled":true}}`)
-				return
-			}
-			_, _ = io.WriteString(w, `{"inference":{"enabled":true}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return h, srv.URL
-}
-
-func (h *inferenceHub) set(f func(h *inferenceHub)) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	f(h)
-}
-
-func (h *inferenceHub) counts() (heartbeats, reports int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.heartbeats), len(h.reports)
-}
-
-func (h *inferenceHub) report(i int) []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.reports[i]
-}
-
-func (h *inferenceHub) heartbeat(i int) []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.heartbeats[i]
-}
-
-// A countedRunner is a runner like OpenAI's API on a port of 127.0.0.1 that counts the requests
-// it gets, and takes 1.5 s to answer each one while slow is set.
-type countedRunner struct {
-	port int
-	got  atomic.Int64
-	slow atomic.Bool
-}
-
-func newCountedRunner(t *testing.T, models string) *countedRunner {
-	t.Helper()
-	r := &countedRunner{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.got.Add(1)
-		if r.slow.Load() {
-			select {
-			case <-time.After(1500 * time.Millisecond):
-			case <-req.Context().Done():
-				return
-			}
-		}
-		if req.URL.Path != "/v1/models" {
-			http.NotFound(w, req)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"object":"list","data":[`+models+`]}`)
-	}))
-	t.Cleanup(srv.Close)
-	r.port = portOf(srv.Listener.Addr())
-	return r
-}
 
 // runnerMachine is an inferenceMachine with one runner listening on a usual port.
 func runnerMachine(t *testing.T) (*inferenceMachine, *countedRunner) {
@@ -236,16 +87,6 @@ func (m *inferenceMachine) loop(t *testing.T, url string) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	})
-}
-
-func waitUntil(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if ok() {
-			return
-		}
-	}
-	t.Fatalf("timed out waiting for %s", what)
 }
 
 // ssCalls is how many times the finder listed the listening ports.

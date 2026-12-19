@@ -5,11 +5,18 @@
 # It has 4 cores, and between the two samples of the counters, one second apart, the CPU is 75%
 # idle; chrome (two processes) uses 60% of the machine, the svchost that runs Dnscache and NlaSvc
 # 2.5%, the kernel 1%, and newproc, which started in between, 5%.
+#
+# For the model runner tests, BIELD_TEST_LISTEN names a file of the listening TCP sockets, as
+# "address port pid" lines, with 0 for no process, and BIELD_TEST_PROCS one of the processes, as
+# "pid<TAB>parent pid<TAB>name<TAB>command line" lines, in place of the four below. Each time the
+# sockets are listed, a line is added to BIELD_TEST_CALLS.
 
 $global:FakeSample = @{}
 
 function Get-CimInstance {
   param([Parameter(Position = 0)][string]$ClassName, [string]$Filter, [string[]]$Property, [string]$Namespace)
+  # The agent finds model runners in a runspace of its own, which has these functions but not this variable.
+  if ($null -eq $global:FakeSample) { $global:FakeSample = @{} }
   $n = $global:FakeSample[$ClassName] = 1 + [int]$global:FakeSample[$ClassName]
   $at = [long]133000000000000000 + $n * 10000000
   $perf = { param($Name, $IDProcess, $Ticks, $Mem) [pscustomobject]@{
@@ -36,6 +43,17 @@ function Get-CimInstance {
       if ($n -gt 1) { & $perf 'newproc#2' 300 2000000 1048576 }
     }
     'Win32_Process' {
+      if ($env:BIELD_TEST_PROCS) {
+        foreach ($l in @(Get-Content -LiteralPath $env:BIELD_TEST_PROCS)) {
+          $f = $l -split "`t"
+          if ($f.Count -lt 4) { continue }
+          [pscustomobject]@{
+            Handle = $f[0]; ProcessId = [uint32]$f[0]; ParentProcessId = [uint32]$f[1]; Name = $f[2]
+            CommandLine = $(if ($f[3]) { $f[3] } else { $null }); ExecutablePath = $null
+          }
+        }
+        return
+      }
       [pscustomobject]@{ Handle = '4'; ProcessId = [uint32]4; Name = 'System'; CommandLine = $null; ExecutablePath = $null }
       [pscustomobject]@{ Handle = '100'; ProcessId = [uint32]100; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe"'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
       [pscustomobject]@{ Handle = '101'; ProcessId = [uint32]101; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe" --type=renderer'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
@@ -50,6 +68,17 @@ function Get-CimInstance {
     'Win32_PerfFormattedData_Counters_ThermalZoneInformation' { [pscustomobject]@{ Temperature = [uint32]321 } }
     'Win32_Battery' { [pscustomobject]@{ EstimatedChargeRemaining = [uint16]80; BatteryStatus = [uint16]2 } }
     default { throw "Invalid class: $ClassName" }
+  }
+}
+
+function Get-NetTCPConnection {
+  param([string]$State)
+  if (-not $env:BIELD_TEST_LISTEN) { throw 'No MSFT_NetTCPConnection objects found' }
+  if ($env:BIELD_TEST_CALLS) { Add-Content -LiteralPath $env:BIELD_TEST_CALLS -Value $State }
+  foreach ($l in @(Get-Content -LiteralPath $env:BIELD_TEST_LISTEN)) {
+    $f = $l -split ' '
+    if ($f.Count -lt 3) { continue }
+    [pscustomobject]@{ LocalAddress = $f[0]; LocalPort = [uint16]$f[1]; OwningProcess = [uint32]$f[2]; State = 'Listen' }
   }
 }
 

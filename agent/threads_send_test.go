@@ -175,11 +175,6 @@ func (m *threadsMachine) beat(t *testing.T) *threadsBeat {
 	return &beat
 }
 
-func sha(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 // The first round sends the report, as --threads-print prints it, and the beat names it by its hash
 // and lists each thread's state and last activity. Another round sends nothing; a change of state
 // only goes in the beat; a new title, or the hub asking, sends the report again.
