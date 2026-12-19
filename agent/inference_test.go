@@ -144,11 +144,13 @@ func (r *fakeRunner) serve(t *testing.T) int {
 
 func portOf(a net.Addr) int { return int(netip.MustParseAddrPort(a.String()).Port()) }
 
-// An inferenceMachine is the commands and /proc agent.sh reads: ss prints ss.txt and ps
-// prints ps.txt.
+// An inferenceMachine is the commands and /proc agent.sh reads: ss prints ss.txt, and adds a
+// line to ss.calls each time, ps prints ps.txt, and systemctl lists the units of units-system.txt
+// and units-user.txt, "name state active" lines.
 type inferenceMachine struct {
 	root, bin, proc string
 	ss, ps          strings.Builder
+	units           map[string]*strings.Builder
 	usual           []string
 }
 
@@ -156,11 +158,47 @@ func newInferenceMachine(t *testing.T) *inferenceMachine {
 	t.Helper()
 	requireShell(t)
 	root := t.TempDir()
-	m := &inferenceMachine{root: root, bin: filepath.Join(root, "bin"), proc: filepath.Join(root, "proc")}
-	writeExec(t, filepath.Join(m.bin, "ss"), "#!/bin/sh\ncat '"+root+"/ss.txt'\n")
+	m := &inferenceMachine{root: root, bin: filepath.Join(root, "bin"), proc: filepath.Join(root, "proc"),
+		units: map[string]*strings.Builder{"system": {}, "user": {}}}
+	writeExec(t, filepath.Join(m.bin, "ss"), "#!/bin/sh\necho >> '"+root+"/ss.calls'\ncat '"+root+"/ss.txt'\n")
 	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncat '"+root+"/ps.txt'\n")
 	writeExec(t, filepath.Join(m.bin, "docker"), "#!/bin/sh\necho tgi-1\n")
+	writeExec(t, filepath.Join(m.bin, "systemctl"), `#!/bin/sh
+scope=system
+case "$1" in --user) scope=user ;; esac
+shift
+f="`+root+`/units-$scope.txt"
+case "$1" in
+  list-unit-files) awk '{ print $1, $2, "enabled" }' "$f" 2>/dev/null ;;
+  is-active)
+    shift
+    for u; do s=$(awk -v u="$u" '$1 == u { print $3 }' "$f" 2>/dev/null); echo "${s:-inactive}"; done
+    ;;
+esac
+`)
 	return m
+}
+
+// unit adds a systemd unit of the system or the agent's user, with the state of its file, such
+// as enabled or masked, and whether it is active.
+func (m *inferenceMachine) unit(scope, name, state, active string) {
+	fmt.Fprintf(m.units[scope], "%s %s %s\n", name, state, active)
+}
+
+// write leaves the machine's commands their output.
+func (m *inferenceMachine) write(t *testing.T) {
+	t.Helper()
+	writeFile(t, filepath.Join(m.root, "ss.txt"), m.ss.String())
+	writeFile(t, filepath.Join(m.root, "ps.txt"), m.ps.String())
+	for scope, b := range m.units {
+		writeFile(t, filepath.Join(m.root, "units-"+scope+".txt"), b.String())
+	}
+}
+
+// env is what agent.sh runs with on the machine.
+func (m *inferenceMachine) env(extra ...string) []string {
+	return agentEnv(m.root, filepath.Join(m.root, "state"), append([]string{"PATH=" + m.bin + ":" + os.Getenv("PATH"),
+		"INFERENCE_PROC=" + m.proc, "INFERENCE_PORTS=" + strings.Join(m.usual, " "), "VLLM_API_KEY=sk-test", "OPENAI_API_KEY=sk-test"}, extra...)...)
 }
 
 // listen adds a listening socket, with its process when proc has one: "name pid ppid args",
@@ -180,11 +218,9 @@ func (m *inferenceMachine) listen(t *testing.T, addr string, port int, proc, cgr
 
 func (m *inferenceMachine) print(t *testing.T) (inferenceReport, string) {
 	t.Helper()
-	writeFile(t, filepath.Join(m.root, "ss.txt"), m.ss.String())
-	writeFile(t, filepath.Join(m.root, "ps.txt"), m.ps.String())
+	m.write(t)
 	cmd := exec.CommandContext(t.Context(), threadsBash(t), "agent.sh", "--inference-print") //nolint:gosec // G204: a bash the test picked.
-	cmd.Env = agentEnv(m.root, m.root, "PATH="+m.bin+":"+os.Getenv("PATH"), "INFERENCE_PROC="+m.proc,
-		"INFERENCE_PORTS="+strings.Join(m.usual, " "), "VLLM_API_KEY=sk-test", "OPENAI_API_KEY=sk-test")
+	cmd.Env = m.env()
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -195,6 +231,11 @@ func (m *inferenceMachine) print(t *testing.T) (inferenceReport, string) {
 	}
 	if strings.Count(out.String(), "\n") != 1 || strings.Contains(out.String(), "sk-test") {
 		t.Errorf("the report is not one line, or has the key in it:\n%s", out.String())
+	}
+	// Bield shows a runner's error to viewers, so the agent sends none: one could name ports,
+	// processes, paths or arguments.
+	if strings.Contains(out.String(), `"error":`) {
+		t.Errorf("the report has an error in it:\n%s", out.String())
 	}
 	var r inferenceReport
 	dec := json.NewDecoder(strings.NewReader(out.String()))
@@ -289,8 +330,8 @@ func TestInference_candidates(t *testing.T) {
 	}
 }
 
-// At most 30 ports probed and 20 runners kept, the rest counted in leftOut, and at most 200
-// models each.
+// At most 30 ports probed and 20 runners kept, and at most 200 models each, with the runners and
+// models left out counted in leftOut: 10 runners and 5 models of each of the 20.
 func TestInference_limits(t *testing.T) {
 	m := newInferenceMachine(t)
 	var list strings.Builder
@@ -304,13 +345,77 @@ func TestInference_limits(t *testing.T) {
 		m.listen(t, "127.0.0.1", p, "", "")
 	}
 	rep, out := m.print(t)
-	if len(rep.Runners) != 20 || rep.LeftOut != 10 {
-		t.Fatalf("%d runners and %d left out, want 20 and 10:\n%.500s", len(rep.Runners), rep.LeftOut, out)
+	if len(rep.Runners) != 20 || rep.LeftOut != 10+20*5 {
+		t.Fatalf("%d runners and %d left out, want 20 and %d:\n%.500s", len(rep.Runners), rep.LeftOut, 10+20*5, out)
 	}
 	for _, r := range rep.Runners {
 		if len(r.Models) != 200 || r.Models[199].ID != "m199" {
 			t.Errorf("port %d has %d models, want the first 200", r.Port, len(r.Models))
 		}
+	}
+}
+
+// One runner with 250 models, of which the same one twice and one with no plain ID, which aren't
+// left out but aren't models: 200 sent and 50 left out.
+func TestInference_modelsLeftOut(t *testing.T) {
+	m := newInferenceMachine(t)
+	list := []string{`{"id":"m0","owned_by":"someone"}`, `{"id":"bad\u0001","owned_by":"someone"}`}
+	for i := range 250 {
+		list = append(list, fmt.Sprintf(`{"id":"m%d","owned_by":"someone"}`, i))
+	}
+	p := (&fakeRunner{name: "big", routes: map[string]fakeRoute{"/v1/models": {200, `{"data":[` + strings.Join(list, ",") + `]}`}}}).serve(t)
+	m.usual = []string{strconv.Itoa(p)}
+	m.listen(t, "127.0.0.1", p, "", "")
+	rep, out := m.print(t)
+	if len(rep.Runners) != 1 || len(rep.Runners[0].Models) != 200 || rep.LeftOut != 50 {
+		t.Fatalf("want 1 runner with 200 models and 50 left out:\n%.500s", out)
+	}
+	if got := rep.Runners[0].Models[199].ID; got != "m199" {
+		t.Errorf("the last model = %q, want m199", got)
+	}
+}
+
+// The runner units of systemd that are there but not running, of the system and of the agent's
+// user, are "stopped" with their kind's usual port, unless a runner found has that unit or port.
+// Templates, masked units and other units aren't listed, nor are units that are running.
+func TestInference_stoppedUnits(t *testing.T) {
+	m := newInferenceMachine(t)
+	openai := &fakeRunner{name: "openai", routes: map[string]fakeRoute{
+		"/v1/models": {200, `{"object":"list","data":[{"id":"m","owned_by":"someone"}]}`},
+	}}
+	port := openai.serve(t)
+	m.usual = []string{strconv.Itoa(port)}
+	m.listen(t, "127.0.0.1", port, "text-generation 401 1 text-generation-launcher --port 3000", "0::/system.slice/tgi.service")
+	m.unit("system", "ollama.service", "enabled", "inactive")
+	m.unit("system", "vllm-qwen.service", "enabled", "failed")
+	m.unit("system", "sglang.service", "enabled", "active")
+	m.unit("system", "llama-server@.service", "static", "inactive")
+	m.unit("system", "localai.service", "masked", "inactive")
+	m.unit("system", "sshd.service", "enabled", "inactive")
+	m.unit("system", "tgi.service", "enabled", "inactive")
+	// The same port as Ollama's unit above.
+	m.unit("system", "ollama-2.service", "disabled", "inactive")
+	m.unit("user", "koboldcpp.service", "enabled", "inactive")
+	rep, out := m.print(t)
+	me := ""
+	if u, err := user.Current(); err == nil {
+		me = u.Username
+	}
+	got := map[string]string{}
+	for _, r := range rep.Runners {
+		if len(r.Models) != 0 && r.Status == "stopped" {
+			t.Errorf("stopped runner %s has models:\n%s", r.Unit, out)
+		}
+		got[r.Unit+" "+r.UnitUser] = fmt.Sprintf("%s %d %s %s", r.Kind, r.Port, r.Status, r.Bind)
+	}
+	want := map[string]string{
+		"tgi.service ":            fmt.Sprintf("openai %d up loopback", port),
+		"ollama.service ":         "ollama 11434 stopped ",
+		"vllm-qwen.service ":      "vllm 8000 stopped ",
+		"koboldcpp.service " + me: "koboldcpp 5001 stopped ",
+	}
+	if !reflect.DeepEqual(got, want) || rep.LeftOut != 0 {
+		t.Errorf("runners = %v, want %v, and none left out\n%s", got, want, out)
 	}
 }
 
