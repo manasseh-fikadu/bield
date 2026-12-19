@@ -86,6 +86,10 @@ func (h *handler) modelTable(r *http.Request) *modelTable {
 	if t := h.models.table.Load(); fresh(t) {
 		return t
 	}
+	// The snapshot the list is built from, which is newer than the one above
+	// if the tailnet changed since it was published. Keyed by the older one,
+	// the table would be built again by the next request.
+	feed = h.opts.Feed.fresh(r.Context())
 	t := &modelTable{changes: changes, feed: feed, byName: map[string][]modelRoute{}}
 	for _, run := range h.inferenceList(r, "").Runners {
 		if run.Status != inference.Up || run.Served == InferenceServedNo || run.Stale || isProxy(run) {

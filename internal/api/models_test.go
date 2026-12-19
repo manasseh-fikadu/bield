@@ -22,6 +22,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/store"
+	"github.com/manasseh-fikadu/bield/internal/tailnet/tailnettest"
 )
 
 // openAIModels is GET /v1/models as an OpenAI client reads it.
@@ -48,8 +49,13 @@ type openAIErr struct {
 // and its own machine over SSH, and the store behind it.
 func gatewayOn(t *testing.T) (api.Gateway, api.Options, *store.Store) {
 	t.Helper()
+	return gatewayOnTailnet(t, testTailnet())
+}
+
+// gatewayOnTailnet is gatewayOn on tn.
+func gatewayOnTailnet(t *testing.T, tn *tailnettest.Tailnet) (api.Gateway, api.Options, *store.Store) {
+	t.Helper()
 	st := testStore(t)
-	tn := testTailnet()
 	status, _ := tn.Status(t.Context())
 	status.Peers[0].OS = "linux"
 	tn.SetStatus(*status)
@@ -272,6 +278,73 @@ func TestModels_concurrent(t *testing.T) {
 	if got := g.Route(newRequest(t, http.MethodGet, "/", phoneIP), "phi4:14b"); got != "bield:11434 phi4:14b" {
 		t.Errorf("route phi4:14b after the last report = %q", got)
 	}
+}
+
+// The table is built again when the store forgets a device, when the
+// tailnet changes, and at once when an admin turns finding runners off.
+func TestModels_changes(t *testing.T) {
+	t.Parallel()
+	tn := testTailnet()
+	g, opts, _ := gatewayOnTailnet(t, tn)
+	fleet(t, opts)
+	req := newRequest(t, http.MethodGet, "/", phoneIP)
+	route := func(name, want string) {
+		t.Helper()
+		if got := g.Route(req, name); got != want {
+			t.Errorf("route %s = %q, want %q", name, got, want)
+		}
+	}
+	route("qwen3:8b", "laptop:11434 qwen3:8b")
+
+	opts.Inference.Forget("laptop")
+	route("qwen3:8b", "server:8080 qwen3:8b")
+
+	status, _ := tn.Status(t.Context())
+	for i, p := range status.Peers {
+		if p.ID == "server" {
+			status.Peers[i].DNSName = "box.example.ts.net"
+		}
+	}
+	tn.SetStatus(*status)
+	opts.Feed.Poke()
+	if rec := serve(g, newRequest(t, http.MethodGet, "/api/inference", laptopIP)); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/inference = %d", rec.Code)
+	}
+	route("qwen3:8b@box", "box:8080 qwen3:8b")
+	route("qwen3:8b@server", "")
+
+	rec := serve(g, newRequestBody(t, http.MethodPatch, "/api/settings", laptopIP, strings.NewReader(`{"inference":{"find":false}}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/settings = %d %s", rec.Code, rec.Body)
+	}
+	route("qwen3:8b", "")
+	var l openAIModels
+	if rec := serve(g, newRequest(t, http.MethodGet, "/v1/models", phoneIP)); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &l) != nil || len(l.Data) != 0 {
+		t.Errorf("GET /v1/models after finding was turned off = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A machine that only sends heartbeats, with nothing new to report, stays in
+// the table, because each heartbeat counts as seeing it.
+func TestModels_beats(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, opts, _ := gatewayOn(t)
+		synctest.Wait()
+		fleet(t, opts)
+		req := newRequest(t, http.MethodGet, "/", phoneIP)
+		if got := g.Route(req, "qwen3:8b"); got != "laptop:11434 qwen3:8b" {
+			t.Fatalf("route qwen3:8b = %q", got)
+		}
+		for range 2 * agents.StaleAfter / time.Minute {
+			time.Sleep(time.Minute)
+			for _, key := range []string{store.HubID, "laptop", "server"} {
+				opts.Inference.Beat(key, json.RawMessage(`{"v":1}`), time.Now())
+			}
+		}
+		if got := g.Route(req, "qwen3:8b"); got != "laptop:11434 qwen3:8b" {
+			t.Errorf("route qwen3:8b after %v of heartbeats = %q", 2*agents.StaleAfter, got)
+		}
+	})
 }
 
 // Viewers and admins may use /v1, people and API tokens alike. A caller
