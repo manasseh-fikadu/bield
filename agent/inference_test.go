@@ -414,8 +414,70 @@ func TestInference_stoppedUnits(t *testing.T) {
 		"vllm-qwen.service ":      "vllm 8000 stopped ",
 		"koboldcpp.service " + me: "koboldcpp 5001 stopped ",
 	}
-	if !reflect.DeepEqual(got, want) || rep.LeftOut != 0 {
-		t.Errorf("runners = %v, want %v, and none left out\n%s", got, want, out)
+	// ollama-2.service, which has the port of ollama.service.
+	if !reflect.DeepEqual(got, want) || rep.LeftOut != 1 {
+		t.Errorf("runners = %v, want %v, and 1 left out\n%s", got, want, out)
+	}
+}
+
+// Two stopped units with the same usual port, one of the system and one of the agent's user: the
+// report has each port once, so the second is left out, and counted.
+func TestInference_stoppedSamePort(t *testing.T) {
+	m := newInferenceMachine(t)
+	m.unit("system", "ollama.service", "enabled", "inactive")
+	m.unit("user", "ollama.service", "enabled", "inactive")
+	rep, out := m.print(t)
+	if len(rep.Runners) != 1 || rep.Runners[0].Port != 11434 || rep.Runners[0].UnitUser != "" || rep.LeftOut != 1 {
+		t.Errorf("want the system's ollama.service alone on 11434, and 1 left out:\n%s", out)
+	}
+}
+
+// A model ID that is a path, as llama-server and others give the file they were started with, is
+// cut to the file's name, so no path leaves the machine. A name with a /, such as Qwen/Qwen3-8B,
+// stays.
+func TestInference_modelPaths(t *testing.T) {
+	m := newInferenceMachine(t)
+	ids := map[string]string{
+		"/srv/models/a.gguf":       "a.gguf",
+		"models/7B/llama.gguf":     "llama.gguf",
+		"../w/x.gguf":              "x.gguf",
+		"./y.bin":                  "y.bin",
+		"~/models/z.safetensors":   "z.safetensors",
+		"~":                        "",
+		"dir/q.llamafile":          "q.llamafile",
+		"weights/W.GGUF":           "W.GGUF",
+		"Qwen/Qwen3-8B":            "Qwen/Qwen3-8B",
+		"TheBloke/Mistral-7B-GGUF": "TheBloke/Mistral-7B-GGUF",
+		"llama3.2:3b":              "llama3.2:3b",
+	}
+	var list []string
+	for id := range ids {
+		list = append(list, fmt.Sprintf(`{"id":%q,"owned_by":"someone"}`, id))
+	}
+	p := (&fakeRunner{name: "paths", routes: map[string]fakeRoute{"/v1/models": {200, `{"data":[` + strings.Join(list, ",") + `]}`}}}).serve(t)
+	m.usual = []string{strconv.Itoa(p)}
+	m.listen(t, "127.0.0.1", p, "", "")
+	rep, out := m.print(t)
+	if len(rep.Runners) != 1 {
+		t.Fatalf("want one runner:\n%s", out)
+	}
+	got := map[string]bool{}
+	for _, md := range rep.Runners[0].Models {
+		got[md.ID] = true
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		if id != "" {
+			want[id] = true
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("models = %v, want %v", got, want)
+	}
+	for _, leak := range []string{"/srv", "models/", "../", "./", "~", "weights/", "dir/"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("the report has %q in it:\n%s", leak, out)
+		}
 	}
 }
 

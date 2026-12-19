@@ -35,10 +35,14 @@ type inferenceHub struct {
 	mu         sync.Mutex
 	find       bool
 	older      bool
+	refuse     int    // the status of every heartbeat's answer, with no inference key, when not 0
 	status     int    // the answer to a report
 	hash       string // of the last report taken
 	heartbeats [][]byte
 	reports    [][]byte
+	// While slowPost is set, the hub keeps a report as it comes in but waits 4 s, longer than
+	// between heartbeats, before it answers.
+	slowPost bool
 }
 
 func newInferenceHub(t *testing.T) (*inferenceHub, string) {
@@ -48,9 +52,25 @@ func newInferenceHub(t *testing.T) (*inferenceHub, string) {
 		b, _ := io.ReadAll(r.Body)
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		kept := false
+		if r.URL.Path == "/api/agent/inference" && h.slowPost {
+			h.reports = append(h.reports, b)
+			kept = true
+			h.mu.Unlock()
+			select {
+			case <-time.After(4 * time.Second):
+			case <-r.Context().Done():
+			}
+			h.mu.Lock()
+		}
 		switch {
 		case r.URL.Path == "/api/agent/heartbeat":
 			h.heartbeats = append(h.heartbeats, b)
+			if h.refuse != 0 {
+				w.WriteHeader(h.refuse)
+				_, _ = io.WriteString(w, `{"error":"this agent's secret isn't one Bield knows"}`)
+				return
+			}
 			if h.older {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -66,7 +86,9 @@ func newInferenceHub(t *testing.T) (*inferenceHub, string) {
 			}
 			_, _ = fmt.Fprintf(w, `{"inference":{"enabled":%t}}`, h.find)
 		case r.URL.Path == "/api/agent/inference" && !h.older:
-			h.reports = append(h.reports, b)
+			if !kept {
+				h.reports = append(h.reports, b)
+			}
 			if !h.find {
 				w.WriteHeader(http.StatusConflict)
 				_, _ = io.WriteString(w, `{"error":"Bield isn't finding model runners","inference":{"enabled":false}}`)
@@ -114,10 +136,11 @@ func (h *inferenceHub) heartbeat(i int) []byte {
 }
 
 // A countedRunner is a runner like OpenAI's API on a port of 127.0.0.1 that counts the requests
-// it gets.
+// it gets, and takes 1.5 s to answer each one while slow is set.
 type countedRunner struct {
 	port int
 	got  atomic.Int64
+	slow atomic.Bool
 }
 
 func newCountedRunner(t *testing.T, models string) *countedRunner {
@@ -125,6 +148,13 @@ func newCountedRunner(t *testing.T, models string) *countedRunner {
 	r := &countedRunner{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.got.Add(1)
+		if r.slow.Load() {
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-req.Context().Done():
+				return
+			}
+		}
 		if req.URL.Path != "/v1/models" {
 			http.NotFound(w, req)
 			return
@@ -418,5 +448,111 @@ func TestInference_olderHub(t *testing.T) {
 	}
 	if _, err := os.Stat(m.state()); !os.IsNotExist(err) {
 		t.Errorf("the agent keeps runner state for an older hub: %v", err)
+	}
+}
+
+// A heartbeat answered with 401 or 403, from a hub that refuses this agent, or 409, as on the
+// machine the hub runs on, turns finding off: no port is listed again, and the field and what
+// was sent go.
+func TestInference_heartbeatRefused(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			m, _ := runnerMachine(t)
+			hub, url := newInferenceHub(t)
+			hub.set(func(h *inferenceHub) { h.find = true })
+			m.loop(t, url)
+			waitUntil(t, "a report", func() bool { _, n := hub.counts(); return n == 1 })
+			waitUntil(t, "the beat", func() bool { return m.beat(t) != nil })
+
+			hub.set(func(h *inferenceHub) { h.refuse = status })
+			since, _ := hub.counts()
+			waitUntil(t, "a refused heartbeat", func() bool { n, _ := hub.counts(); return n > since })
+			// A round may have started before that heartbeat; let it end.
+			waitUntil(t, "no round running", func() bool {
+				_, err := os.Stat(filepath.Join(m.state(), "lock"))
+				return os.IsNotExist(err)
+			})
+			calls := m.ssCalls()
+			// INFERENCE_INTERVAL is 1 s, so rounds left running would list the ports again here.
+			// After a 401 or 403 the loop also waits 5 minutes for its next heartbeat; the beat
+			// and sent files below are what show the switch went off.
+			time.Sleep(3 * time.Second)
+			if n := m.ssCalls(); n != calls {
+				t.Errorf("the ports were listed %d more times after HTTP %d", n-calls, status)
+			}
+			for _, f := range []string{"beat", "sent"} {
+				if _, err := os.Stat(filepath.Join(m.state(), f)); !os.IsNotExist(err) {
+					t.Errorf("%s is still kept after HTTP %d: %v", f, status, err)
+				}
+			}
+		})
+	}
+}
+
+// Turning finding off while a round is slow stops it at once, whether it waits on the port list,
+// a runner or the hub: the runner is asked nothing more, nothing is posted, and nothing the round
+// found is kept. Without the pkill in start_inference, the round waits out what it was waiting on
+// and goes on; without the kill, a round whose post was cut short still leaves the field.
+func TestInference_offDuringSlowRound(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// slow makes the round slow and waits until it is.
+		slow func(t *testing.T, m *inferenceMachine, r *countedRunner, hub *inferenceHub)
+	}{
+		{"listing the ports", func(t *testing.T, m *inferenceMachine, _ *countedRunner, _ *inferenceHub) {
+			t.Helper()
+			writeFile(t, filepath.Join(m.root, "slow"), "")
+			calls := m.ssCalls()
+			waitUntil(t, "a slow round", func() bool { return m.ssCalls() > calls })
+		}},
+		{"asking a runner", func(t *testing.T, _ *inferenceMachine, r *countedRunner, _ *inferenceHub) {
+			t.Helper()
+			r.slow.Store(true)
+			got := r.got.Load()
+			waitUntil(t, "a slow request", func() bool { return r.got.Load() > got })
+		}},
+		// The hub asks for a report again, as when it lost the last one.
+		{"posting the report", func(t *testing.T, _ *inferenceMachine, _ *countedRunner, hub *inferenceHub) {
+			t.Helper()
+			_, reports := hub.counts()
+			hub.set(func(h *inferenceHub) { h.slowPost, h.hash = true, "lost" })
+			waitUntil(t, "a slow report", func() bool { _, n := hub.counts(); return n > reports })
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, runner := runnerMachine(t)
+			writeExec(t, filepath.Join(m.bin, "ss"), "#!/bin/sh\necho >> '"+m.root+"/ss.calls'\n[ -f '"+m.root+"/slow' ] && sleep 8\ncat '"+m.root+"/ss.txt'\n")
+			hub, url := newInferenceHub(t)
+			hub.set(func(h *inferenceHub) { h.find = true })
+			m.loop(t, url)
+			waitUntil(t, "a report", func() bool { _, n := hub.counts(); return n == 1 })
+			waitUntil(t, "the beat", func() bool { return m.beat(t) != nil })
+
+			tc.slow(t, m, runner, hub)
+			hub.set(func(h *inferenceHub) { h.find = false })
+			since, _ := hub.counts()
+			waitUntil(t, "a heartbeat with finding off", func() bool { n, _ := hub.counts(); return n > since })
+			// The loop stops the round right after that heartbeat; a request it was making
+			// before then may still arrive.
+			time.Sleep(500 * time.Millisecond)
+			got := runner.got.Load()
+			_, reports := hub.counts()
+			// ss sleeps 8 s, a runner and the hub less; a round that wasn't stopped would go on by then.
+			time.Sleep(10 * time.Second)
+			if n := runner.got.Load(); n != got {
+				t.Errorf("the runner got %d more requests after finding went off", n-got)
+			}
+			if _, n := hub.counts(); n != reports {
+				t.Errorf("%d reports went after finding went off", n-reports)
+			}
+			if _, err := os.Stat(filepath.Join(m.state(), "lock")); !os.IsNotExist(err) {
+				t.Errorf("the stopped round still holds its lock: %v", err)
+			}
+			for _, f := range []string{"beat", "sent", "report.json"} {
+				if _, err := os.Stat(filepath.Join(m.state(), f)); !os.IsNotExist(err) {
+					t.Errorf("%s is still kept after the round stopped: %v", f, err)
+				}
+			}
+		})
 	}
 }

@@ -2332,8 +2332,10 @@ d && ty[d] == "{" && wk[d] { ky[d] = substr($0, 2, length($0) - 2); wk[d] = 0; n
 
 # The models of a list (b is .data or .models) as the report has them, at most 200, and on a
 # second line how many more there were. psf is
-# Ollama'"'"'s /api/ps, the loaded ones. A model whose ID isn'"'"'t plain text is left out, a path is
-# cut to its file name, and cloud models of Ollama and Jan are left out.
+# Ollama'"'"'s /api/ps, the loaded ones. A model whose ID isn'"'"'t plain text is left out, and so are
+# cloud models of Ollama and Jan. A path is cut to its file name: an ID that starts with /, ./,
+# ../ or ~, or that has a / and ends in a model file'"'"'s extension, such as llama-server'"'"'s
+# models/7B/llama.gguf. Other IDs with a /, such as Qwen/Qwen3-8B, are names.
 # shellcheck disable=SC2016
 INF_LIST='
 function str(s, m) { return (s ~ /^"[ -~]*"$/ && s !~ /\\/ && length(s) <= m + 2) ? s : "" }
@@ -2351,7 +2353,9 @@ END {
   for (j = 1; j <= n; j++) {
     i = o[j]; id = str(one(v[i, "id"], v[i, "name"]), 256)
     if (id == "" || v[i, "remote_model"] != "" || v[i, "owned_by"] == "\"remote\"") continue
-    if (id ~ /^"\//) { sub(/.*\//, "", id); id = "\"" id }
+    if (id ~ /^"(\/|\.\.?\/|~)/ || (id ~ /\// && tolower(id) ~ /\.(gguf|bin|safetensors|llamafile)"$/)) {
+      if (id ~ /\//) { sub(/.*\//, "", id); id = "\"" id } else id = "\"\""
+    }
     if (id == "\"\"" || (id in seen)) continue
     seen[id] = 1
     if (c >= 200) { left++; continue }
@@ -2583,43 +2587,46 @@ inf_systemctl() {
 # The runners that systemd has a unit for but that aren't running, such as ollama.service after
 # `systemctl stop ollama`: the system's units and the agent user's, by their names. Each is
 # "stopped" with the usual port of its kind, since it listens on none, and is left out when a
-# runner in $INF/runners already has that port or that unit. Only names and states are read.
+# runner in $INF/runners already has that port or that unit. One whose port another stopped unit
+# has is left out too, and counted on a last line, "<count><US>". Only names and states are read.
 inf_stopped() {
-  local scope user names
+  local scope names
   [ "$OS" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
   for scope in --system --user; do
-    user='""'
-    [ "$scope" = --user ] && user=$(json_str "$(id -un 2>/dev/null)")
     names=$(inf_systemctl "$scope" list-unit-files --type=service --no-legend --no-pager --plain 2>/dev/null |
       LC_ALL=C awk '$2 != "masked" && $1 ~ /^[A-Za-z0-9:_.-]+\.service$/ &&
         tolower($1) ~ /^(ollama|vllm|sglang|llama|local-?ai|tgi|text-generation-inference|xinference|koboldcpp)/ { print $1 }' | head -n 20)
     [ -n "$names" ] || continue
     # shellcheck disable=SC2086 # unit names have no spaces
-    paste -d "$US" <(printf '%s\n' $names) <(inf_systemctl "$scope" is-active $names 2>/dev/null) |
-      LC_ALL=C awk -F "$US" -v us="$US" -v rf="$INF/runners" -v user="$user" '
-        BEGIN {
-          while ((getline l < rf) > 0) {
-            if (match(l, /"port":[0-9]+/)) taken[substr(l, RSTART + 7, RLENGTH - 7)] = 1
-            if (match(l, /"unit":"[^"]*"/)) taken[substr(l, RSTART + 8, RLENGTH - 9)] = 1
-          }
-        }
-        $2 == "inactive" || $2 == "failed" {
-          u = tolower($1)
-          if (u ~ /^ollama/) { k = "ollama"; p = 11434 }
-          else if (u ~ /^vllm/) { k = "vllm"; p = 8000 }
-          else if (u ~ /^sglang/) { k = "sglang"; p = 30000 }
-          else if (u ~ /^llama-?swap/) { k = "llama-swap"; p = 8080 }
-          else if (u ~ /^llamafile/) { k = "llamafile"; p = 8080 }
-          else if (u ~ /^llama/) { k = "llama-server"; p = 9931 }
-          else if (u ~ /^local-?ai/) { k = "localai"; p = 8080 }
-          else if (u ~ /^(tgi|text-generation-inference)/) { k = "tgi"; p = 3000 }
-          else if (u ~ /^xinference/) { k = "xinference"; p = 9997 }
-          else { k = "koboldcpp"; p = 5001 }
-          if ((p in taken) || ($1 in taken)) next
-          taken[p] = 1; taken[$1] = 1
-          printf "0%s{\"port\":%d,\"kind\":\"%s\",\"status\":\"stopped\",\"unit\":\"%s\"%s,\"models\":[]}\n", us, p, k, $1, (user == "\"\"" ? "" : ",\"unitUser\":" user)
-        }'
-  done
+    paste -d "$US" <(printf '%s\n' $names) <(inf_systemctl "$scope" is-active $names 2>/dev/null) | sed "s/\$/$US$scope/"
+  done | LC_ALL=C awk -F "$US" -v us="$US" -v rf="$INF/runners" -v user="$(json_str "$(id -un 2>/dev/null)")" '
+    BEGIN {
+      while ((getline l < rf) > 0) {
+        if (match(l, /"port":[0-9]+/)) found[substr(l, RSTART + 7, RLENGTH - 7)] = 1
+        if (match(l, /"unit":"[^"]*"/)) found[substr(l, RSTART + 8, RLENGTH - 9)] = 1
+      }
+    }
+    $2 == "inactive" || $2 == "failed" {
+      u = tolower($1)
+      if (u ~ /^ollama/) { k = "ollama"; p = 11434 }
+      else if (u ~ /^vllm/) { k = "vllm"; p = 8000 }
+      else if (u ~ /^sglang/) { k = "sglang"; p = 30000 }
+      else if (u ~ /^llama-?swap/) { k = "llama-swap"; p = 8080 }
+      else if (u ~ /^llamafile/) { k = "llamafile"; p = 8080 }
+      else if (u ~ /^llama/) { k = "llama-server"; p = 9931 }
+      else if (u ~ /^local-?ai/) { k = "localai"; p = 8080 }
+      else if (u ~ /^(tgi|text-generation-inference)/) { k = "tgi"; p = 3000 }
+      else if (u ~ /^xinference/) { k = "xinference"; p = 9997 }
+      else { k = "koboldcpp"; p = 5001 }
+      # The runner found running, which says more.
+      if ((p in found) || ($1 in found)) next
+      # Another stopped unit has the port, and a report has each port once.
+      if (p in used) { left++; next }
+      used[p] = 1
+      printf "0%s{\"port\":%d,\"kind\":\"%s\",\"status\":\"stopped\",\"unit\":\"%s\"%s,\"models\":[]}\n", us, p, k, $1, ($3 == "--user" && user != "\"\"" ? ",\"unitUser\":" user : "")
+    }
+    # The units left out, on a line of their own with no runner.
+    END { if (left) print left us }'
 }
 
 # Prints the report of the model runners on this machine, at most 20 with at most 200 models
@@ -2630,7 +2637,10 @@ inference_print() {
   inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
   inf_stopped > "$INF/stopped"
   cat "$INF/stopped" >> "$INF/runners"
-  LC_ALL=C awk -F "$US" -v max=20 'NR <= max { o = o (NR > 1 ? "," : "") substr($0, length($1) + 2); left += $1; next } { left++ }
+  LC_ALL=C awk -F "$US" -v max=20 '{ r = substr($0, length($1) + 2) }
+    r == "" { left += $1; next }
+    ++k <= max { o = o (k > 1 ? "," : "") r; left += $1; next }
+    { left++ }
     END { printf "{\"v\":1,\"runners\":[%s],\"leftOut\":%d}\n", o, left }' "$INF/runners"
   rm -rf "$INF"
 }
