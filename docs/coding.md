@@ -37,11 +37,14 @@ Only counts, names and times: for each session and hour, the tool, the model's n
 
 Agent 1.6.0 and newer also send which sessions of Claude Code, Codex, OpenCode and Pi are running now, and whether each is working, waiting for you or idle. The agent looks at most every 15 seconds, and each heartbeat carries every running session's ID, tool, state and time of last activity. When more than that changes, or Bield asks, the agent sends the whole list: for each session also its title, the project's folder name, when it started, its process ID and start time, and its tmux pane, with the title, folder and pane cut to 120 characters, and at most 100 sessions. The title is the name that the tool or you gave the session, and it is the first text from a session that leaves the machine. It goes only to Bield, and only admins see it. The agent reads none of this while **Watch** is off, and its heartbeat is then the same as before. [Threads](threads.md) says what Bield does with it.
 
-To see what a machine would send, run the agent with `--sessions-print`, or `--threads-print` for the running sessions. It reads the files and writes the report to the terminal, and sends nothing:
+Agent 1.7.0 and newer can also find the model runners on a machine, such as Ollama, vLLM or llama.cpp's server, while an admin has turned on finding them for the whole tailnet (`inference.find` in the settings, off by default). The agent then looks at most every 60 seconds (`INFERENCE_INTERVAL`): it lists the ports that listen on this machine and asks the likely ones a few questions on `127.0.0.1` that change nothing and load no model, with no key. On Linux it also lists systemd units of runners that are there but not running, of the system and of the agent's user, as stopped. Each heartbeat carries a hash of the last report, and the agent sends the report itself when the runners change or Bield asks: for each runner, at most 20, its kind and version, its port, whether it listens on loopback or all addresses, its process ID and name, its systemd unit or Docker container, and its models, at most 200, with their names, whether they're loaded, their type, context length, size and quantization. It never sends a process's arguments, which can hold a key such as `--api-key`, its environment, a model's files or a runner's configuration. While finding is off, or with a Bield that never asks for runners, the agent asks no port anything, and its heartbeat is the same as 1.6.0's.
+
+To see what a machine would send, run the agent with `--sessions-print`, `--threads-print` for the running sessions, or `--inference-print` for the model runners. It reads the files and writes the report to the terminal, and sends nothing:
 
 ```sh
 BIELD_AGENT_STATE=$(mktemp -d) bash ~/.local/share/bield-agent/agent.sh --sessions-print
 bash ~/.local/share/bield-agent/agent.sh --threads-print
+bash ~/.local/share/bield-agent/agent.sh --inference-print
 ```
 
 ## What the numbers mean

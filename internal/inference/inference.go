@@ -35,7 +35,8 @@ const (
 	// maxName is the longest process, unit, container or other name, in
 	// characters.
 	maxName = 120
-	// maxLeftOut is the most runners a report can say it left out.
+	// maxLeftOut is the most runners and models a report can say it left
+	// out.
 	maxLeftOut = 1_000_000
 	// DropAfter is how long a device's runners stay after its agent went
 	// stale.
@@ -110,8 +111,8 @@ type Beat struct {
 // Every field but port, kind, status and models can be left out. A kind or
 // type Bield doesn't know is kept as openai or unknown, so that a newer agent
 // is never refused by an older Bield; any other field it can't take refuses
-// the whole report. leftOut is
-// how many runners the agent left out to send at most MaxRunners.
+// the whole report. leftOut is how many runners or models the agent left
+// out to send at most MaxRunners runners and MaxModels models a runner.
 type Report struct {
 	V       int `json:"v"`
 	Runners []struct {
@@ -419,7 +420,7 @@ func (rep Report) clean() ([]Runner, error) {
 	case len(rep.Runners) > MaxRunners:
 		return nil, fmt.Errorf("a report has at most %d runners, not %d", MaxRunners, len(rep.Runners))
 	case rep.LeftOut < 0 || rep.LeftOut > maxLeftOut:
-		return nil, fmt.Errorf("leftOut %d isn't a count of runners", rep.LeftOut)
+		return nil, fmt.Errorf("leftOut %d isn't a count of runners or models", rep.LeftOut)
 	}
 	out := make([]Runner, 0, len(rep.Runners))
 	ports := make(map[int64]bool, len(rep.Runners))
