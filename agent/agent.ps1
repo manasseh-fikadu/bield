@@ -532,6 +532,26 @@ function Get-InfStr([string]$S, [int]$Max) {
   ''
 }
 
+# A model's ID, a JSON string, as the report has it, or '' to leave the model out. An ID that is a
+# path, which can name the user, is cut to its file name, as agent.sh does: one starting with /,
+# ./, ../ or ~, or with a / and ending in a model file's extension. On Windows a path can also
+# start with a drive letter and a /, as in C:/Users/name/models/Qwen3-8B, and has a backslash in
+# it when it starts with C:\, \\ (a share), .\ or ..\, so any ID with a backslash is cut too.
+# Other IDs with a /, such as Qwen/Qwen3-8B, are names.
+function Get-InfModelId([string]$Raw) {
+  if ($Raw -cnotmatch '^"[ -~]*"$' -or $Raw.Length -gt 258) { return '' }
+  $s = $Raw.Substring(1, $Raw.Length - 2)
+  # \\ is JSON for a backslash, which the cut below leaves out; an ID with any other escape is
+  # left out, as Get-InfStr does.
+  if (($s -creplace '\\\\', '').Contains('\')) { return '' }
+  $slash = $s.IndexOfAny([char[]]'/\') -ge 0
+  if ($s -cmatch '^(/|\.\.?/|~|[A-Za-z]:/)' -or $s.Contains('\') -or ($slash -and $s.ToLowerInvariant() -cmatch '\.(gguf|bin|safetensors|llamafile)$')) {
+    if ($slash) { $s = $s -creplace '.*[\\/]', '' } else { $s = '' }
+  }
+  if ($s -ceq '') { return '' }
+  '"' + $s + '"'
+}
+
 # The models of a list (Base is .data or .models) as the report has them, at most 200, and how
 # many more there were, as agent.sh's INF_LIST. Ps is Ollama's /api/ps, the loaded ones.
 function Get-InfModels($List, [string]$Base, [string]$Kind, $Ps) {
@@ -559,12 +579,9 @@ function Get-InfModels($List, [string]$Base, [string]$Kind, $Ps) {
   $c = 0; $left = 0
   $seen = New-Object 'System.Collections.Generic.HashSet[string]'
   foreach ($i in $order) {
-    $id = Get-InfStr (& $one (& $get $i 'id') (& $get $i 'name')) 256
+    $id = Get-InfModelId (& $one (& $get $i 'id') (& $get $i 'name'))
     if ($id -ceq '' -or (& $get $i 'remote_model') -cne '' -or (& $get $i 'owned_by') -ceq '"remote"') { continue }
-    if ($id -cmatch '^"(/|\.\.?/|~)' -or ($id.Contains('/') -and $id.ToLowerInvariant() -cmatch '\.(gguf|bin|safetensors|llamafile)"$')) {
-      if ($id.Contains('/')) { $id = '"' + ($id -creplace '.*/', '') } else { $id = '""' }
-    }
-    if ($id -ceq '""' -or -not $seen.Add($id)) { continue }
+    if (-not $seen.Add($id)) { continue }
     if ($c -ge 200) { $left++; continue }
     $s = & $one (& $get $i 'state') (& $get $i 'status.value')
     $t = & $get $i 'type'
@@ -925,10 +942,10 @@ if ($Mode -eq 'once') {
 
 while ($true) {
   $delay = $Interval
-  # A hub that refuses this agent, such as after an admin revoked it, won't change its mind in
-  # 15 seconds, so ask every 5 minutes instead.
   # Finding runners never stops the heartbeats.
   try { Receive-InferenceRound } catch { Write-Log "inference: $_" }
+  # A hub that refuses this agent, such as after an admin revoked it, won't change its mind in
+  # 15 seconds, so ask every 5 minutes instead.
   if (-not (Send-Heartbeat) -and @(401, 403, 409) -contains $script:Status) { $delay = 300 }
   try { Start-InferenceRound } catch { Write-Log "inference: $_" }
   Start-Sleep -Seconds $delay

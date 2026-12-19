@@ -468,3 +468,67 @@ func TestPowerShellInferenceOffDuringSlowRound(t *testing.T) {
 		t.Errorf("%d reports went after finding went off", n-reports)
 	}
 }
+
+// Model IDs that are paths are cut to the file or folder name, as TestInference_modelPaths has
+// it, and on Windows also those that start with a drive letter or have a backslash, so no user
+// name or folder is sent. An ID with any other escape is left out.
+func TestPowerShellInferenceModelPaths(t *testing.T) {
+	t.Parallel()
+	m := newPSMachine(t)
+	ids := map[string]string{
+		"/srv/models/a.gguf":                 "a.gguf",
+		"models/7B/llama.gguf":               "llama.gguf",
+		"../w/x.gguf":                        "x.gguf",
+		"./y.bin":                            "y.bin",
+		"~/models/z.safetensors":             "z.safetensors",
+		"~":                                  "",
+		"dir/q.llamafile":                    "q.llamafile",
+		"weights/W.GGUF":                     "W.GGUF",
+		"Qwen/Qwen3-8B":                      "Qwen/Qwen3-8B",
+		"TheBloke/Mistral-7B-GGUF":           "TheBloke/Mistral-7B-GGUF",
+		"llama3.2:3b":                        "llama3.2:3b",
+		`C:\Users\alice\models\win.gguf`:     "win.gguf",
+		`.\models\dot.gguf`:                  "dot.gguf",
+		`..\up\up.bin`:                       "up.bin",
+		`\\nas\alice\share.safetensors`:      "share.safetensors",
+		`D:\llm\Mistral-7B`:                  "Mistral-7B",
+		`mine\phi-4`:                         "phi-4",
+		"C:/Users/alice/models/Qwen3-8B":     "Qwen3-8B",
+		"e:/alice/Llama-3.1-8B-Instruct.BIN": "Llama-3.1-8B-Instruct.BIN",
+		`C:\Users\alice\models\`:             "",
+		`quote"d`:                            "",
+	}
+	var list []string
+	for id := range ids {
+		b, err := json.Marshal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, `{"id":`+string(b)+`,"owned_by":"someone"}`)
+	}
+	p := (&fakeRunner{name: "paths", routes: map[string]fakeRoute{"/v1/models": {200, `{"data":[` + strings.Join(list, ",") + `]}`}}}).serve(t)
+	m.usual = []string{strconv.Itoa(p)}
+	m.add("127.0.0.1", p, "")
+	rep, out := m.print(t)
+	if len(rep.Runners) != 1 {
+		t.Fatalf("want one runner:\n%s", out)
+	}
+	got := map[string]bool{}
+	for _, md := range rep.Runners[0].Models {
+		got[md.ID] = true
+	}
+	want := map[string]bool{}
+	for _, id := range ids {
+		if id != "" {
+			want[id] = true
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("models = %v, want %v", got, want)
+	}
+	for _, leak := range []string{"alice", "Users", `\`, "C:", "e:", "/srv", "models/", "../", "./", "~", "weights/", "dir/", "nas", "llm", "mine"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("the report has %q in it:\n%s", leak, out)
+		}
+	}
+}
