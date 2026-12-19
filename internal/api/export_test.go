@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 )
 
@@ -32,6 +33,38 @@ func StubRoutes(opts Options) (http.Handler, []Route) {
 		routes[i] = Route{Pattern: r.pattern, Level: r.need.String(), People: r.people}
 	}
 	return h.guard(stub.mux), routes
+}
+
+// A Gateway is the handler New returns, with a way to see where /v1 sends
+// a request.
+type Gateway struct {
+	http.Handler
+	h *handler
+}
+
+// NewGateway returns New's handler, as a Gateway.
+func NewGateway(opts Options) Gateway {
+	h := newHandler(opts)
+	rt := newRouter(h)
+	h.routes(rt)
+	return Gateway{securityHeaders(h.guard(rt.mux)), h}
+}
+
+// Route says where the gateway sends a request for the model called name:
+// "machine:port model", or "" for nowhere.
+func (g Gateway) Route(r *http.Request, name string) string {
+	p, ok := g.h.route(r, name)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d %s", p.Machine, p.Port, p.Model)
+}
+
+// Begin counts a request to where Route sends name as in flight, until done
+// is called.
+func (g Gateway) Begin(r *http.Request, name string) (done func()) {
+	p, _ := g.h.route(r, name)
+	return g.h.models.begin(p)
 }
 
 // ServeValue returns a handler with New's checks that answers GET /value

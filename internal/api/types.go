@@ -3437,6 +3437,9 @@ type InferenceRunner struct {
 	Unit      string `json:"unit,omitempty" bield:"secret"`
 	UnitUser  string `json:"unitUser,omitempty" bield:"secret"`
 	Container string `json:"container,omitempty" bield:"secret"`
+	// unknownKind says the agent reported a kind this Bield doesn't know, so
+	// the gateway never sends it a request.
+	unknownKind bool
 }
 
 // InferenceEvent is what happened to a runner last: found, needs its own

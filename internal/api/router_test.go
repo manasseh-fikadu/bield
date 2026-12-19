@@ -135,12 +135,17 @@ func TestRoutes(t *testing.T) {
 					}
 					rec := serve(h, req)
 					allowed := c.level >= want && (c.token == "" || !r.People)
+					refused := http.StatusForbidden
+					if strings.HasPrefix(target, "/v1/") && c.token == "" && c.level == anyone && c.from != tabletIP {
+						// OpenAI's clients take a 401 to mean they need a key.
+						refused = http.StatusUnauthorized
+					}
 					switch {
 					case allowed && rec.Code != http.StatusNoContent:
 						t.Errorf("dev UI %v: %s %s from %s = %d %q, want it let through",
 							devUI, m, target, c.name, rec.Code, rec.Body)
-					case !allowed && rec.Code != http.StatusForbidden:
-						t.Errorf("dev UI %v: %s %s from %s = %d, want 403", devUI, m, target, c.name, rec.Code)
+					case !allowed && rec.Code != refused:
+						t.Errorf("dev UI %v: %s %s from %s = %d, want %d", devUI, m, target, c.name, rec.Code, refused)
 					}
 				}
 			}
