@@ -186,6 +186,21 @@ type View struct {
 type Store struct {
 	mu      sync.Mutex
 	devices map[string]*device
+	counts  map[countKey]*tally
+}
+
+// A countKey is one model of one runner of a device.
+type countKey struct {
+	device string
+	port   int
+	model  string
+}
+
+// A tally counts the requests Bield sent one model in each of the last 60
+// minutes, and those that failed.
+type tally struct {
+	minute          [60]int64 // the Unix minute each slot counts
+	requests, fails [60]int
 }
 
 type device struct {
@@ -197,7 +212,48 @@ type device struct {
 }
 
 // NewStore returns an empty Store.
-func NewStore() *Store { return &Store{devices: map[string]*device{}} }
+func NewStore() *Store {
+	return &Store{devices: map[string]*device{}, counts: map[countKey]*tally{}}
+}
+
+// Count adds requests that Bield sent to a model of the runner on port of a
+// device in the minute of at, failed of which failed.
+func (s *Store) Count(deviceID string, port int, model string, requests, failed int, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := countKey{deviceID, port, model}
+	t := s.counts[k]
+	if t == nil {
+		t = &tally{}
+		s.counts[k] = t
+	}
+	m := at.Unix() / 60
+	i := m % 60
+	if t.minute[i] != m {
+		t.minute[i], t.requests[i], t.fails[i] = m, 0, 0
+	}
+	t.requests[i] += requests
+	t.fails[i] += failed
+}
+
+// Requests returns how many requests Bield sent a model of the runner on
+// port of a device in the hour before now, and how many of them failed.
+func (s *Store) Requests(deviceID string, port int, model string, now time.Time) (requests, failed int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.counts[countKey{deviceID, port, model}]
+	if t == nil {
+		return 0, 0
+	}
+	m := now.Unix() / 60
+	for i, at := range t.minute {
+		if at > m-60 && at <= m {
+			requests += t.requests[i]
+			failed += t.fails[i]
+		}
+	}
+	return requests, failed
+}
 
 // Beat takes the inference field of a heartbeat that came at now, and reports
 // whether the hub needs a full report, because it has none or the hash
@@ -298,7 +354,17 @@ func (d *device) pruneGone(now time.Time) {
 func (s *Store) Forget(deviceID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forget(deviceID)
+}
+
+// forget drops a device's runners and counts, with s.mu held.
+func (s *Store) forget(deviceID string) {
 	delete(s.devices, deviceID)
+	for k := range s.counts {
+		if k.device == deviceID {
+			delete(s.counts, k)
+		}
+	}
 }
 
 // Clear drops what every device reported, such as when finding runners is
@@ -308,6 +374,9 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	if len(s.devices) > 0 {
 		s.devices = map[string]*device{}
+	}
+	if len(s.counts) > 0 {
+		s.counts = map[countKey]*tally{}
 	}
 }
 
@@ -321,7 +390,7 @@ func (s *Store) Device(deviceID string, now time.Time) (View, bool) {
 		return View{}, false
 	}
 	if dropped(d, now) {
-		delete(s.devices, deviceID)
+		s.forget(deviceID)
 		return View{}, false
 	}
 	d.pruneGone(now)

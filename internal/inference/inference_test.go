@@ -303,6 +303,50 @@ func TestStore_forget(t *testing.T) {
 	}
 }
 
+// Requests counts what Bield sent each model in the last hour, by device,
+// port and model, and forgetting a device or clearing the store drops them.
+func TestStore_count(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	now := time.Unix(1_800_000_000, 0)
+	// Over an hour ago, in the slot of the minute before now.
+	s.Count("laptop", 11434, "llama3.2:3b", 3, 0, now.Add(-61*time.Minute))
+	s.Count("laptop", 11434, "llama3.2:3b", 4, 1, now.Add(-59*time.Minute))
+	s.Count("laptop", 11434, "llama3.2:3b", 2, 0, now.Add(-10*time.Second))
+	s.Count("laptop", 11434, "llama3.2:3b", 1, 1, now)
+	s.Count("laptop", 11500, "llama3.2:3b", 9, 0, now)
+	s.Count("server", 11434, "llama3.2:3b", 8, 0, now)
+	for _, tt := range []struct {
+		device           string
+		port             int
+		model            string
+		at               time.Time
+		requests, failed int
+	}{
+		{"laptop", 11434, "llama3.2:3b", now, 7, 2},
+		{"laptop", 11434, "llama3.2:3b", now.Add(2 * time.Minute), 3, 1},
+		{"laptop", 11434, "llama3.2:3b", now.Add(time.Hour), 0, 0},
+		{"laptop", 11500, "llama3.2:3b", now, 9, 0},
+		{"laptop", 11434, "qwen3:8b", now, 0, 0},
+		{"phone", 11434, "llama3.2:3b", now, 0, 0},
+	} {
+		if n, failed := s.Requests(tt.device, tt.port, tt.model, tt.at); n != tt.requests || failed != tt.failed {
+			t.Errorf("Requests(%s, %d, %s, %v) = %d, %d failed, want %d, %d", tt.device, tt.port, tt.model, tt.at.Sub(now), n, failed, tt.requests, tt.failed)
+		}
+	}
+	s.Forget("laptop")
+	if n, _ := s.Requests("laptop", 11434, "llama3.2:3b", now); n != 0 {
+		t.Errorf("Forget left the laptop's %d requests", n)
+	}
+	if n, _ := s.Requests("server", 11434, "llama3.2:3b", now); n != 8 {
+		t.Errorf("forgetting the laptop left the server %d requests, want 8", n)
+	}
+	s.Clear()
+	if n, _ := s.Requests("server", 11434, "llama3.2:3b", now); n != 0 {
+		t.Errorf("Clear left the server's %d requests", n)
+	}
+}
+
 // Run with -race.
 func TestStore_concurrent(t *testing.T) {
 	t.Parallel()
@@ -316,6 +360,8 @@ func TestStore_concurrent(t *testing.T) {
 				body := runner(fmt.Sprintf(`,"pid":%d`, j))
 				_ = s.Report(id, []byte(body), now)
 				s.Beat(id, []byte(`{"v":1,"hash":"`+hashOf(body)+`"}`), now)
+				s.Count(id, 11434, "llama3.2:3b", 1, 0, now)
+				_, _ = s.Requests(id, 11434, "llama3.2:3b", now)
 				if v, ok := s.Device(id, now); ok && len(v.Runners) > 0 {
 					_ = v.Runners[0].Models
 				}

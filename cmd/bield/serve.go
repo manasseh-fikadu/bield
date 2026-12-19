@@ -29,6 +29,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/editor"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/notify"
 	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
@@ -289,6 +290,8 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	// and the demo's made-up ones to the store, for the feed's alerts of the
 	// ones that wait on the user.
 	threadStore := threads.NewStore()
+	// The model runners that agents report, and the demo's made-up ones.
+	inferenceStore := inference.NewStore()
 	feedOpts := api.FeedOptions{
 		Version:        buildVersion(),
 		Releases:       releases,
@@ -313,7 +316,9 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		host := world.Host()
 		host.SetWindow(cpuWindow)
 		wg.Go(func() { world.Run(ctx) })
-		wg.Go(func() { world.Report(ctx, demo.Sinks{Agents: registry, Usage: recorder, Threads: threadStore}) })
+		wg.Go(func() {
+			world.Report(ctx, demo.Sinks{Agents: registry, Usage: recorder, Threads: threadStore, Inference: inferenceStore})
+		})
 		feedOpts.Host, feedOpts.HostChanged = host.Reading, host.Changes()
 	case hostmetrics.Supported:
 		// Tests build a Config by hand, without the default.
@@ -413,6 +418,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		// config.Parse has checked it.
 		Tailscale: api.TailscaleMode(cfg.Tailscale),
 		Demo:      world != nil,
+		Inference: inferenceStore,
 		AppURL:    res.url,
 		Stopping:  stopping,
 		Logger:    logger,

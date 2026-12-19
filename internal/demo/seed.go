@@ -76,6 +76,8 @@ func (d *Demo) seedSettings(ctx context.Context, st *store.Store, span time.Dura
 		}
 	}
 	s.AIBudget.Window, s.AIBudget.Cost = "7d", float64(125*max(coders, 1))
+	// The machines' agents report their model runners.
+	s.Inference.Find = true
 	return settings.Save(ctx, st, s)
 }
 
