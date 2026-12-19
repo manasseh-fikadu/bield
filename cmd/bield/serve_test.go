@@ -496,6 +496,29 @@ func TestServe_demo(t *testing.T) {
 	if !slices.ContainsFunc(list.Devices, func(d api.ThreadDevice) bool { return d.Stale }) {
 		t.Errorf("thread devices = %+v, want a stale one", list.Devices)
 	}
+	// Finding model runners is on, and the machines run some of each status,
+	// one on a stale machine, with requests on the models Bield serves.
+	code, body = get(t, client, url[1]+"/api/inference")
+	var runners api.InferenceList
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &runners) != nil {
+		t.Fatalf("GET /api/inference = %d %q, want the demo's runners", code, body)
+	}
+	statuses, served, stale, requests := map[string]int{}, map[api.InferenceServed]int{}, 0, 0
+	for _, r := range runners.Runners {
+		statuses[r.Status]++
+		served[r.Served]++
+		if r.Stale {
+			stale++
+		}
+		for _, m := range r.Models {
+			requests += m.Requests1h
+		}
+	}
+	if !runners.Find || len(runners.Runners) != 9 || statuses["up"] != 6 || statuses["needs-key"] != 1 || statuses["stopped"] != 1 ||
+		statuses["error"] != 1 || served[api.InferenceServedSSH] != 6 || served[api.InferenceServedNo] != 3 || stale != 1 || requests == 0 {
+		t.Errorf("the demo's runners: find %v, %d runners, statuses %v, served %v, %d stale, %d requests; want 9 runners, 6 up and served over SSH, 3 not served, 1 stale and some requests",
+			runners.Find, len(runners.Runners), statuses, served, stale, requests)
+	}
 	// Terminals need a real machine.
 	code, body = get(t, client, url[1]+"/api/devices/anything/terminal/sessions")
 	if code != http.StatusForbidden || !strings.Contains(body, "turned off in this demo") {

@@ -356,7 +356,7 @@ func TestThreadsOnce_notOnTailnet(t *testing.T) {
 // heartbeat151 is a 1.5.1 heartbeat's bytes with each value but the version made a placeholder:
 // S a string, N a number or null, B the battery and U the usage, which differ from one machine
 // and moment to the next.
-const heartbeat151 = `{"v":N,"agentVersion":"1.6.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"netRxTotal":N,"netTxTotal":N,"temp":N,"battery":B,"uptime":N,"procs":N},"usage":U}`
+const heartbeat151 = `{"v":N,"agentVersion":"1.7.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"netRxTotal":N,"netTxTotal":N,"temp":N,"battery":B,"uptime":N,"procs":N},"usage":U}`
 
 var (
 	reUsage   = regexp.MustCompile(`,"usage":(null|\{"groups":\[.*\]\})\}$`)
@@ -369,7 +369,7 @@ func skeleton(hb []byte) string {
 	s := reUsage.ReplaceAllString(string(hb), `,"usage":U}`)
 	s = reBattery.ReplaceAllString(s, `"battery":B`)
 	s = reString.ReplaceAllStringFunc(s, func(v string) string {
-		if v == `:"1.6.0"` {
+		if v == `:"1.7.0"` {
 			return v
 		}
 		return ":S"

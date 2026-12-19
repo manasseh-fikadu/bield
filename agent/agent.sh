@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.6.0"
+AGENT_VERSION="1.7.0"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -377,6 +377,10 @@ send_heartbeat() {
   if [ "$CODING" = 1 ] && [ -s "$TDIR/beat" ] && IFS= read -r beat < "$TDIR/beat"; then
     case "$beat" in '{"v":1,'*'}') payload="${payload%\}},\"threads\":$beat}" ;; esac
   fi
+  # While the hub finds model runners, the hash of the last report it took.
+  if [ "$INFERENCE" = 1 ] && [ -s "$IDIR/beat" ] && IFS= read -r beat < "$IDIR/beat"; then
+    case "$beat" in '{"v":1,"hash":"'*'"}') payload="${payload%\}},\"inference\":$beat}" ;; esac
+  fi
   # The secret goes through stdin (-K -) so it never shows up in `ps`. Bield
   # refuses POSTs without an X-Bield header, which pages on other sites can't send.
   out=$(printf 'header = "Authorization: Bearer %s"\n' "$SECRET" |
@@ -395,6 +399,9 @@ send_heartbeat() {
       case "$body" in *'"coding":{"enabled":true'*) CODING=1 ;; *) CODING=0 ;; esac
       # The hub has no report of the threads, or not the latest one.
       case "$CODING$body" in 1*'"threads":{"report":true'*) [ -d "$TDIR" ] && : > "$TDIR/want" ;; esac
+      # Whether to find model runners, which a hub older than agent 1.7.0 never says.
+      case "$body" in *'"inference":{"enabled":true'*) INFERENCE=1 ;; *) INFERENCE=0 ;; esac
+      case "$INFERENCE$body" in 1*'"inference":{"enabled":true,"report":true'*) [ -d "$IDIR" ] && : > "$IDIR/want" ;; esac
       return 0
       ;;
   esac
@@ -403,6 +410,7 @@ send_heartbeat() {
     *'"coding":{"enabled":false'*) CODING=0 ;;
     *) case "$STATUS" in 401 | 403 | 409) CODING=0 ;; esac ;;
   esac
+  case "$STATUS" in 401 | 403 | 409) INFERENCE=0 ;; esac
   # Bield's errors look like {"error":"..."}, and may have the coding key after the message.
   msg=$(printf '%s' "$body" | sed -n -e 's/^{"error":"\(.*\)","coding":{[^}]*}}$/\1/p' -e t -e 's/^{"error":"\(.*\)"}$/\1/p')
   echo "$(date '+%Y-%m-%d %H:%M:%S') heartbeat failed with HTTP $STATUS: ${msg:-$body}" >&2
@@ -2322,9 +2330,12 @@ $0 == ":" { next }
 d && ty[d] == "{" && wk[d] { ky[d] = substr($0, 2, length($0) - 2); wk[d] = 0; next }
 { if (d) has[d] = 1; print at() "\t" $0 }'
 
-# The models of a list (b is .data or .models) as the report has them, at most 200. psf is
-# Ollama'"'"'s /api/ps, the loaded ones. A model whose ID isn'"'"'t plain text is left out, a path is
-# cut to its file name, and cloud models of Ollama and Jan are left out.
+# The models of a list (b is .data or .models) as the report has them, at most 200, and on a
+# second line how many more there were. psf is
+# Ollama'"'"'s /api/ps, the loaded ones. A model whose ID isn'"'"'t plain text is left out, and so are
+# cloud models of Ollama and Jan. A path is cut to its file name: an ID that starts with /, ./,
+# ../ or ~, or that has a / and ends in a model file'"'"'s extension, such as llama-server'"'"'s
+# models/7B/llama.gguf. Other IDs with a /, such as Qwen/Qwen3-8B, are names.
 # shellcheck disable=SC2016
 INF_LIST='
 function str(s, m) { return (s ~ /^"[ -~]*"$/ && s !~ /\\/ && length(s) <= m + 2) ? s : "" }
@@ -2339,12 +2350,16 @@ index($1, b "[") == 1 {
 }
 END {
   printf "["
-  for (j = 1; j <= n && c < 200; j++) {
+  for (j = 1; j <= n; j++) {
     i = o[j]; id = str(one(v[i, "id"], v[i, "name"]), 256)
     if (id == "" || v[i, "remote_model"] != "" || v[i, "owned_by"] == "\"remote\"") continue
-    if (id ~ /^"\//) { sub(/.*\//, "", id); id = "\"" id }
+    if (id ~ /^"(\/|\.\.?\/|~)/ || (id ~ /\// && tolower(id) ~ /\.(gguf|bin|safetensors|llamafile)"$/)) {
+      if (id ~ /\//) { sub(/.*\//, "", id); id = "\"" id } else id = "\"\""
+    }
     if (id == "\"\"" || (id in seen)) continue
-    seen[id] = 1; s = one(v[i, "state"], v[i, "status.value"]); t = v[i, "type"]
+    seen[id] = 1
+    if (c >= 200) { left++; continue }
+    s = one(v[i, "state"], v[i, "status.value"]); t = v[i, "type"]
     if (kind == "ollama") st = (v[i, "name"] in up) ? "loaded" : "available"
     else if (s != "") st = (s == "\"loaded\"") ? "loaded" : "available"
     else if (kind ~ /^(localai|jan|mlx-lm|docker-model-runner|lemonade|tabbyapi|llama-swap)$/) st = "available"
@@ -2359,6 +2374,7 @@ END {
     printf "}"
   }
   print "]"
+  print left + 0
 }'
 
 # The listening TCP sockets: address, pid and process name, the last two empty for a process
@@ -2478,9 +2494,10 @@ inf_cgroup() {
     END { if (c != "") u = ""; gsub(/[^ -~]/, "?", u); print substr(u, 1, 120) us (u == "" ? "" : uid) us c }' "$INFERENCE_PROC/$1/cgroup" 2>/dev/null
 }
 
-# Probes one port, in the README's order, and prints its runner if it is one.
+# Probes one port, in the README's order, and prints its runner if it is one, after how many of
+# its models were left out and US.
 inf_probe() {
-  local kind="" status=up hint="" ver="" owned created models extra="" unit="" uid="" ctr=""
+  local kind="" status=up hint="" ver="" owned created models left extra="" unit="" uid="" ctr=""
   inf_get /info
   case "$ST" in 000 | hub) return ;; esac
   case "$(sed -n 's/^[Ss]erver: *//p' "$INF/h" | head -n 1)" in
@@ -2539,9 +2556,11 @@ inf_probe() {
     case "$PNAME$(LC_ALL=C awk -F "$TAB" '$1 == ".data[0].id" { print $2 }' "$INF/list")" in *llamafile* | *'"/zip/'*) kind=llamafile ;; esac
   fi
   if [ "$kind" = lmstudio ] && [ "$status" = up ] && inf_has /api/v0/models '.data[0].id'; then cp "$INF/f" "$INF/list"; fi
-  models='[]'
+  models='[]' left=0
   if [ "$status" = up ]; then
     models=$(LC_ALL=C awk -F "$TAB" -v b="$([ "$kind" = ollama ] && echo .models || echo .data)" -v kind="$kind" -v psf="$INF/ps" "$INF_LIST" "$INF/ps" "$INF/list")
+    left=${models##*$'\n'} models=${models%%$'\n'*}
+    case "$left" in '' | *[!0-9]*) left=0 ;; esac
   fi
   ver=$(printf '%s\n' "$ver" | LC_ALL=C awk '/^"[ -~]*"$/ && !/\\/ && length($0) <= 122')
   if [ -n "$PID" ]; then
@@ -2556,18 +2575,157 @@ inf_probe() {
     [ -n "$uid" ] && extra="$extra,\"unitUser\":$(json_str "$(id -nu "$uid" 2>/dev/null || echo "$uid")")"
     [ -n "$ctr" ] && extra="$extra,\"container\":$(json_str "${ctr:0:120}")"
   fi
-  printf '{"port":%s,"bind":"%s","kind":"%s"%s,"status":"%s"%s,"models":%s}\n' \
+  printf '%s%s{"port":%s,"bind":"%s","kind":"%s"%s,"status":"%s"%s,"models":%s}\n' "$left" "$US" \
     "$PORT" "$BIND" "$kind" "${ver:+,\"version\":$ver}" "$status" "$extra" "$models"
 }
 
-# Prints the report of the model runners on this machine, at most 20.
+# systemctl, with a 2 s limit where timeout is there.
+inf_systemctl() {
+  if command -v timeout >/dev/null 2>&1; then timeout 2 systemctl "$@"; else systemctl "$@"; fi
+}
+
+# The runners that systemd has a unit for but that aren't running, such as ollama.service after
+# `systemctl stop ollama`: the system's units and the agent user's, by their names. Each is
+# "stopped" with the usual port of its kind, since it listens on none, and is left out when a
+# runner in $INF/runners already has that port or that unit. One whose port another stopped unit
+# has is left out too, and counted on a last line, "<count><US>". Only names and states are read.
+inf_stopped() {
+  local scope names
+  [ "$OS" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
+  for scope in --system --user; do
+    names=$(inf_systemctl "$scope" list-unit-files --type=service --no-legend --no-pager --plain 2>/dev/null |
+      LC_ALL=C awk '$2 != "masked" && $1 ~ /^[A-Za-z0-9:_.-]+\.service$/ &&
+        tolower($1) ~ /^(ollama|vllm|sglang|llama|local-?ai|tgi|text-generation-inference|xinference|koboldcpp)/ { print $1 }' | head -n 20)
+    [ -n "$names" ] || continue
+    # shellcheck disable=SC2086 # unit names have no spaces
+    paste -d "$US" <(printf '%s\n' $names) <(inf_systemctl "$scope" is-active $names 2>/dev/null) | sed "s/\$/$US$scope/"
+  done | LC_ALL=C awk -F "$US" -v us="$US" -v rf="$INF/runners" -v user="$(json_str "$(id -un 2>/dev/null)")" '
+    BEGIN {
+      while ((getline l < rf) > 0) {
+        if (match(l, /"port":[0-9]+/)) found[substr(l, RSTART + 7, RLENGTH - 7)] = 1
+        if (match(l, /"unit":"[^"]*"/)) found[substr(l, RSTART + 8, RLENGTH - 9)] = 1
+      }
+    }
+    $2 == "inactive" || $2 == "failed" {
+      u = tolower($1)
+      if (u ~ /^ollama/) { k = "ollama"; p = 11434 }
+      else if (u ~ /^vllm/) { k = "vllm"; p = 8000 }
+      else if (u ~ /^sglang/) { k = "sglang"; p = 30000 }
+      else if (u ~ /^llama-?swap/) { k = "llama-swap"; p = 8080 }
+      else if (u ~ /^llamafile/) { k = "llamafile"; p = 8080 }
+      else if (u ~ /^llama/) { k = "llama-server"; p = 9931 }
+      else if (u ~ /^local-?ai/) { k = "localai"; p = 8080 }
+      else if (u ~ /^(tgi|text-generation-inference)/) { k = "tgi"; p = 3000 }
+      else if (u ~ /^xinference/) { k = "xinference"; p = 9997 }
+      else { k = "koboldcpp"; p = 5001 }
+      # The runner found running, which says more.
+      if ((p in found) || ($1 in found)) next
+      # Another stopped unit has the port, and a report has each port once.
+      if (p in used) { left++; next }
+      used[p] = 1
+      printf "0%s{\"port\":%d,\"kind\":\"%s\",\"status\":\"stopped\",\"unit\":\"%s\"%s,\"models\":[]}\n", us, p, k, $1, ($3 == "--user" && user != "\"\"" ? ",\"unitUser\":" user : "")
+    }
+    # The units left out, on a line of their own with no runner.
+    END { if (left) print left us }'
+}
+
+# Prints the report of the model runners on this machine, at most 20 with at most 200 models
+# each. leftOut counts the runners and the models that were left out for that.
 inference_print() {
   local INF OTHER PORT HOST BIND PID PNAME
   INF=$(mktemp -d "${TMPDIR:-/tmp}/bield-inference.XXXXXX") || return 1
   inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
-  LC_ALL=C awk -v max=20 'NR <= max { o = o (NR > 1 ? "," : "") $0 }
-    END { printf "{\"v\":1,\"runners\":[%s],\"leftOut\":%d}\n", o, (NR > max ? NR - max : 0) }' "$INF/runners"
+  inf_stopped > "$INF/stopped"
+  cat "$INF/stopped" >> "$INF/runners"
+  LC_ALL=C awk -F "$US" -v max=20 '{ r = substr($0, length($1) + 2) }
+    r == "" { left += $1; next }
+    ++k <= max { o = o (k > 1 ? "," : "") r; left += $1; next }
+    { left++ }
+    END { printf "{\"v\":1,\"runners\":[%s],\"leftOut\":%d}\n", o, left }' "$INF/runners"
   rm -rf "$INF"
+}
+
+# Sending the report. While the hub finds model runners (the heartbeat's answer says
+# "inference":{"enabled":true}), a job in the background, like the threads one, runs the finder
+# at most every INFERENCE_INTERVAL seconds and leaves the heartbeat's inference field in
+# $IDIR/beat:
+#   {"v":1,"hash":"<SHA-256 of the last report the hub took>"}
+# It posts the full report when it changed or when the hub asks for one (the heartbeat's answer
+# leaves $IDIR/want), but never again a report the hub refused, which only a change can fix.
+# While finding is off, or with a hub that never says it's on, nothing is probed or sent. State,
+# in $IDIR: beat, report.json, sent (the hash of the last report the hub took), refused (that of
+# the last one it refused), want, backoff (until when no report is posted, after a 404), lock/.
+INFERENCE_INTERVAL="${INFERENCE_INTERVAL:-60}"
+IDIR="$STATE_DIR/inference"
+
+# Posts the report, whose hash is $1, and says on stderr what went wrong.
+inf_post() {
+  local out status body
+  out=$(printf 'header = "Authorization: Bearer %s"\n' "$SECRET" |
+    curl -sS -m 30 -K - -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-Bield: agent' \
+      --data-binary "@$IDIR/report.json" "$SERVER_URL/api/agent/inference") || {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') inference: couldn't reach $SERVER_URL" >&2
+    return 1
+  }
+  status=${out##*$'\n'}
+  body=${out%$'\n'*}
+  case "$status" in
+    2??)
+      echo "$1" > "$IDIR/sent"
+      rm -f "$IDIR/want" "$IDIR/refused"
+      return 0
+      ;;
+    404)
+      case "$body" in
+        *"on the tailnet"*) echo "$(date '+%Y-%m-%d %H:%M:%S') inference: HTTP 404: $(printf '%s' "$body" | cut -c 1-200)" >&2 ;;
+        *)
+          echo $(($(date +%s) + 600)) > "$IDIR/backoff"
+          rm -f "$IDIR/beat" "$IDIR/want"
+          echo "$(date '+%Y-%m-%d %H:%M:%S') inference: this hub doesn't take reports, so the agent asks again in 10 minutes" >&2
+          ;;
+      esac
+      ;;
+    400)
+      # The hub keeps the report before, and would refuse this one each time.
+      echo "$1" > "$IDIR/refused"
+      rm -f "$IDIR/want"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') inference: HTTP 400, so the agent waits for the runners to change: $(printf '%s' "$body" | cut -c 1-200)" >&2
+      ;;
+    409) rm -f "$IDIR/want" ;; # finding is off; the next heartbeat says so
+    *) echo "$(date '+%Y-%m-%d %H:%M:%S') inference: HTTP $status: $(printf '%s' "$body" | cut -c 1-200)" >&2 ;;
+  esac
+  return 1
+}
+
+# One round: find the runners, post the report if the hub needs it, and leave the heartbeat's field.
+inference_once() {
+  local rh sent="" refused=""
+  mkdir -p "$IDIR" || return 1
+  chmod 700 "$STATE_DIR" "$IDIR" 2>/dev/null
+  thr_until "$IDIR/backoff" && return 0
+  sess_lock "$IDIR" || return 0
+  # shellcheck disable=SC2064
+  trap "rm -rf '$IDIR/lock'" EXIT
+  # Stopped when finding goes off, as threads_once is.
+  trap '[ -n "${INF:-}" ] && rm -rf "$INF"; inf_forget; exit 143' TERM
+  inference_print > "$IDIR/report.json" || return 1
+  rh=$(thr_sha "$IDIR/report.json")
+  [ -n "$rh" ] || return 1
+  [ -f "$IDIR/sent" ] && read -r sent < "$IDIR/sent"
+  [ -f "$IDIR/refused" ] && read -r refused < "$IDIR/refused"
+  if { [ -f "$IDIR/want" ] || [ "$rh" != "$sent" ]; } && [ "$rh" != "$refused" ]; then
+    if inf_post "$rh"; then
+      sent=$rh
+    elif thr_until "$IDIR/backoff"; then
+      return 1
+    fi
+  fi
+  printf '{"v":1,"hash":"%s"}\n' "$sent" > "$IDIR/beat.new" && mv -f "$IDIR/beat.new" "$IDIR/beat"
+}
+
+# Forgets what was found and sent, such as when the hub no longer finds runners.
+inf_forget() {
+  rm -f "$IDIR/beat" "$IDIR/beat.new" "$IDIR/sent" "$IDIR/want" "$IDIR/refused" "$IDIR/report.json" 2>/dev/null
 }
 
 CODING=0
@@ -2620,6 +2778,38 @@ start_threads() {
   THR_PID=$!
 }
 
+INFERENCE=0
+NEXT_INF=0
+INF_PID=""
+INF_ON=""
+# The same for model runners, not more often than INFERENCE_INTERVAL. When finding goes off, the
+# round still going is stopped with the probes it runs, so no port is asked anything more.
+start_inference() {
+  local now
+  if [ "$INFERENCE" != 1 ]; then
+    if [ -n "$INF_ON" ]; then
+      if [ -n "$INF_PID" ]; then
+        kill "$INF_PID" 2>/dev/null
+        command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$INF_PID" 2>/dev/null
+      fi
+      inf_forget
+      INF_ON=""
+    fi
+    return 0
+  fi
+  INF_ON=1
+  now=$(date +%s)
+  [ "$now" -ge "$NEXT_INF" ] || return 0
+  if [ -n "$INF_PID" ] && kill -0 "$INF_PID" 2>/dev/null; then return 0; fi
+  NEXT_INF=$((now + INFERENCE_INTERVAL))
+  if command -v nice >/dev/null 2>&1; then
+    nice -n 19 "${BASH:-/bin/bash}" "$0" --inference-once &
+  else
+    "${BASH:-/bin/bash}" "$0" --inference-once &
+  fi
+  INF_PID=$!
+}
+
 if [ "${1:-}" = "--print" ]; then
   build_payload
   printf '%s\n' "$payload"
@@ -2663,10 +2853,17 @@ if [ "${1:-}" = "--threads-once" ]; then
   exit $?
 fi
 
+# The same for model runners.
+if [ "${1:-}" = "--inference-once" ]; then
+  inference_once
+  exit $?
+fi
+
 # What an earlier run read may be long out of date.
 thr_forget
+inf_forget
 # shellcheck disable=SC2064
-trap '[ -n "$SCAN_PID" ] && kill "$SCAN_PID" 2>/dev/null; [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null' EXIT
+trap '[ -n "$SCAN_PID" ] && kill "$SCAN_PID" 2>/dev/null; [ -n "$THR_PID" ] && kill "$THR_PID" 2>/dev/null; [ -n "$INF_PID" ] && kill "$INF_PID" 2>/dev/null' EXIT
 while true; do
   delay="$INTERVAL"
   # A hub that refuses this agent, such as after an admin revoked it, won't
@@ -2674,5 +2871,6 @@ while true; do
   send_heartbeat || case "$STATUS" in 401 | 403 | 409) delay=300 ;; esac
   start_sessions
   start_threads
+  start_inference
   sleep "$delay"
 done

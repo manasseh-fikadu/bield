@@ -149,7 +149,9 @@ func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 			}
 			ir.Served, ir.ServedReason = served(run, key, access)
 			for _, m := range run.Models {
-				ir.Models = append(ir.Models, InferenceModel{ID: m.ID, State: m.State, Type: m.Type, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant})
+				im := InferenceModel{ID: m.ID, State: m.State, Type: m.Type, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant}
+				im.Requests1h, im.Errors1h = h.opts.Inference.Requests(key, run.Port, m.ID, now)
+				ir.Models = append(ir.Models, im)
 			}
 			runners = append(runners, ir)
 		}

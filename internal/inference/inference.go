@@ -36,7 +36,8 @@ const (
 	// maxName is the longest process, unit, container or other name, in
 	// characters.
 	maxName = 120
-	// maxLeftOut is the most runners a report can say it left out.
+	// maxLeftOut is the most runners and models a report can say it left
+	// out.
 	maxLeftOut = 1_000_000
 	// DropAfter is how long a device's runners stay after its agent went
 	// stale.
@@ -111,8 +112,8 @@ type Beat struct {
 // Every field but port, kind, status and models can be left out. A kind or
 // type Bield doesn't know is kept as openai or unknown, so that a newer agent
 // is never refused by an older Bield; any other field it can't take refuses
-// the whole report. leftOut is
-// how many runners the agent left out to send at most MaxRunners.
+// the whole report. leftOut is how many runners or models the agent left
+// out to send at most MaxRunners runners and MaxModels models a runner.
 type Report struct {
 	V       int `json:"v"`
 	Runners []struct {
@@ -190,8 +191,23 @@ type View struct {
 type Store struct {
 	mu      sync.Mutex
 	devices map[string]*device
+	counts  map[countKey]*tally
 	// changes counts what changed, so a reader can tell its copy is old.
 	changes atomic.Uint64
+}
+
+// A countKey is one model of one runner of a device.
+type countKey struct {
+	device string
+	port   int
+	model  string
+}
+
+// A tally counts the requests Bield sent one model in each of the last 60
+// minutes, and those that failed.
+type tally struct {
+	minute          [60]int64 // the Unix minute each slot counts
+	requests, fails [60]int
 }
 
 type device struct {
@@ -203,7 +219,48 @@ type device struct {
 }
 
 // NewStore returns an empty Store.
-func NewStore() *Store { return &Store{devices: map[string]*device{}} }
+func NewStore() *Store {
+	return &Store{devices: map[string]*device{}, counts: map[countKey]*tally{}}
+}
+
+// Count adds requests that Bield sent to a model of the runner on port of a
+// device in the minute of at, failed of which failed.
+func (s *Store) Count(deviceID string, port int, model string, requests, failed int, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := countKey{deviceID, port, model}
+	t := s.counts[k]
+	if t == nil {
+		t = &tally{}
+		s.counts[k] = t
+	}
+	m := at.Unix() / 60
+	i := m % 60
+	if t.minute[i] != m {
+		t.minute[i], t.requests[i], t.fails[i] = m, 0, 0
+	}
+	t.requests[i] += requests
+	t.fails[i] += failed
+}
+
+// Requests returns how many requests Bield sent a model of the runner on
+// port of a device in the hour before now, and how many of them failed.
+func (s *Store) Requests(deviceID string, port int, model string, now time.Time) (requests, failed int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.counts[countKey{deviceID, port, model}]
+	if t == nil {
+		return 0, 0
+	}
+	m := now.Unix() / 60
+	for i, at := range t.minute {
+		if at > m-60 && at <= m {
+			requests += t.requests[i]
+			failed += t.fails[i]
+		}
+	}
+	return requests, failed
+}
 
 // Changes returns a number that changes whenever what the Store holds does,
 // including when a device was last seen.
@@ -310,8 +367,18 @@ func (d *device) pruneGone(now time.Time) {
 func (s *Store) Forget(deviceID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forget(deviceID)
+}
+
+// forget drops a device's runners and counts, with s.mu held.
+func (s *Store) forget(deviceID string) {
 	delete(s.devices, deviceID)
 	s.changes.Add(1)
+	for k := range s.counts {
+		if k.device == deviceID {
+			delete(s.counts, k)
+		}
+	}
 }
 
 // Clear drops what every device reported, such as when finding runners is
@@ -322,6 +389,9 @@ func (s *Store) Clear() {
 	if len(s.devices) > 0 {
 		s.devices = map[string]*device{}
 		s.changes.Add(1)
+	}
+	if len(s.counts) > 0 {
+		s.counts = map[countKey]*tally{}
 	}
 }
 
@@ -335,8 +405,7 @@ func (s *Store) Device(deviceID string, now time.Time) (View, bool) {
 		return View{}, false
 	}
 	if dropped(d, now) {
-		delete(s.devices, deviceID)
-		s.changes.Add(1)
+		s.forget(deviceID)
 		return View{}, false
 	}
 	d.pruneGone(now)
@@ -365,7 +434,7 @@ func (rep Report) clean() ([]Runner, error) {
 	case len(rep.Runners) > MaxRunners:
 		return nil, fmt.Errorf("a report has at most %d runners, not %d", MaxRunners, len(rep.Runners))
 	case rep.LeftOut < 0 || rep.LeftOut > maxLeftOut:
-		return nil, fmt.Errorf("leftOut %d isn't a count of runners", rep.LeftOut)
+		return nil, fmt.Errorf("leftOut %d isn't a count of runners or models", rep.LeftOut)
 	}
 	out := make([]Runner, 0, len(rep.Runners))
 	ports := make(map[int64]bool, len(rep.Runners))

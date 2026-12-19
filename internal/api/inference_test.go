@@ -260,6 +260,8 @@ func TestListInference(t *testing.T) {
 		report("laptop", 3, laptop...)
 		report("server", 0, server...)
 		report(store.HubID, 0, fmt.Sprintf(other, 11434, "loopback", "ollama", "up"))
+		// Bield sent the laptop's model 5 requests, and one failed.
+		opts.Inference.Count("laptop", 11434, "llama3.2:3b", 5, 1, time.Now())
 
 		describe := func(l api.InferenceList) (out []string) {
 			for _, r := range l.Runners {
@@ -300,7 +302,7 @@ func TestListInference(t *testing.T) {
 		r := admin.Runners[3]
 		if r.Device != "laptop" || r.Bind != "loopback" || r.PID != 4242 || r.Process != "ollama" || r.Unit != "ollama.service" || r.UnitUser != "alice" ||
 			r.Container != "ollama-box" || r.Stale || r.LastSeenAt.IsZero() || r.LastEvent.Text != "found" || len(r.Models) != 1 ||
-			r.Models[0] != (api.InferenceModel{ID: "llama3.2:3b", State: "loaded", Type: "text", Ctx: 8192, Size: 2e9, Quant: "Q4_K_M"}) {
+			r.Models[0] != (api.InferenceModel{ID: "llama3.2:3b", State: "loaded", Type: "text", Ctx: 8192, Size: 2e9, Quant: "Q4_K_M", Requests1h: 5, Errors1h: 1}) {
 			t.Errorf("an admin's laptop Ollama = %+v, want all of it", r)
 		}
 		if g := admin.Runners[2]; g.LastEvent.Text != "went away" || g.LastEvent.At.IsZero() || g.Models == nil || len(g.Models) != 0 {

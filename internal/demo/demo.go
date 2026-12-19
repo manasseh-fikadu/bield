@@ -51,6 +51,8 @@ type Demo struct {
 	sshd     *sshd
 	engines  map[string]*engine
 	counters map[string]*counters
+	// counted is the last minute whose model requests each machine counted.
+	counted map[string]int64
 
 	mu sync.Mutex
 }
@@ -67,6 +69,7 @@ func New(opts Options) *Demo {
 		byID:     map[string]*machine{},
 		engines:  map[string]*engine{},
 		counters: map[string]*counters{},
+		counted:  map[string]int64{},
 	}
 	if d.log == nil {
 		d.log = slog.New(slog.DiscardHandler)
