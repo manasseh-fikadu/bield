@@ -461,7 +461,6 @@ function Get-InfReply([string]$Url) {
   $r = @{ St = '000'; Server = ''; Type = ''; Body = ''; Pairs = $null; First = $null }
   $req = $null; $resp = $null
   try {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
     $req = [Net.HttpWebRequest]::Create($Url)
     $req.Method = 'GET'
     $req.Timeout = 2000
@@ -470,6 +469,9 @@ function Get-InfReply([string]$Url) {
     $req.KeepAlive = $false
     $req.Proxy = $null
     $req.Accept = 'application/json'
+    # The 2 s are the runner's: the first request of a Windows PowerShell process also loads
+    # System.Net, which can take that long on a busy machine.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $task = $req.GetResponseAsync()
     $done = $true
     try { $done = $task.Wait(2000) } catch { }
