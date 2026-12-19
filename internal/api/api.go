@@ -334,6 +334,14 @@ func (h *handler) routes(rt *router) {
 
 	rt.read("GET /api/debug/tailnet", admins, h.debugTailnet)
 
+	// The OpenAI-compatible address, for everyone who can view Bield, since
+	// using a model changes nothing in the fleet.
+	rt.read("GET /v1/models", viewers, h.listModels)
+	rt.read("GET /v1/models/{model...}", viewers, h.getModel)
+	rt.anyMethod("/v1/", viewers, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		openAIError(w, http.StatusNotFound, "", "Bield's /v1 has no "+r.Method+" "+r.URL.Path)
+	}))
+
 	rt.anyMethod("/api/", anyone, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, r, http.StatusNotFound, ErrorBody{Error: "not found"})
 	}))
@@ -371,6 +379,8 @@ type handler struct {
 	limits limits
 	// terms are the threads a Stop sent SIGTERM that still run.
 	terms sentTerms
+	// models are where /v1 sends each model's requests.
+	models models
 }
 
 func (h *handler) health(w http.ResponseWriter, r *http.Request) {

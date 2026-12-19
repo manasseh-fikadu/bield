@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// bieldServer is what Bield's answers have in their X-Bield header.
+const bieldServer = "hub"
+
 // securityHeaders puts the headers that every response has on it: what the
 // browser must not sniff, send as a referrer or let another site frame or
 // read. A handler that sets one of these itself, such as the file routes with
@@ -29,6 +32,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")
+		// Agents look for model runners on their machines, and skip any
+		// server that answers with this, so they never list Bield as one.
+		h.Set(CSRFHeader, bieldServer)
 		next.ServeHTTP(w, r)
 	})
 }

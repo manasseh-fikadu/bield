@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -147,6 +148,9 @@ type Runner struct {
 	Process, Unit, UnitUser, Container string
 	Models                             []Model
 	Last                               Event
+	// UnknownKind says the agent reported a kind this Bield doesn't know,
+	// kept as OpenAI, which may be a proxy to paid cloud APIs.
+	UnknownKind bool
 }
 
 // A Model is one model a runner serves.
@@ -188,6 +192,8 @@ type Store struct {
 	mu      sync.Mutex
 	devices map[string]*device
 	counts  map[countKey]*tally
+	// changes counts what changed, so a reader can tell its copy is old.
+	changes atomic.Uint64
 }
 
 // A countKey is one model of one runner of a device.
@@ -256,6 +262,10 @@ func (s *Store) Requests(deviceID string, port int, model string, now time.Time)
 	return requests, failed
 }
 
+// Changes returns a number that changes whenever what the Store holds does,
+// including when a device was last seen.
+func (s *Store) Changes() uint64 { return s.changes.Load() }
+
 // Beat takes the inference field of a heartbeat that came at now, and reports
 // whether the hub needs a full report, because it has none or the hash
 // differs. A field it can't read, or of another version, is left out.
@@ -274,6 +284,7 @@ func (s *Store) Beat(deviceID string, raw json.RawMessage, now time.Time) (needR
 		s.devices[deviceID] = d
 	}
 	d.seenAt = now
+	s.changes.Add(1)
 	return d.hash == "" || d.hash != b.Hash
 }
 
@@ -298,6 +309,7 @@ func (s *Store) Report(deviceID string, body []byte, now time.Time) error {
 	}
 	d.update(runners, now)
 	d.hash, d.leftOut, d.seenAt = hex.EncodeToString(sum[:]), rep.LeftOut, now
+	s.changes.Add(1)
 	return nil
 }
 
@@ -361,6 +373,7 @@ func (s *Store) Forget(deviceID string) {
 // forget drops a device's runners and counts, with s.mu held.
 func (s *Store) forget(deviceID string) {
 	delete(s.devices, deviceID)
+	s.changes.Add(1)
 	for k := range s.counts {
 		if k.device == deviceID {
 			delete(s.counts, k)
@@ -375,6 +388,7 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	if len(s.devices) > 0 {
 		s.devices = map[string]*device{}
+		s.changes.Add(1)
 	}
 	if len(s.counts) > 0 {
 		s.counts = map[countKey]*tally{}
@@ -467,7 +481,7 @@ func (rep Report) clean() ([]Runner, error) {
 		run := Runner{
 			Port: int(r.Port), Bind: r.Bind, Kind: kind, Version: r.Version, Status: r.Status, Error: r.Error,
 			PID: int(r.PID), Process: r.Process, Unit: r.Unit, UnitUser: r.UnitUser, Container: r.Container,
-			Models: make([]Model, 0, len(r.Models)),
+			Models: make([]Model, 0, len(r.Models)), UnknownKind: kind != r.Kind,
 		}
 		ids := make(map[string]bool, len(r.Models))
 		for j, m := range r.Models {

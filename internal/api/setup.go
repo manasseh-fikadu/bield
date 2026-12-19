@@ -48,6 +48,7 @@ func Setup(opts SetupOptions) http.Handler {
 			"base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set(CSRFHeader, bieldServer)
 
 		if !localHost(r.Host) {
 			http.Error(w, "Open this page at http://localhost or by IP address.", http.StatusForbidden)

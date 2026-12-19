@@ -143,8 +143,8 @@ func TestSetup_requests(t *testing.T) {
 
 			h.ServeHTTP(rec, req)
 
-			if rec.Code != tt.wantCode {
-				t.Errorf("status = %d, want %d", rec.Code, tt.wantCode)
+			if rec.Code != tt.wantCode || rec.Header().Get(api.CSRFHeader) == "" {
+				t.Errorf("status = %d with %s %q, want %d with it", rec.Code, api.CSRFHeader, rec.Header().Get(api.CSRFHeader), tt.wantCode)
 			}
 			if tt.wantCode != http.StatusOK && strings.Contains(rec.Body.String(), loginURL) {
 				t.Error("the login URL leaked into an error response")

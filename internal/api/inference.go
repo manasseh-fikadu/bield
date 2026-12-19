@@ -100,13 +100,18 @@ var eventTexts = map[string]string{
 // writeJSON leaves their ports, processes, units and containers out for
 // viewers.
 func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
+	h.writeJSON(w, r, http.StatusOK, h.inferenceList(r, r.URL.Query().Get("device")))
+}
+
+// inferenceList returns the runners of every machine, or of the device with
+// the ID device if it isn't "".
+func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 	out := InferenceList{Find: h.findRunners(r), LeftOut: []InferenceLeftOut{}, Runners: []InferenceRunner{}}
 	p := h.opts.Feed.fresh(r.Context())
 	if !out.Find || p == nil {
-		h.writeJSON(w, r, http.StatusOK, out)
-		return
+		return out
 	}
-	device, access, now := r.URL.Query().Get("device"), h.opts.SSH.Access(), time.Now()
+	access, now := h.opts.SSH.Access(), time.Now()
 	// The snapshot's order picks which device names a machine with two, such
 	// as the hub's; the list is by name.
 	type machine struct {
@@ -140,7 +145,7 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 			ir := InferenceRunner{
 				Kind: run.Kind, Version: run.Version, Status: run.Status, Error: run.Error, Models: []InferenceModel{},
 				Port: run.Port, Bind: run.Bind, PID: run.PID, Process: run.Process, Unit: run.Unit, UnitUser: run.UnitUser, Container: run.Container,
-				LastEvent: InferenceEvent{Text: eventTexts[run.Last.What], At: run.Last.At},
+				LastEvent: InferenceEvent{Text: eventTexts[run.Last.What], At: run.Last.At}, unknownKind: run.UnknownKind,
 			}
 			ir.Served, ir.ServedReason = served(run, key, access)
 			for _, m := range run.Models {
@@ -169,7 +174,7 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Runners = append(out.Runners, runners...)
 	}
-	h.writeJSON(w, r, http.StatusOK, out)
+	return out
 }
 
 // notRunning is why Bield doesn't serve a runner that stopped or went away.

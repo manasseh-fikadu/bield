@@ -45,6 +45,11 @@ func (h *handler) changeSettings(w http.ResponseWriter, r *http.Request) {
 		h.log.Info("changed the settings", "by", by, "change", msg)
 		h.logAction(r, EventKindSettings, "", msg)
 	}
+	if before.Inference.Find && !after.Inference.Find {
+		// At once, rather than at the next heartbeat, so /v1 stops sending
+		// requests to the runners Bield no longer looks for.
+		h.opts.Inference.Clear()
+	}
 	if h.opts.Systemd != nil && !sameSet(before.WatchedUnits, after.WatchedUnits) {
 		h.opts.Systemd.Refresh()
 	}

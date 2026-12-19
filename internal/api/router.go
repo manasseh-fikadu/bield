@@ -202,9 +202,14 @@ func (h *handler) allow(r route, next http.Handler) http.Handler {
 			return
 		}
 		status := http.StatusForbidden
-		if c.reason == ReasonRoleLookupFailed {
+		switch {
+		case c.reason == ReasonRoleLookupFailed:
 			// The caller may well have the level. The store couldn't say.
 			status = http.StatusServiceUnavailable
+		case isOpenAIPath(req) && c.who == nil && c.token == nil:
+			// OpenAI's clients take a 401 to mean they need a key.
+			status = http.StatusUnauthorized
+			w.Header().Set("WWW-Authenticate", "Bearer")
 		}
 		h.deny(w, req, status, denial(c, need, req.Method))
 	})

@@ -61,7 +61,7 @@ func TestReport_clean(t *testing.T) {
 			`","models":[` + models(MaxModels-1) + `,{"id":"` + strings.Repeat("é", maxID) + `"}]}]}`},
 		{name: "no runners", body: `{"v":1,"runners":[]}`, want: []Runner{}},
 		{name: "a kind from a newer agent", body: `{"v":1,"runners":[{"port":8000,"kind":"vllm-next","status":"up","models":[{"id":"m"}]}]}`,
-			want: []Runner{{Port: 8000, Kind: OpenAI, Status: Up, Models: []Model{{ID: "m"}}, Last: Event{EventFound, now}}}},
+			want: []Runner{{Port: 8000, Kind: OpenAI, Status: Up, Models: []Model{{ID: "m"}}, Last: Event{EventFound, now}, UnknownKind: true}}},
 		{name: "a model type from a newer agent", body: model(`,"type":"audio"`),
 			want: []Runner{{Port: 11434, Kind: "ollama", Status: Up, Models: []Model{{ID: "llama3.2:3b", Type: TypeUnknown}}, Last: Event{EventFound, now}}}},
 
