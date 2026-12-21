@@ -184,6 +184,33 @@
 			{/each}
 		</dl>
 
+		<div class="mb-6 max-w-xl">
+			<p class="text-[12px] leading-4 text-fg-subtle">OpenAI-compatible address</p>
+			<div
+				class="mt-1 flex items-center gap-2 rounded-lg border border-line bg-canvas py-1.5 pr-1.5 pl-3"
+			>
+				<code
+					class="min-w-0 flex-1 overflow-x-auto font-mono text-[12.5px] whitespace-nowrap text-fg"
+				>
+					{list.baseUrl}
+				</code>
+				<CopyButton value={list.baseUrl} label="Copy address" />
+			</div>
+			<p class="mt-1.5 text-[12px] leading-5 text-fg-faint">
+				Clients use one of Bield's API tokens as their API key.
+				{#if isAdmin(page.data.me)}
+					<a
+						href={`${resolve('/settings')}?tab=tokens`}
+						class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
+					>
+						Make one in Settings
+					</a>.
+				{:else}
+					Ask an admin for one.
+				{/if}
+			</p>
+		</div>
+
 		<div class="mb-4 flex flex-wrap items-center gap-2">
 			<Input
 				bind:value={query}

@@ -355,6 +355,13 @@ test('the inference page shows every runner of the demo, and searches and filter
 	}
 	// Bield's own machine has no agent, which the page says though others have runners.
 	await expect(main.getByText(/needs an agent there to find its runners/)).toBeVisible();
+	// Bield's /v1 is where the demo listens, and an admin can make a token for it.
+	await expect(main.locator('code', { hasText: /^https?:\/\/[^/]+\/v1$/ })).toBeVisible();
+	await expect(main.getByRole('button', { name: 'Copy address' })).toBeVisible();
+	await expect(main.getByRole('link', { name: 'Make one in Settings' })).toHaveAttribute(
+		'href',
+		/\/settings\?tab=tokens$/
+	);
 	const desktop = machine('Desktop');
 	await expect(desktop.getByText('brightwing:8b', { exact: true })).toBeVisible();
 	await expect(desktop.getByText('served over SSH · found', { exact: false })).toBeVisible();
@@ -466,6 +473,9 @@ test('a viewer sees no ports, processes, units or containers of runners', async 
 		for (const hidden of ['ollama.service', 'llama-swap.service', 'python3', 'vllm', 'localai']) {
 			await expect(main.getByText(hidden, { exact: true })).toHaveCount(0);
 		}
+		// Only admins make API tokens.
+		await expect(main.getByText('Ask an admin for one.')).toBeVisible();
+		await expect(main.getByRole('link', { name: 'Make one in Settings' })).toHaveCount(0);
 		expect(problems).toEqual([]);
 	} finally {
 		await page.unroute('**/api/**');
