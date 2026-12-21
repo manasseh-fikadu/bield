@@ -10,6 +10,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - The Windows agent finds model runners too, the same way, and `agent.ps1 -InferencePrint` shows what it would send. It has no stopped runners or Docker container names, and it has only run on made-up runners in CI.
 - **Check for updates** in Settings, General, looks for a newer release right away, for admins, instead of waiting for the next check. Bield asks GitHub at most once a minute however often it's clicked, and not at all with **Check for new releases** off. `POST /api/update-check` does the same.
 - The machine Bield runs on can have an agent to find its model runners, while finding them is turned on. Before, Bield only let an agent there read AI usage ([#223](https://github.com/manasseh-fikadu/bield/issues/223)).
+- The **Inference** page shows Bield's OpenAI-compatible `/v1` address, with a copy button and where to get an API token for it, and how many requests Bield sent each model in the last hour and how many failed. `GET /api/inference` returns the address as `baseUrl` ([#224](https://github.com/manasseh-fikadu/bield/issues/224)).
 
 ### Changed
 
