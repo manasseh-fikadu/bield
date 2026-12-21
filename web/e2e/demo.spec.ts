@@ -353,6 +353,8 @@ test('the inference page shows every runner of the demo, and searches and filter
 	]) {
 		await expect(main.locator('dt', { hasText: label }).locator('+ dd')).toHaveText(value);
 	}
+	// Bield's own machine has no agent, which the page says though others have runners.
+	await expect(main.getByText(/needs an agent there to find its runners/)).toBeVisible();
 	const desktop = machine('Desktop');
 	await expect(desktop.getByText('brightwing:8b', { exact: true })).toBeVisible();
 	await expect(desktop.getByText('served over SSH · found', { exact: false })).toBeVisible();
@@ -403,11 +405,38 @@ test('the inference page says when the switch is off or nothing is found', async
 	await page.goto('/inference');
 	await expect(main.getByText('No runners found')).toBeVisible();
 	await expect(main.getByText(/Bield looks for Ollama, LM Studio, vLLM/)).toBeVisible();
-	await expect(
-		main.getByText(/which Bield runs on and measures itself, needs an agent/)
-	).toBeVisible();
+	await expect(main.getByText(/needs an agent there to find its runners/)).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Install the agent' })).toBeVisible();
 	expect(problems).toEqual([]);
+});
+
+test('the install dialog on the machine Bield runs on says when its agent reports', async ({
+	page
+}) => {
+	// The stream sends one snapshot and ends, so the page connects again for the next.
+	let enrolledAt: string | null = null;
+	await page.route('**/api/stream', async (route) => {
+		const snap = await (await page.request.get('/api/snapshot')).json();
+		if (enrolledAt) {
+			const hub = snap.devices.find((d: { measuredBy?: string }) => d.measuredBy === 'hub');
+			hub.agent = { version: '1.7.0', enrolledAt, lastSeen: snap.generatedAt };
+		}
+		await route.fulfill({
+			contentType: 'text/event-stream',
+			body: `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`
+		});
+	});
+	const problems = await visit(page, '/inference');
+	const main = page.getByRole('main');
+
+	await main.getByRole('button', { name: 'Install the agent' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText('Waiting for a machine to enroll')).toBeVisible();
+	enrolledAt = new Date(Date.now() + 60_000).toISOString();
+	await expect(dialog.getByText(/is reporting\./)).toBeVisible({ timeout: 15_000 });
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(main.getByText(/needs an agent there to find its runners/)).toHaveCount(0);
+	expect(problems.filter((p) => !p.includes('/api/stream'))).toEqual([]);
 });
 
 test('a viewer sees no ports, processes, units or containers of runners', async ({

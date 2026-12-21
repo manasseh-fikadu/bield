@@ -1114,7 +1114,8 @@ export interface Device {
   info?: DeviceInfo;
   /**
    * Agent is the device's agent, if one enrolled or reported. Bield
-   * measures the device with it once it reports.
+   * measures the device with it once it reports, unless it measures the
+   * device itself.
    */
   agent?: Agent;
   settings: DeviceSettings;
@@ -1169,7 +1170,7 @@ export interface Agent {
   lastSeen?: string /* RFC 3339 */;
   /**
    * Stale reports whether the device is online, but the agent stopped
-   * sending heartbeats.
+   * sending heartbeats. It's never set on a machine Bield measures itself.
    */
   stale?: boolean;
   /**
