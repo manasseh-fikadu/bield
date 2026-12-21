@@ -52,6 +52,8 @@ type models struct {
 	flight sync.Map // runnerKey → *atomic.Int64
 	// total counts the requests /v1 is taking or sending on, to any runner.
 	total atomic.Int64
+	// bodies is how many bytes of memory their bodies take.
+	bodies atomic.Int64
 }
 
 type runnerKey struct {

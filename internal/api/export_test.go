@@ -78,6 +78,15 @@ func (g Gateway) Busy(n int) (done func()) {
 	return func() { g.h.models.total.Add(-int64(n)) }
 }
 
+// Bodies returns how many bytes of memory /v1's request bodies take.
+func (g Gateway) Bodies() int64 { return g.h.models.bodies.Load() }
+
+// FillBodies counts n bytes as taken by request bodies, until done is called.
+func (g Gateway) FillBodies(n int64) (done func()) {
+	g.h.models.bodies.Add(n)
+	return func() { g.h.models.bodies.Add(-n) }
+}
+
 // Begin counts a request to where Route sends name as in flight, until done
 // is called.
 func (g Gateway) Begin(r *http.Request, name string) (done func()) {

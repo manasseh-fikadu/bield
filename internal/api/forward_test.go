@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -480,6 +481,11 @@ func TestForward_body(t *testing.T) {
 		{`{"MODEL":"other","model":"rw"}`, ""},
 		{`{"model":"rw","options":{"Model":"other"}}`, `{"model":"rw","options":{"Model":"other"}}`},
 		{`{"model":"rw"} {}`, ""},
+		{`{"model":"rw","seed":1,"seed":2}`, `{"model":"rw","seed":1,"seed":2}`},
+		{"{\"user\":\"\xff\",\"model\":\"rw\"}", "{\"user\":\"\xff\",\"model\":\"rw\"}"},
+		{`{"model":null}`, ""},
+		{`{"model":"rw",}`, ""},
+		{`{"model":"rw" "stream":true}`, ""},
 		{`{"messages":[]}`, ""},
 		{`{"model":""}`, ""},
 		{`{"model":"rw"`, ""},
@@ -942,5 +948,163 @@ func TestForward_stopping(t *testing.T) {
 		if n, errs := e.counts(t, "laptop", model); n != 1 || errs != 0 {
 			t.Errorf("%s has %d requests and %d errors, want 1 and 0", model, n, errs)
 		}
+	}
+}
+
+// bigBody is a chat request with about n bytes of prompt.
+func bigBody(model string, n int) string {
+	return `{"messages":[{"role":"user","content":"` + strings.Repeat("0123456789abcdef", n/16) + `"}],"model":"` + model + `"}`
+}
+
+// A body of any size reaches the runner as it was, whether or not the caller
+// said how long it is.
+func TestForward_bodySizes(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	f := newFakeRunner(t, answerJSON)
+	e.place(t, "laptop", "vllm", 8000, f, "sizes")
+	for _, n := range []int{32 << 10, 64 << 10, 1<<20 + 7, 9 << 20} {
+		body := bigBody("sizes@laptop", n)
+		want := strings.Replace(body, "@laptop", "", 1)
+		for _, length := range []int64{int64(len(body)), -1} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.srv.URL+"/v1/chat/completions", io.NopCloser(strings.NewReader(body)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host, req.ContentLength = bieldHost, length
+			req.Header.Set("Authorization", "Bearer "+e.token)
+			resp, err := e.srv.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			reqs := f.requests()
+			if resp.StatusCode != http.StatusOK || reqs[len(reqs)-1].body != want {
+				t.Errorf("%d bytes with length %d = %d, and the runner got %d bytes, want the same %d", len(body), length, resp.StatusCode, len(reqs[len(reqs)-1].body), len(want))
+			}
+		}
+	}
+	e.srv.Close() // Waits for the handlers.
+	if n := e.g.Bodies(); n != 0 {
+		t.Errorf("%d bytes of bodies are still counted after the requests", n)
+	}
+}
+
+// Once a runner has a large body, Bield drops it, however long the runner
+// takes to answer.
+func TestForward_dropsBody(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	reached, answer := make(chan struct{}), make(chan struct{})
+	f := newFakeRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		close(reached)
+		<-answer
+		answerJSON(w, r)
+	})
+	e.place(t, "bield", "vllm", 0, f, "slow")
+	held := make(chan int64, 1)
+	go func() {
+		<-reached
+		// The transport closes the body just after its last byte.
+		n := e.g.Bodies()
+		for deadline := time.Now().Add(5 * time.Second); n != 0 && time.Now().Before(deadline); n = e.g.Bodies() {
+			time.Sleep(time.Millisecond)
+		}
+		held <- n
+		close(answer)
+	}()
+	if resp, got := e.postRead(t, "/v1/chat/completions", bigBody("slow", 4<<20)); resp.StatusCode != http.StatusOK {
+		t.Errorf("a large request = %d %s, want 200", resp.StatusCode, got)
+	}
+	if n := <-held; n != 0 {
+		t.Errorf("%d bytes held while the runner answers, want 0", n)
+	}
+}
+
+// A request there's no memory for gets a 429, and takes none.
+func TestForward_noRoom(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	e.place(t, "bield", "vllm", 0, newFakeRunner(t, answerJSON), "room")
+	const taken = 63 << 20
+	done := e.g.FillBodies(taken)
+	resp, got := e.postRead(t, "/v1/chat/completions", bigBody("room", 2<<20))
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "5" || !strings.Contains(got, "too many large requests") {
+		t.Errorf("a large request without room = %d %s, want 429", resp.StatusCode, got)
+	}
+	if n := e.g.Bodies(); n != taken {
+		t.Errorf("the refused request holds %d bytes, want 0", n-taken)
+	}
+	if resp, got := e.postRead(t, "/v1/chat/completions", chatBody("room", false)); resp.StatusCode != http.StatusOK {
+		t.Errorf("a small request then = %d %s, want 200", resp.StatusCode, got)
+	}
+	done()
+	if resp, got := e.postRead(t, "/v1/chat/completions", bigBody("room", 2<<20)); resp.StatusCode != http.StatusOK {
+		t.Errorf("a large request with room again = %d %s, want 200", resp.StatusCode, got)
+	}
+}
+
+// A runner that takes a request and hangs up loses a small one to another
+// machine. A large one is gone from Bield by then, so the caller hears of it.
+func TestForward_hangsUp(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	hangsUp := newFakeRunner(t, func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(50 * time.Millisecond) // For Bield to be done sending.
+		if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = c.Close()
+		}
+	})
+	works := newFakeRunner(t, answerJSON)
+	e.place(t, "bield", "vllm", 0, hangsUp, "m")
+	e.place(t, "laptop", "vllm", 8000, works, "m")
+	if resp, got := e.postRead(t, "/v1/chat/completions", chatBody("m", false)); resp.StatusCode != http.StatusOK || len(works.requests()) != 1 {
+		t.Errorf("a small request = %d %s, and laptop got %d, want 200 from laptop", resp.StatusCode, got, len(works.requests()))
+	}
+	if resp, got := e.postRead(t, "/v1/chat/completions", bigBody("m", 1<<20)); resp.StatusCode != http.StatusBadGateway || len(works.requests()) != 1 {
+		t.Errorf("a large request = %d %s, and laptop got %d, want 502 and no more", resp.StatusCode, got, len(works.requests())-1)
+	}
+}
+
+// Requests that come together use the connections of those before them.
+func TestForward_keepsConnections(t *testing.T) {
+	t.Parallel()
+	const together, waves = 16, 3
+	e := newForwardEnv(t, false)
+	var arrived sync.WaitGroup
+	var conns atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		arrived.Done()
+		arrived.Wait()
+		answerJSON(w, r)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	e.place(t, "bield", "vllm", 0, &fakeRunner{srv: srv}, "kept")
+	for range waves {
+		arrived.Add(together)
+		var wg sync.WaitGroup
+		for range together {
+			wg.Go(func() {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/chat/completions", strings.NewReader(chatBody("kept", false)))
+				req.Host, req.RemoteAddr = bieldHost, phoneIP.String()+":40000"
+				req.Header.Set("Authorization", "Bearer "+e.token)
+				if rec := serve(e.g, req); rec.Code != http.StatusOK {
+					t.Errorf("a request = %d %s, want 200", rec.Code, rec.Body)
+					arrived.Done()
+				}
+			})
+		}
+		wg.Wait()
+		time.Sleep(20 * time.Millisecond) // For the transport to take the connections back.
+	}
+	if n := conns.Load(); n > together*3/2 {
+		t.Errorf("%d waves of %d requests made %d connections to the runner, want about %d", waves, together, n, together)
 	}
 }

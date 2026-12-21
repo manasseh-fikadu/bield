@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/inference"
@@ -32,6 +35,20 @@ const (
 	// runner, and to all of them.
 	maxPerRunner = 32
 	maxOnHub     = 128
+	// maxBodies is the most memory that request bodies take on the hub. A
+	// body leaves it as soon as the runner has it, not when the runner is
+	// done answering, so only bodies on their way count.
+	maxBodies = 64 << 20
+	// keepBody is the largest body that's kept until the runner answers, so
+	// that it can go to another machine if the first one drops it.
+	keepBody = 64 << 10
+	// firstRead is how much room a body gets to begin with. It gets more as
+	// it comes, whatever length the caller says it has.
+	firstRead = 32 << 10
+	// runnerIdle is how long an unused connection to a runner is kept: less
+	// than the 5 seconds after which uvicorn, Node.js and llama.cpp's server
+	// close one, which could lose a request sent just then.
+	runnerIdle = 4 * time.Second
 	// forwardIdle is how long a runner may send nothing before Bield gives up
 	// on the request.
 	forwardIdle = 10 * time.Minute
@@ -49,32 +66,109 @@ var (
 	errStopping = errors.New("the server is stopping")
 )
 
+// A heldBody is a request body in the hub's memory, which counts towards
+// maxBodies until it's released.
+type heldBody struct {
+	hub *atomic.Int64
+
+	mu   sync.Mutex
+	b    []byte
+	held int64
+}
+
+// errNoRoom means the bodies on the hub take maxBodies already.
+var errNoRoom = errors.New("no room for the request's body")
+
+// readBody reads a request body of length bytes, or of any length if it's
+// -1, and fails with errNoRoom if the hub has no room for it.
+func (m *models) readBody(body io.Reader, length int64) (*heldBody, error) {
+	h := &heldBody{hub: &m.bodies}
+	// A byte more than the body, to find its end without growing.
+	most := int64(maxForwardBody) + 1
+	if length >= 0 {
+		most = min(most, length+1)
+	}
+	for size := min(firstRead, most); ; {
+		if len(h.b) == cap(h.b) {
+			if len(h.b) > 0 {
+				size = min(2*size, int64(maxForwardBody)+1)
+				if size > most && int64(len(h.b)) < most {
+					size = most
+				}
+			}
+			if !h.hold(size) {
+				h.release()
+				return nil, errNoRoom
+			}
+			grown := make([]byte, len(h.b), size)
+			copy(grown, h.b)
+			h.b = grown
+		}
+		n, err := body.Read(h.b[len(h.b):cap(h.b)])
+		h.b = h.b[:len(h.b)+n]
+		if errors.Is(err, io.EOF) {
+			return h, nil
+		}
+		if err != nil {
+			h.release()
+			return nil, err
+		}
+	}
+}
+
+// hold counts size bytes as held, or returns false if the hub has no room.
+func (h *heldBody) hold(size int64) bool {
+	more := size - h.held
+	if h.hub.Add(more) > maxBodies {
+		h.hub.Add(-more)
+		return false
+	}
+	h.held = size
+	return true
+}
+
+// bytes returns the body, or nil if it was released.
+func (h *heldBody) bytes() []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.b
+}
+
+// release drops the body, once.
+func (h *heldBody) release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.hub.Add(-h.held)
+	h.b, h.held = nil, 0
+}
+
 // A modelRequest is a request body /v1 sends on: a JSON object that names a
 // model, with where the name is so it can be swapped for the runner's own.
 type modelRequest struct {
-	body       []byte
+	body       *heldBody
 	model      string
 	start, end int
 	stream     bool
 }
 
-// readModelRequest reads a request body for /v1. It returns why it can't be
-// sent on if it isn't a JSON object with one string model.
-func readModelRequest(body []byte) (modelRequest, error) {
-	req := modelRequest{body: body}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+// readModelRequest reads a request body for /v1, in place. It returns why it
+// can't be sent on if it isn't a JSON object with one string model.
+func readModelRequest(held *heldBody) (modelRequest, error) {
+	req := modelRequest{body: held}
+	// Runners decide about repeated names and broken text, except for model.
+	dec := jsontext.NewDecoder(bytes.NewBuffer(held.bytes()), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != jsontext.KindBeginObject {
 		return req, errors.New("the request body must be a JSON object")
 	}
 	found := false
-	for dec.More() {
-		tok, err := dec.Token()
+	for dec.PeekKind() == jsontext.KindString {
+		tok, err := dec.ReadToken()
 		if err != nil {
 			return req, errors.New("the request body isn't valid JSON")
 		}
-		key, _ := tok.(string)
-		var raw json.RawMessage
-		if err := dec.Decode(&raw); err != nil {
+		key := tok.String()
+		raw, err := dec.ReadValue()
+		if err != nil {
 			return req, errors.New("the request body isn't valid JSON")
 		}
 		switch {
@@ -83,23 +177,22 @@ func readModelRequest(body []byte) (modelRequest, error) {
 			// instead of the one Bield picked the runner for.
 			return req, errors.New("the request body must name one model, as \"model\"")
 		case key == "model":
-			end := int(dec.InputOffset())
-			start := end - len(raw)
-			if found || start < 0 || !bytes.Equal(body[start:end], raw) {
+			if found {
 				return req, errors.New("the request body must name one model")
 			}
 			if err := json.Unmarshal(raw, &req.model); err != nil {
 				return req, errors.New("model must be a string")
 			}
-			found, req.start, req.end = true, start, end
+			end := int(dec.InputOffset())
+			found, req.start, req.end = true, end-len(raw), end
 		case key == "stream":
 			_ = json.Unmarshal(raw, &req.stream)
 		}
 	}
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != jsontext.KindEndObject {
 		return req, errors.New("the request body isn't valid JSON")
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return req, errors.New("the request body must be one JSON object")
 	}
 	if !found || req.model == "" {
@@ -108,14 +201,58 @@ func readModelRequest(body []byte) (modelRequest, error) {
 	return req, nil
 }
 
-// withModel returns the body with the model called model instead, and the
-// rest as it came.
-func (req modelRequest) withModel(model string) []byte {
-	name, _ := json.Marshal(model) //nolint:errchkjson // a string always marshals.
-	out := make([]byte, 0, len(req.body)-(req.end-req.start)+len(name))
-	out = append(out, req.body[:req.start]...)
-	out = append(out, name...)
-	return append(out, req.body[req.end:]...)
+// errBodySent means a body was released, since a runner had all of it.
+var errBodySent = errors.New("the request's body was sent already")
+
+// withModel returns a reader of the body with the model called model
+// instead, and the rest as it came, and its length. The body is released
+// when all of it was read, unless it's small enough to keep.
+func (req modelRequest) withModel(model string) (io.ReadCloser, int64, error) {
+	b := req.body.bytes()
+	if b == nil {
+		return nil, 0, errBodySent
+	}
+	name, err := json.Marshal(model)
+	if err != nil {
+		return nil, 0, err
+	}
+	n := int64(len(b) - (req.end - req.start) + len(name))
+	return &sentBody{
+		held: req.body, keep: len(b) <= keepBody, left: n,
+		r: io.MultiReader(bytes.NewReader(b[:req.start]), bytes.NewReader(name), bytes.NewReader(b[req.end:])),
+	}, n, nil
+}
+
+// A sentBody is a body on its way to a runner. The transport closes it when
+// it's done with it.
+type sentBody struct {
+	held *heldBody
+	keep bool
+
+	mu   sync.Mutex
+	r    io.Reader
+	left int64
+}
+
+func (s *sentBody) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.r == nil {
+		return 0, http.ErrBodyReadAfterClose
+	}
+	n, err := s.r.Read(p)
+	s.left -= int64(n)
+	return n, err
+}
+
+func (s *sentBody) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.r != nil && s.left == 0 && !s.keep {
+		s.held.release()
+	}
+	s.r = nil
+	return nil
 }
 
 // runnerPath returns the path on a runner of kind for path on Bield's /v1.
@@ -169,8 +306,13 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 	defer leave()
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(h.forwardRead))
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForwardBody))
+	body, err := h.models.readBody(http.MaxBytesReader(w, r.Body, maxForwardBody), r.ContentLength)
 	if err != nil {
+		if errors.Is(err, errNoRoom) {
+			w.Header().Set("Retry-After", "5")
+			fail(http.StatusTooManyRequests, "", "Bield is taking too many large requests; try again in a few seconds")
+			return
+		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			fail(http.StatusRequestTimeout, "", "the request took too long to arrive")
 			return
@@ -182,6 +324,7 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "", "Bield couldn't read the request")
 		return
 	}
+	defer body.release()
 	_ = rc.SetReadDeadline(time.Time{})
 	req, err := readModelRequest(body)
 	model = strings.ToValidUTF8(req.model[:min(len(req.model), maxLoggedModel)], "")
@@ -228,14 +371,14 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if out.unreachable {
-			// Once, and only to another machine.
+			// Once, only to another machine, and only with the body still here.
 			var others []modelRoute
 			for _, o := range places {
 				if o.Key != p.Key {
 					others = append(others, o)
 				}
 			}
-			if !retried && len(others) > 0 {
+			if !retried && len(others) > 0 && body.bytes() != nil {
 				places = others
 				continue
 			}
@@ -300,8 +443,8 @@ func (h *handler) newRunnerTransport() *http.Transport {
 	return &http.Transport{
 		DialContext:         h.dialRunner,
 		DisableCompression:  true,
-		MaxIdleConnsPerHost: 4,
-		IdleConnTimeout:     30 * time.Second,
+		MaxIdleConnsPerHost: maxPerRunner,
+		IdleConnTimeout:     runnerIdle,
 	}
 }
 
@@ -379,10 +522,20 @@ func (h *handler) sendTo(w http.ResponseWriter, r *http.Request, p modelRoute, r
 			}
 		}()
 	}
-	//nolint:gosec // G704: the address is the runner's place in the model table, which dialRunner connects to.
-	out, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+runnerHost(p)+runnerPath(p.Kind, r.URL.Path), bytes.NewReader(req.withModel(p.Model)))
+	body, length, err := req.withModel(p.Model)
 	if err != nil {
 		return forwarded{failed: true, unreachable: true}
+	}
+	//nolint:gosec // G704: the address is the runner's place in the model table, which dialRunner connects to.
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+runnerHost(p)+runnerPath(p.Kind, r.URL.Path), body)
+	if err != nil {
+		return forwarded{failed: true, unreachable: true}
+	}
+	out.ContentLength = length
+	// For the transport to send it again if a kept connection turns out closed.
+	out.GetBody = func() (io.ReadCloser, error) {
+		b, _, err := req.withModel(p.Model)
+		return b, err
 	}
 	// Only what the runner needs: never the caller's token or cookies.
 	out.Host = h.runnerHostHeader(p)
