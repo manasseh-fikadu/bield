@@ -2,7 +2,7 @@
 
 If you use AI tools on your machines, for coding or for anything else they're used for, Bield can show how much each one used: tokens, an estimate of what they would cost, and how close the tools say they are to their limits. It works for Claude Code, Codex, OpenCode, Pi, Gemini CLI, Grok, Muse and Antigravity, and it needs nothing from the tools themselves. The [agent](agent.md) reads the files they already write and sends Bield counts.
 
-It's off until an admin turns it on for a machine, and it needs agent 1.4.0 or newer on that machine, or 1.5.0 for Gemini CLI, Grok, Muse and Antigravity. That includes the machine Bield runs on: Bield measures that one itself and has no agent there, but once you turn it on for that machine, it can have one that reads only the AI tools. Until that agent has sent its first numbers, the machine's card has an **Install the agent** button.
+It's off until an admin turns it on for a machine, and it needs agent 1.4.0 or newer on that machine, or 1.5.0 for Gemini CLI, Grok, Muse and Antigravity. That includes the machine Bield runs on: Bield measures that one itself and has no agent there, but once you turn it on for that machine, it can have one, whose metrics Bield leaves out. Until that agent has sent its first numbers, the machine's card has an **Install the agent** button.
 
 ## Turning it on
 

@@ -765,7 +765,8 @@ type Device struct {
 	// Info is what the machine is, if Bield measures it.
 	Info *DeviceInfo `json:"info,omitempty"`
 	// Agent is the device's agent, if one enrolled or reported. Bield
-	// measures the device with it once it reports.
+	// measures the device with it once it reports, unless it measures the
+	// device itself.
 	Agent    *Agent         `json:"agent,omitempty"`
 	Settings DeviceSettings `json:"settings"`
 	// SSH is how Bield logs in to the device, if it can: Linux, macOS and
@@ -803,7 +804,7 @@ type Agent struct {
 	// before the first.
 	LastSeen *time.Time `json:"lastSeen,omitempty"`
 	// Stale reports whether the device is online, but the agent stopped
-	// sending heartbeats.
+	// sending heartbeats. It's never set on a machine Bield measures itself.
 	Stale bool `json:"stale,omitempty"`
 	// Outdated reports whether the agent is older than the one Bield serves.
 	// A new install command updates it.
