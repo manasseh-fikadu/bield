@@ -3,6 +3,7 @@ package demo
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/inference"
@@ -41,9 +42,11 @@ type demoModel struct {
 }
 
 // A runnerSet is the runners on a demo machine. Stale says its agent stopped
-// reporting inferenceQuiet ago.
+// reporting inferenceQuiet ago. Away run only now and then (see awayRunning),
+// so the page mostly shows them as gone.
 type runnerSet struct {
 	list  []demoRunner
+	away  []demoRunner
 	stale bool
 }
 
@@ -60,6 +63,10 @@ var castRunners = map[string]runnerSet{
 			{ID: "tallfern-coder:14b", State: "available", Type: "text", Ctx: 32768, Size: 9 * gb, Quant: "Q4_K_M"},
 			{ID: "loam-embed:latest", State: "available", Type: "embedding", Ctx: 8192, Size: gb / 4, Quant: "F16"},
 		},
+	}}, away: []demoRunner{{
+		// Started by hand in a terminal now and then.
+		Port: 8081, Bind: "loopback", Kind: "llama-server", Status: inference.Up, PID: 6120, Process: "llama-server",
+		Models: []demoModel{{ID: "brightwing-8b-q8_0.gguf", State: "loaded", Type: "text", Ctx: 8192, Quant: "Q8_0"}},
 	}}},
 	"macbook": {list: []demoRunner{{
 		Port: 1234, Bind: "loopback", Kind: "lmstudio", Status: inference.Up, PID: 2240, Process: "LM Studio",
@@ -101,19 +108,32 @@ var castRunners = map[string]runnerSet{
 
 // inferenceReport returns the report of a machine's runners that its agent
 // sends at now, as the body of POST /api/agent/inference, and when it sent it.
-func inferenceReport(set runnerSet, now time.Time) ([]byte, time.Time) {
+// It has the runners that come and go if away says they run.
+func inferenceReport(set runnerSet, now time.Time, away bool) ([]byte, time.Time) {
 	if set.stale {
 		now = now.Add(-inferenceQuiet)
+	}
+	runners := set.list
+	if away {
+		runners = append(slices.Clip(runners), set.away...)
 	}
 	body, err := json.Marshal(struct {
 		V       int          `json:"v"`
 		Runners []demoRunner `json:"runners"`
 		LeftOut int          `json:"leftOut"`
-	}{V: 1, Runners: set.list})
+	}{V: 1, Runners: runners})
 	if err != nil {
 		panic(err) // It's only strings and numbers.
 	}
 	return body, now
+}
+
+// awayRunning says whether the runners that come and go run at t: in the last
+// 10 minutes of each hour since the demo started, and for a while before it,
+// so a runner has gone away when the page first shows it.
+func (d *Demo) awayRunning(t time.Time) bool {
+	since := t.Sub(d.start)
+	return since < -10*time.Minute || since%time.Hour >= 50*time.Minute
 }
 
 // sendInference gives Bield the runners on machine m at now, and counts the
@@ -124,10 +144,19 @@ func (d *Demo) sendInference(st *inference.Store, m *machine, now time.Time) {
 	if !ok || st == nil || m.index >= len(baseCast) {
 		return
 	}
-	body, at := inferenceReport(set, now)
-	if err := st.Report(historyID(m), body, at); err != nil {
-		d.log.Error("record made-up model runners", "machine", m.host, "error", err)
-		return
+	d.mu.Lock()
+	_, sent := d.counted[m.id]
+	d.mu.Unlock()
+	times := []time.Time{now}
+	if !sent && len(set.away) > 0 {
+		times = []time.Time{now.Add(-20 * time.Minute), now.Add(-5 * time.Minute), now}
+	}
+	for _, t := range times {
+		body, at := inferenceReport(set, t, d.awayRunning(t))
+		if err := st.Report(historyID(m), body, at); err != nil {
+			d.log.Error("record made-up model runners", "machine", m.host, "error", err)
+			return
+		}
 	}
 	minute := now.Unix() / 60
 	d.mu.Lock()

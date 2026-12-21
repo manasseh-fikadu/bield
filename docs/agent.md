@@ -62,7 +62,7 @@ The agent reads `SERVER_URL`, `SECRET` and `INTERVAL` from its settings file. [T
 
 ## Windows
 
-On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none, and it doesn't read [AI usage](coding.md) yet.
+On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none, and it doesn't read [AI usage](coding.md) yet. It does find model runners, as `agent.sh` does ([what it sends](coding.md#what-it-sends)).
 
 ### Installing it on Windows
 
@@ -103,7 +103,7 @@ To try the agent without installing it, copy `agent/agent.ps1` from the Bield re
 powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 ```
 
-`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET` and `INTERVAL` from the environment, or from a settings file, with one `NAME=value` a line, which wins: the file `BIELD_AGENT_CONF` names, which the scheduled task sets to the one in `C:\Program Files\bield-agent`, or else `%LOCALAPPDATA%\bield-agent\env`.
+`-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret, and `-InferencePrint` does the same with the report of the model runners. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET`, `INTERVAL` and `INFERENCE_INTERVAL` from the environment, or from a settings file, with one `NAME=value` a line, which wins: the file `BIELD_AGENT_CONF` names, which the scheduled task sets to the one in `C:\Program Files\bield-agent`, or else `%LOCALAPPDATA%\bield-agent\env`.
 
 ## The Agents page
 

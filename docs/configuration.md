@@ -116,7 +116,7 @@ The agent reads a file of `NAME=value` lines, which `~/.config/bield-agent/env` 
 | `BIELD_SESSION_HOMES` | the agent's home | Home directories that the agent reads the AI tools' sessions in ([AI usage](coding.md)), separated by spaces, such as `/home/alice /root`. It only reads them while an admin has turned AI usage on for the machine. The install command keeps it when you update. |
 | `SESSIONS_INTERVAL` | `60` | Seconds between reading AI tool sessions. |
 | `THREADS_INTERVAL` | `15` | Seconds between looking at which AI tool sessions are running. |
-| `INFERENCE_INTERVAL` | `60` | Seconds between looking for model runners, while finding them is on ([AI usage](coding.md#what-it-sends)). |
+| `INFERENCE_INTERVAL` | `60` | Seconds between looking for model runners, while finding them is on ([AI usage](coding.md#what-it-sends)). The Windows agent reads it too. |
 | `SESSIONS_DAYS` | `90` | How far back the agent reads AI tool sessions, by when a record was written. |
 | `BIELD_AGENT_STATE` | `~/.local/state/bield-agent` | Where the agent remembers what it has read of the AI tool sessions, so it never reads a file twice. |
 

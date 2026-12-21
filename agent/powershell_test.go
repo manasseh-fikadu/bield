@@ -159,11 +159,9 @@ func powerShell(t *testing.T) string {
 	return pwsh
 }
 
-// runPowerShell runs agent.ps1 with args and env, on the made-up Windows
-// machine in testdata/windows.ps1 if fake is set, and returns what it wrote
-// and its exit code.
-func runPowerShell(ctx context.Context, t *testing.T, pwsh string, fake bool, env []string, args ...string) (stdout []byte, stderr string, code int) {
-	t.Helper()
+// powerShellCmd is the command that runs agent.ps1 with args and env, on the
+// made-up Windows machine in testdata/windows.ps1 if fake is set.
+func powerShellCmd(ctx context.Context, pwsh string, fake bool, env []string, args ...string) *exec.Cmd {
 	windows := runtime.GOOS == "windows"
 	ps := []string{"-NoLogo", "-NoProfile", "-NonInteractive"}
 	if windows {
@@ -183,6 +181,14 @@ func runPowerShell(ctx context.Context, t *testing.T, pwsh string, fake bool, en
 		cmd.Env = append(cmd.Env, "PROCESSOR_ARCHITECTURE=AMD64")
 	}
 	cmd.Env = append(cmd.Env, env...)
+	return cmd
+}
+
+// runPowerShell runs agent.ps1 as powerShellCmd does, and returns what it
+// wrote and its exit code.
+func runPowerShell(ctx context.Context, t *testing.T, pwsh string, fake bool, env []string, args ...string) (stdout []byte, stderr string, code int) {
+	t.Helper()
+	cmd := powerShellCmd(ctx, pwsh, fake, env, args...)
 	var errOut strings.Builder
 	cmd.Stderr = &errOut
 	out, err := cmd.Output()

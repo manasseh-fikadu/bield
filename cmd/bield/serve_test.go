@@ -88,6 +88,20 @@ func get(t *testing.T, client *http.Client, url string) (int, string) {
 	return res.StatusCode, string(body)
 }
 
+// getUntil GETs url until done says the answer is the one the test waits
+// for, or 10 seconds have passed, and returns the last answer.
+func getUntil(t *testing.T, client *http.Client, url string, done func(code int, body string) bool) (int, string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		code, body := get(t, client, url)
+		if done(code, body) || time.Now().After(deadline) {
+			return code, body
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestServe_tailnet(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{config.Embedded, config.Host} {
@@ -484,9 +498,17 @@ func TestServe_demo(t *testing.T) {
 		t.Errorf("GET /api/events = %d %q, want the demo's log", code, body)
 	}
 	// Its coding tools have threads in every state, and one machine's are
-	// stale.
-	code, body = get(t, client, url[1]+"/api/threads")
+	// stale. The agents send them a moment after Bield starts.
 	var list api.ThreadList
+	everyState := func() bool {
+		c := list.Counts
+		return c.Working > 0 && c.Waiting > 0 && c.Idle > 0 && c.Machines >= 2 &&
+			slices.ContainsFunc(list.Devices, func(d api.ThreadDevice) bool { return d.Stale })
+	}
+	code, body = getUntil(t, client, url[1]+"/api/threads", func(code int, body string) bool {
+		list = api.ThreadList{}
+		return code == http.StatusOK && json.Unmarshal([]byte(body), &list) == nil && everyState()
+	})
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &list) != nil {
 		t.Fatalf("GET /api/threads = %d %q, want the demo's threads", code, body)
 	}
@@ -497,8 +519,12 @@ func TestServe_demo(t *testing.T) {
 		t.Errorf("thread devices = %+v, want a stale one", list.Devices)
 	}
 	// Finding model runners is on, and the machines run some of each status,
-	// one on a stale machine, with requests on the models Bield serves.
-	code, body = get(t, client, url[1]+"/api/inference")
+	// one on a stale machine and one that went away, with requests on the
+	// models Bield serves.
+	code, body = getUntil(t, client, url[1]+"/api/inference", func(code int, body string) bool {
+		var l api.InferenceList
+		return code == http.StatusOK && json.Unmarshal([]byte(body), &l) == nil && len(l.Runners) == 10
+	})
 	var runners api.InferenceList
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &runners) != nil {
 		t.Fatalf("GET /api/inference = %d %q, want the demo's runners", code, body)
@@ -514,9 +540,10 @@ func TestServe_demo(t *testing.T) {
 			requests += m.Requests1h
 		}
 	}
-	if !runners.Find || len(runners.Runners) != 9 || statuses["up"] != 6 || statuses["needs-key"] != 1 || statuses["stopped"] != 1 ||
-		statuses["error"] != 1 || served[api.InferenceServedSSH] != 6 || served[api.InferenceServedNo] != 3 || stale != 1 || requests == 0 {
-		t.Errorf("the demo's runners: find %v, %d runners, statuses %v, served %v, %d stale, %d requests; want 9 runners, 6 up and served over SSH, 3 not served, 1 stale and some requests",
+	if !runners.Find || len(runners.Runners) != 10 || statuses["up"] != 6 || statuses["needs-key"] != 1 || statuses["stopped"] != 1 ||
+		statuses["error"] != 1 || statuses[api.InferenceGone] != 1 || served[api.InferenceServedSSH] != 6 || served[api.InferenceServedNo] != 4 ||
+		stale != 1 || requests == 0 {
+		t.Errorf("the demo's runners: find %v, %d runners, statuses %v, served %v, %d stale, %d requests; want 10 runners, 6 up and served over SSH, 4 not served, 1 gone, 1 stale and some requests",
 			runners.Find, len(runners.Runners), statuses, served, stale, requests)
 	}
 	// Terminals need a real machine.

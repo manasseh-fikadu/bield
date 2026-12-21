@@ -12,6 +12,7 @@
 	import AlertSettings from '#lib/settings/AlertSettings.svelte';
 	import BudgetSettings from '#lib/settings/BudgetSettings.svelte';
 	import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
+	import InferenceSettings from '#lib/settings/InferenceSettings.svelte';
 	import NotificationSettings from '#lib/settings/NotificationSettings.svelte';
 	import RetentionSettings from '#lib/settings/RetentionSettings.svelte';
 	import SetupCard from '#lib/settings/SetupCard.svelte';
@@ -30,6 +31,7 @@
 		{ value: 'notifications', label: 'Notifications' },
 		{ value: 'units', label: 'Watched units' },
 		{ value: 'retention', label: 'Retention' },
+		{ value: 'inference', label: 'Inference' },
 		{ value: 'access', label: 'Access' },
 		{ value: 'tokens', label: 'API tokens' }
 	];
@@ -91,6 +93,7 @@
 		</TabPanel>
 		<TabPanel value="units"><UnitSettings {view} onsaved={saved} /></TabPanel>
 		<TabPanel value="retention"><RetentionSettings {view} onsaved={saved} /></TabPanel>
+		<TabPanel value="inference"><InferenceSettings {view} onsaved={saved} /></TabPanel>
 		<TabPanel value="access"><AccessSettings {view} /></TabPanel>
 		<TabPanel value="tokens"><TokenSettings {view} /></TabPanel>
 	</Tabs>
