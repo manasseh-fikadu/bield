@@ -170,6 +170,9 @@ describe('requestsText', () => {
 		expect(requestsText({ requests1h: 247, errors1h: 5 })).toBe(
 			'247 requests in the last hour, 5 failed'
 		);
+		expect(requestsText({ requests1h: 12500, errors1h: 1200 })).toBe(
+			'12,500 requests in the last hour, 1,200 failed'
+		);
 	});
 });
 

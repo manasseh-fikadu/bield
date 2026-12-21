@@ -4,7 +4,6 @@
 // runner's port, process, unit and container out for viewers.
 
 import type { InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
-import { plural } from '#lib/format.js';
 
 /** The runners Bield looks for, as inference.Labels names them. */
 export const runnerNames = [
@@ -153,15 +152,17 @@ export function clientNames(
 }
 
 /**
- * The requests Bield sent a model in the last hour, such as "12 requests in
- * the last hour, 1 failed", or '' if it sent none.
+ * The requests Bield sent a model in the last hour, such as "12,500 requests
+ * in the last hour, 1,200 failed", or '' if it sent none. The numbers have
+ * separators, as the model's context does.
  */
 export function requestsText(m: Pick<InferenceModel, 'requests1h' | 'errors1h'>): string {
 	if (!m.requests1h) {
 		return '';
 	}
-	const text = `${plural(m.requests1h, 'request')} in the last hour`;
-	return m.errors1h ? `${text}, ${m.errors1h} failed` : text;
+	const n = (count: number) => count.toLocaleString('en');
+	const text = `${n(m.requests1h)} ${m.requests1h === 1 ? 'request' : 'requests'} in the last hour`;
+	return m.errors1h ? `${text}, ${n(m.errors1h)} failed` : text;
 }
 
 /** The machines and kinds of runner the filters can pick, in the list's order. */
