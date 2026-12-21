@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -82,7 +85,7 @@ func (f *fakeSystemctl) run(_ context.Context, args ...string) ([]byte, error) {
 				continue
 			}
 			fmt.Fprintf(&out, "Id=%s\nLoadState=loaded\nDescription=%s\nActiveState=%s\nSubState=%s\n"+
-				"ActiveEnterTimestamp=@1800000000\nMainPID=42\nMemoryCurrent=1048576\n", id, u.desc, u.active, u.sub)
+				"ActiveEnterTimestamp=Fri 2027-01-15 08:00:00 UTC\nMainPID=42\nMemoryCurrent=1048576\n", id, u.desc, u.active, u.sub)
 		}
 	default:
 		return nil, fmt.Errorf("fake systemctl can't %q", args[0])
@@ -200,6 +203,48 @@ func TestCollector(t *testing.T) {
 			t.Errorf("Reading().At = %v, want the last run that fully worked", r.At)
 		}
 	})
+}
+
+// oldSystemctl answers like the systemctl of systemd 245, which has no
+// --timestamp flag and prints times in the time zone of TZ.
+const oldSystemctl = `#!/bin/sh
+for arg; do
+	case $arg in
+	--timestamp*) echo "systemctl: unrecognized option '$arg'" >&2; exit 1 ;;
+	esac
+done
+case $1 in
+list-units) echo "nginx.service loaded failed" ;;
+show)
+	time="Fri 2027-01-15 03:00:00 EST"
+	if [ "$TZ" = UTC ]; then time="Fri 2027-01-15 08:00:00 UTC"; fi
+	printf 'Id=nginx.service\nLoadState=loaded\nActiveState=failed\nSubState=failed\nActiveEnterTimestamp=%s\n' "$time"
+	;;
+esac
+`
+
+func TestCollector_oldSystemd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake systemctl is a shell script")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(oldSystemctl), 0o700); err != nil { //nolint:gosec // G306: it has to be executable.
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TZ", "America/New_York")
+
+	c := systemd.NewCollector(systemd.Options{})
+	go c.Run(t.Context())
+	<-c.Changes()
+
+	r := c.Reading()
+	if r.Err != nil || len(r.Units) != 1 {
+		t.Fatalf("Reading() = %q, %v, want nginx.service", summary(r.Units), r.Err)
+	}
+	if want := time.Unix(1_800_000_000, 0); !r.Units[0].Since.Equal(want) {
+		t.Errorf("nginx.service failed at %v, want %v", r.Units[0].Since, want)
+	}
 }
 
 func TestCollector_withoutUserScope(t *testing.T) {

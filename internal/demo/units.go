@@ -65,7 +65,7 @@ func (d *Demo) Systemctl(_ context.Context, args ...string) ([]byte, error) {
 			}
 			u := hubUnits[idx]
 			fmt.Fprintf(&out, "Id=%s\nLoadState=loaded\nDescription=%s\nActiveState=%s\nSubState=%s\n", u.name, u.desc, u.active, u.sub)
-			fmt.Fprintf(&out, "ActiveEnterTimestamp=@%d\n", d.start.Add(u.since).Unix())
+			fmt.Fprintf(&out, "ActiveEnterTimestamp=%s\n", d.start.Add(u.since).UTC().Format("Mon 2006-01-02 15:04:05 MST"))
 			if u.pid > 0 {
 				fmt.Fprintf(&out, "MainPID=%d\nMemoryCurrent=%d\n", u.pid, u.memory)
 			} else {

@@ -18,6 +18,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
+- Bield can list systemd units, and alert on failed ones, when the machine it runs on has a systemd older than 251, such as Ubuntu 22.04's. Before, asking about any watched or failed unit gave an error, and Bield opened a "systemd units keeps failing" alert ([#237](https://github.com/manasseh-fikadu/bield/issues/237)).
 
 ## 0.11.0 - 2026-12-17
 

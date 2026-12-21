@@ -109,7 +109,8 @@ type Reading struct {
 	Err error
 }
 
-// A RunFunc runs systemctl with args and returns what it printed.
+// A RunFunc runs systemctl with args and returns what it printed, with times
+// in UTC.
 type RunFunc func(ctx context.Context, args ...string) ([]byte, error)
 
 // Options configures NewCollector.
@@ -314,7 +315,7 @@ func (c *Collector) scope(ctx context.Context, scope Scope, watched []string) ([
 	if len(names) == 0 {
 		return []Unit{}, nil
 	}
-	out, err = c.run(ctx, append(append(flags, "show", "--no-pager", "--timestamp=unix",
+	out, err = c.run(ctx, append(append(flags, "show", "--no-pager",
 		"--property=Id,LoadState,Description,ActiveState,SubState,ActiveEnterTimestamp,MainPID,MemoryCurrent", "--"), names...)...)
 	if err != nil {
 		return nil, fmt.Errorf("show the %s's units: %w", scopeName(scope), err)
@@ -415,8 +416,8 @@ func parseUnit(p map[string]string, scope Scope) (Unit, bool) {
 		Active:      cmp.Or(p["ActiveState"], "unknown"),
 		Sub:         p["SubState"],
 	}
-	if secs, err := strconv.ParseInt(strings.TrimPrefix(p["ActiveEnterTimestamp"], "@"), 10, 64); err == nil && secs > 0 {
-		u.Since = time.Unix(secs, 0)
+	if since, err := time.Parse("Mon 2006-01-02 15:04:05 UTC", p["ActiveEnterTimestamp"]); err == nil {
+		u.Since = since
 	}
 	if pid, err := strconv.Atoi(p["MainPID"]); err == nil && pid > 0 {
 		u.MainPID = pid
@@ -428,13 +429,14 @@ func parseUnit(p map[string]string, scope Scope) (Unit, bool) {
 	return u, true
 }
 
-// systemctl runs the systemctl on the PATH, in English and without colors,
-// so its output can be read.
+// systemctl runs the systemctl on the PATH, in English, in UTC and without
+// colors, so its output can be read. TZ sets the time zone because systemd
+// before 247 has no --timestamp flag, and before 251 it doesn't take "unix".
 func systemctl(ctx context.Context, args ...string) ([]byte, error) {
 	// The arguments are flags and unit names, which settings.Check allows,
 	// and no shell reads them.
 	cmd := exec.CommandContext(ctx, "systemctl", args...) //nolint:gosec // G204: see above.
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "SYSTEMD_COLORS=0", "SYSTEMD_PAGER=")
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC", "SYSTEMD_COLORS=0", "SYSTEMD_PAGER=")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
