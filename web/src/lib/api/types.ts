@@ -4757,6 +4757,11 @@ export interface InferenceList {
    */
   find: boolean;
   /**
+   * BaseURL is the address of Bield's OpenAI-compatible /v1, at the
+   * public URL if an admin set one, for clients to use as their base URL.
+   */
+  baseUrl: string;
+  /**
    * LeftOut are the machines whose agent left runners or models out of
    * its report, over its limits of 20 runners and 200 models a runner.
    */

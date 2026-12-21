@@ -3375,6 +3375,9 @@ type InferenceList struct {
 	// Find is whether an admin turned on finding them. While it's off,
 	// there are none.
 	Find bool `json:"find"`
+	// BaseURL is the address of Bield's OpenAI-compatible /v1, at the
+	// public URL if an admin set one, for clients to use as their base URL.
+	BaseURL string `json:"baseUrl"`
 	// LeftOut are the machines whose agent left runners or models out of
 	// its report, over its limits of 20 runners and 200 models a runner.
 	LeftOut []InferenceLeftOut `json:"leftOut"`

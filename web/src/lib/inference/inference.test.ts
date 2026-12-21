@@ -62,6 +62,7 @@ const far = runner({
 });
 const list: InferenceList = {
 	find: true,
+	baseUrl: 'https://bield.example.ts.net/v1',
 	leftOut: [{ device: 'lab', count: 3 }],
 	runners: [ollama, gone, far, stopped, keyed]
 };
@@ -139,7 +140,7 @@ describe('counts', () => {
 			runners: [...list.runners, { ...gone, models: [model('m', 'loaded')] }]
 		};
 		expect(counts(withGoneModels)).toEqual({ runners: 4, models: 3, loaded: 1 });
-		expect(counts({ find: true, leftOut: [], runners: [] })).toEqual({
+		expect(counts({ find: true, baseUrl: '', leftOut: [], runners: [] })).toEqual({
 			runners: 0,
 			models: 0,
 			loaded: 0
