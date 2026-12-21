@@ -925,6 +925,7 @@ func TestForward_stopping(t *testing.T) {
 	e.place(t, "laptop", "vllm", 8000, streams, "streams")
 
 	stream := e.post(t, t.Context(), "/v1/chat/completions", chatBody("streams", true))
+	defer func() { _ = stream.Body.Close() }()
 	go func() {
 		<-reached
 		close(stopping)
