@@ -67,7 +67,11 @@ func (g Gateway) Route(r *http.Request, name string) string {
 // up on a request. Call it before the gateway serves one.
 func (g Gateway) SetIdle(d time.Duration) { g.h.forwardIdle = d }
 
-// Busy counts n requests to runners as in flight on the hub, until done is
+// SetRead sets how long a caller gets to send its body. Call it before the
+// gateway serves a request.
+func (g Gateway) SetRead(d time.Duration) { g.h.forwardRead = d }
+
+// Busy counts n requests as in flight on the hub, until done is
 // called.
 func (g Gateway) Busy(n int) (done func()) {
 	g.h.models.total.Add(int64(n))

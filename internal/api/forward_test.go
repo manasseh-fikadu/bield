@@ -176,6 +176,31 @@ func (e *forwardEnv) postRead(t *testing.T, path, body string) (answer, string) 
 	return answer{resp.StatusCode, resp.Header}, string(b)
 }
 
+// postStalled posts a request that says it has 16 MiB and never sends them.
+func (e *forwardEnv) postStalled(t *testing.T) (answer, string) {
+	t.Helper()
+	body, w := io.Pipe()
+	defer func() { _ = w.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.srv.URL+"/v1/chat/completions", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host, req.ContentLength = bieldHost, 16<<20
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answer{resp.StatusCode, resp.Header}, string(b)
+}
+
 // counts returns requests1h and errors1h of the model on a machine, from
 // GET /api/inference.
 func (e *forwardEnv) counts(t *testing.T, machine, model string) (requests, errors int) {
@@ -451,6 +476,9 @@ func TestForward_body(t *testing.T) {
 		{`[{"model":"rw"}]`, ""},
 		{`{"model":1}`, ""},
 		{`{"model":"rw","model":"rw"}`, ""},
+		{`{"model":"rw","Model":"other"}`, ""},
+		{`{"MODEL":"other","model":"rw"}`, ""},
+		{`{"model":"rw","options":{"Model":"other"}}`, `{"model":"rw","options":{"Model":"other"}}`},
 		{`{"model":"rw"} {}`, ""},
 		{`{"messages":[]}`, ""},
 		{`{"model":""}`, ""},
@@ -573,7 +601,12 @@ func TestForward_tooMany(t *testing.T) {
 		done()
 	}
 
+	// The hub's limit comes before the body, which isn't waited for or read.
 	done := e.g.Busy(128)
+	resp, got = e.postStalled(t)
+	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(got, "128 requests already") {
+		t.Errorf("a 129th request that sends no body = %d %s, want 429", resp.StatusCode, got)
+	}
 	if resp, _ := e.postRead(t, "/v1/chat/completions", chatBody("busy", false)); resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "5" {
 		t.Errorf("a 129th request on the hub = %d, want 429", resp.StatusCode)
 	}
@@ -825,5 +858,88 @@ func TestForward_otherSettings(t *testing.T) {
 	}
 	if n := len(f.requests()); n != 3 {
 		t.Errorf("the runner got %d requests, want 3", n)
+	}
+}
+
+// A caller that never sends its body loses its place on the hub, and one that
+// sends it in time can take as long as the runner needs.
+func TestForward_slowBody(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	e.g.SetRead(200 * time.Millisecond)
+	f := newFakeRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		answerJSON(w, r)
+	})
+	e.place(t, "bield", "ollama", 0, f, "slow")
+	defer e.g.Busy(127)()
+	for range 2 {
+		if resp, got := e.postStalled(t); resp.StatusCode != http.StatusRequestTimeout || !strings.Contains(got, `"error"`) {
+			t.Errorf("a body that never comes = %d %s, want 408 in OpenAI's shape", resp.StatusCode, got)
+		}
+	}
+	if resp, got := e.postRead(t, "/v1/chat/completions", chatBody("slow", false)); resp.StatusCode != http.StatusOK {
+		t.Errorf("a runner slower than the time for the body = %d %s, want 200", resp.StatusCode, got)
+	}
+}
+
+// The log and the answer keep only the start of a name no runner has.
+func TestForward_longModel(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	// The 200th byte is in the middle of an é.
+	name := "x" + strings.Repeat("é", 1<<20)
+	resp, got := e.postRead(t, "/v1/chat/completions", chatBody(name, false))
+	if resp.StatusCode != http.StatusNotFound || len(got) > 500 {
+		t.Errorf("a long name = %d with %d bytes, want 404 with a short error", resp.StatusCode, len(got))
+	}
+	e.srv.Close() // Waits for the request to be logged.
+	want := "x" + strings.Repeat("é", 99)
+	if logs := e.logs.String(); !strings.Contains(logs, "model="+want+" ") || len(logs) > 5000 {
+		t.Errorf("the log has %d bytes, want a line with only the first 199 of the name", len(logs))
+	}
+}
+
+// Bield ends the requests in flight when it stops, and they don't count as
+// the runner's errors.
+func TestForward_stopping(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	stopping := make(chan struct{})
+	e.opts.Stopping = stopping
+	e.g = api.NewGateway(e.opts)
+	e.srv = httptest.NewServer(e.g)
+	t.Cleanup(e.srv.Close)
+	reached := make(chan struct{})
+	silent := newFakeRunner(t, func(_ http.ResponseWriter, r *http.Request) {
+		close(reached)
+		<-r.Context().Done()
+	})
+	streams := newFakeRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {}\n\n")
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	})
+	e.place(t, "laptop", "ollama", 11434, silent, "silent")
+	e.place(t, "laptop", "vllm", 8000, streams, "streams")
+
+	stream := e.post(t, t.Context(), "/v1/chat/completions", chatBody("streams", true))
+	go func() {
+		<-reached
+		close(stopping)
+	}()
+	resp, got := e.postRead(t, "/v1/chat/completions", chatBody("silent", false))
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(got, "Bield is stopping") {
+		t.Errorf("a request in flight = %d %s, want 503", resp.StatusCode, got)
+	}
+	if b, err := io.ReadAll(stream.Body); err != nil || string(b) != "data: {}\n\n" {
+		t.Errorf("a stream in flight = %q, %v, want what came before", b, err)
+	}
+	e.srv.Close() // Waits for both to be counted.
+	for _, model := range []string{"silent", "streams"} {
+		if n, errs := e.counts(t, "laptop", model); n != 1 || errs != 0 {
+			t.Errorf("%s has %d requests and %d errors, want 1 and 0", model, n, errs)
+		}
 	}
 }

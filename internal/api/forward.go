@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,12 @@ const (
 	// forwardIdle is how long a runner may send nothing before Bield gives up
 	// on the request.
 	forwardIdle = 10 * time.Minute
+	// forwardRead is how long a caller gets to send its body, so that slow
+	// uploads can't keep every place on the hub.
+	forwardRead = 2 * time.Minute
+	// maxLoggedModel is the most bytes the log keeps of a model's name that
+	// no runner has.
+	maxLoggedModel = 200
 )
 
 // errIdle and errStopping are why a request to a runner was canceled.
@@ -70,8 +77,12 @@ func readModelRequest(body []byte) (modelRequest, error) {
 		if err := dec.Decode(&raw); err != nil {
 			return req, errors.New("the request body isn't valid JSON")
 		}
-		switch key {
-		case "model":
+		switch {
+		case key != "model" && strings.EqualFold(key, "model"):
+			// Some runners read keys in any case, and would run this model
+			// instead of the one Bield picked the runner for.
+			return req, errors.New("the request body must name one model, as \"model\"")
+		case key == "model":
 			end := int(dec.InputOffset())
 			start := end - len(raw)
 			if found || start < 0 || !bytes.Equal(body[start:end], raw) {
@@ -81,7 +92,7 @@ func readModelRequest(body []byte) (modelRequest, error) {
 				return req, errors.New("model must be a string")
 			}
 			found, req.start, req.end = true, start, end
-		case "stream":
+		case key == "stream":
 			_ = json.Unmarshal(raw, &req.stream)
 		}
 	}
@@ -148,8 +159,22 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 		status = s
 		openAIError(w, s, code, msg)
 	}
+	// Before the body is read, so that no more than maxOnHub are in memory.
+	leave, ok := h.models.enter()
+	if !ok {
+		w.Header().Set("Retry-After", "5")
+		fail(http.StatusTooManyRequests, "", fmt.Sprintf("Bield is sending models %d requests already; try again in a few seconds", maxOnHub))
+		return
+	}
+	defer leave()
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(h.forwardRead))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxForwardBody))
 	if err != nil {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			fail(http.StatusRequestTimeout, "", "the request took too long to arrive")
+			return
+		}
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			fail(http.StatusRequestEntityTooLarge, "", "a request to Bield's /v1 can have at most 16 MiB")
 			return
@@ -157,8 +182,9 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "", "Bield couldn't read the request")
 		return
 	}
+	_ = rc.SetReadDeadline(time.Time{})
 	req, err := readModelRequest(body)
-	model = req.model
+	model = strings.ToValidUTF8(req.model[:min(len(req.model), maxLoggedModel)], "")
 	if err != nil {
 		fail(http.StatusBadRequest, "", err.Error())
 		return
@@ -173,7 +199,7 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 				runnerLabel(p), req.model, strings.ReplaceAll(p.reason, "this machine", p.Machine)))
 			return
 		}
-		fail(http.StatusNotFound, "model_not_found", modelNotFound(req.model))
+		fail(http.StatusNotFound, "model_not_found", modelNotFound(model))
 		return
 	}
 	if h.opts.Demo {
@@ -229,13 +255,20 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// enter takes one of the hub's maxOnHub places for a request until leave is
+// called, or returns false if they're all taken.
+func (m *models) enter() (leave func(), ok bool) {
+	if m.total.Add(1) > maxOnHub {
+		m.total.Add(-1)
+		return nil, false
+	}
+	return func() { m.total.Add(-1) }, true
+}
+
 // claim picks the place to send a request to, from those with room, and
 // counts the request as in flight until done is called. It returns why
 // there's no room, if there isn't.
 func (m *models) claim(places []modelRoute) (p modelRoute, done func(), why string) {
-	if m.total.Load() >= maxOnHub {
-		return p, nil, fmt.Sprintf("Bield is sending models %d requests already; try again in a few seconds", maxOnHub)
-	}
 	var room []modelRoute
 	for _, p := range places {
 		if m.inFlight(p) < maxPerRunner {
@@ -249,7 +282,7 @@ func (m *models) claim(places []modelRoute) (p modelRoute, done func(), why stri
 	p = m.pick(room)
 	done = m.begin(p)
 	// Another request may have taken the last room since.
-	if m.inFlight(p) > maxPerRunner || m.total.Load() > maxOnHub {
+	if m.inFlight(p) > maxPerRunner {
 		done()
 		return p, nil, full
 	}

@@ -50,7 +50,7 @@ type models struct {
 	mu     sync.Mutex // held while the table is built
 	table  atomic.Pointer[modelTable]
 	flight sync.Map // runnerKey → *atomic.Int64
-	// total counts the requests in flight to every runner.
+	// total counts the requests /v1 is taking or sending on, to any runner.
 	total atomic.Int64
 }
 
@@ -166,11 +166,7 @@ func (m *models) inFlight(p modelRoute) int64 { return m.counter(p).Load() }
 func (m *models) begin(p modelRoute) (done func()) {
 	n := m.counter(p)
 	n.Add(1)
-	m.total.Add(1)
-	return func() {
-		n.Add(-1)
-		m.total.Add(-1)
-	}
+	return func() { n.Add(-1) }
 }
 
 // counter is the count of a runner's requests in flight.

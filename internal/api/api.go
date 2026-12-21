@@ -152,7 +152,7 @@ func newHandler(opts Options) *handler {
 	if opts.Inference == nil {
 		opts.Inference = inference.NewStore()
 	}
-	h := &handler{opts: opts, log: opts.Logger, limits: newLimits(), forwardIdle: forwardIdle}
+	h := &handler{opts: opts, log: opts.Logger, limits: newLimits(), forwardIdle: forwardIdle, forwardRead: forwardRead}
 	h.runners = h.newRunnerTransport()
 	h.editorSessions.log = h.logEditorSession
 	if h.log == nil {
@@ -390,10 +390,11 @@ type handler struct {
 	terms sentTerms
 	// models are where /v1 sends each model's requests.
 	models models
-	// runners sends /v1's requests to runners, and forwardIdle is how long
-	// a runner may send nothing before Bield gives up on one.
-	runners     *http.Transport
-	forwardIdle time.Duration
+	// runners sends /v1's requests to runners. forwardIdle is how long a
+	// runner may send nothing before Bield gives up on one, and forwardRead
+	// how long a caller gets to send its body.
+	runners                  *http.Transport
+	forwardIdle, forwardRead time.Duration
 }
 
 func (h *handler) health(w http.ResponseWriter, r *http.Request) {
