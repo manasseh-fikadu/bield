@@ -16,6 +16,7 @@
 		machineGroups,
 		modelState,
 		parseFilter,
+		requestsText,
 		runnerNames,
 		states,
 		windowsMachines
@@ -334,6 +335,9 @@
 															.filter(Boolean)
 															.join(' · ')}
 													</span>
+													{#if requestsText(m)}
+														<span class="text-fg-subtle">{requestsText(m)}</span>
+													{/if}
 												</li>
 											{/each}
 										</ul>

@@ -8,6 +8,7 @@ import {
 	modelState,
 	parseFilter,
 	pickModels,
+	requestsText,
 	windowsMachines,
 	type InferenceFilter
 } from './inference.js';
@@ -160,6 +161,16 @@ describe('clientNames', () => {
 		const twice = runner({ name: 'Ollama 2', models: [model('qwen3:8b')] });
 		const name = clientNames({ ...list, runners: [ollama, twice] });
 		expect(name(twice, twice.models[0])).toBe('qwen3:8b');
+	});
+});
+
+describe('requestsText', () => {
+	test('counts the requests of the last hour, and the failed ones if any', () => {
+		expect(requestsText({ requests1h: 0, errors1h: 0 })).toBe('');
+		expect(requestsText({ requests1h: 1, errors1h: 0 })).toBe('1 request in the last hour');
+		expect(requestsText({ requests1h: 247, errors1h: 5 })).toBe(
+			'247 requests in the last hour, 5 failed'
+		);
 	});
 });
 

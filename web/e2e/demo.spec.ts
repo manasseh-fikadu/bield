@@ -364,6 +364,7 @@ test('the inference page shows every runner of the demo, and searches and filter
 	);
 	const desktop = machine('Desktop');
 	await expect(desktop.getByText('brightwing:8b', { exact: true })).toBeVisible();
+	await expect(desktop.getByText(/^\d+ requests? in the last hour/).first()).toBeVisible();
 	await expect(desktop.getByText('served over SSH · found', { exact: false })).toBeVisible();
 	await expect(desktop.getByText(':11434', { exact: true })).toBeVisible();
 	await expect(desktop.getByText('ollama.service', { exact: true })).toBeVisible();

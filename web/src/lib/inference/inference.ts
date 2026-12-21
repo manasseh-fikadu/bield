@@ -4,6 +4,7 @@
 // runner's port, process, unit and container out for viewers.
 
 import type { Device, InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
+import { plural } from '#lib/format.js';
 
 /** The runners Bield looks for, as inference.Labels names them. */
 export const runnerNames = [
@@ -149,6 +150,18 @@ export function clientNames(
 		}
 	}
 	return (r, m) => ((machines.get(m.id)?.size ?? 0) > 1 ? `${m.id}@${r.deviceName}` : m.id);
+}
+
+/**
+ * The requests Bield sent a model in the last hour, such as "12 requests in
+ * the last hour, 1 failed", or '' if it sent none.
+ */
+export function requestsText(m: Pick<InferenceModel, 'requests1h' | 'errors1h'>): string {
+	if (!m.requests1h) {
+		return '';
+	}
+	const text = `${plural(m.requests1h, 'request')} in the last hour`;
+	return m.errors1h ? `${text}, ${m.errors1h} failed` : text;
 }
 
 /** The machines with an agent on Windows, where agents don't look for runners yet. */
