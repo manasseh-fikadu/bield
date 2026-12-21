@@ -335,6 +335,7 @@ func TestModels_beats(t *testing.T) {
 		if got := g.Route(req, "qwen3:8b"); got != "laptop:11434 qwen3:8b" {
 			t.Fatalf("route qwen3:8b = %q", got)
 		}
+		changes := opts.Inference.Changes()
 		for range 2 * agents.StaleAfter / time.Minute {
 			time.Sleep(time.Minute)
 			for _, key := range []string{store.HubID, "laptop", "server"} {
@@ -343,6 +344,27 @@ func TestModels_beats(t *testing.T) {
 		}
 		if got := g.Route(req, "qwen3:8b"); got != "laptop:11434 qwen3:8b" {
 			t.Errorf("route qwen3:8b after %v of heartbeats = %q", 2*agents.StaleAfter, got)
+		}
+		if n := opts.Inference.Changes() - changes; n != 0 {
+			t.Errorf("heartbeats with nothing new made %d changes, which each build the table again", n)
+		}
+
+		// Every machine goes quiet, a request finds none, and one is back.
+		time.Sleep(agents.StaleAfter + time.Second)
+		if got := g.Route(req, "qwen3:8b"); got != "" {
+			t.Errorf("route qwen3:8b with every agent quiet = %q, want nowhere", got)
+		}
+		opts.Feed.Poke()
+		// This publishes the snapshot, so the next request builds the table.
+		if rec := serve(g, newRequest(t, http.MethodGet, "/api/inference", laptopIP)); rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/inference = %d", rec.Code)
+		}
+		if rec := serve(g, newRequest(t, http.MethodGet, "/v1/models", phoneIP)); strings.Contains(rec.Body.String(), "qwen3") {
+			t.Errorf("GET /v1/models with every agent quiet = %s", rec.Body)
+		}
+		opts.Inference.Beat("laptop", json.RawMessage(`{"v":1}`), time.Now())
+		if got := g.Route(req, "qwen3:8b"); got != "laptop:11434 qwen3:8b" {
+			t.Errorf("route qwen3:8b once laptop is back = %q", got)
 		}
 	})
 }
