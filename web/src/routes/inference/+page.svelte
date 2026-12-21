@@ -18,8 +18,7 @@
 		parseFilter,
 		requestsText,
 		runnerNames,
-		states,
-		windowsMachines
+		states
 	} from '#lib/inference/inference.js';
 	import { live } from '#lib/live.svelte.js';
 	import type { Tone } from '#lib/status.js';
@@ -104,7 +103,6 @@
 	const total = $derived(list ? counts(list) : { runners: 0, models: 0, loaded: 0 });
 	const name = $derived(list ? clientNames(list) : (_: InferenceRunner, m: InferenceModel) => m.id);
 	const picks = $derived(list ? choices(list) : { machines: [], kinds: [] });
-	const windows = $derived(windowsMachines(live.snapshot?.devices ?? []));
 	const hub = $derived(live.snapshot?.devices.find((d) => d.measuredBy === 'hub'));
 	let installing = $state(false);
 
@@ -142,7 +140,7 @@
 	<Card>
 		<EmptyState title="Bield isn't looking for model runners" icon={Cpu}>
 			Turn on <span class="text-fg">Find local model runners</span> in Settings, and agents 1.7.0 or
-			newer on Linux and macOS look for the runners on their machines.
+			newer look for the runners on their machines.
 			{#if isAdmin(page.data.me)}
 				<div class="mt-3">
 					<a href={`${resolve('/settings')}?tab=inference`} class={buttonClass('primary', 'xs')}>
@@ -153,11 +151,6 @@
 		</EmptyState>
 	</Card>
 {:else}
-	{#if windows.length}
-		<p class="mb-4 text-[12px] leading-5 text-fg-faint">
-			Not yet on Windows: Bield doesn't look for runners on {windows.join(', ')}.
-		</p>
-	{/if}
 	{#if hub && (!hub.agent || installing)}
 		<div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
 			<p class="text-[12px] leading-5 text-fg-faint">
@@ -172,7 +165,7 @@
 		<Card>
 			<EmptyState title="No runners found" icon={Cpu}>
 				Bield looks for {runnerNames.join(', ')} and other OpenAI-compatible servers on the machines with
-				agent 1.7.0 or newer on Linux and macOS.
+				agent 1.7.0 or newer.
 			</EmptyState>
 		</Card>
 	{:else}

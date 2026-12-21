@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { Device, InferenceList, InferenceRunner } from '#lib/api/types.js';
+import type { InferenceList, InferenceRunner } from '#lib/api/types.js';
 import {
 	choices,
 	clientNames,
@@ -9,7 +9,6 @@ import {
 	parseFilter,
 	pickModels,
 	requestsText,
-	windowsMachines,
 	type InferenceFilter
 } from './inference.js';
 
@@ -171,20 +170,6 @@ describe('requestsText', () => {
 		expect(requestsText({ requests1h: 247, errors1h: 5 })).toBe(
 			'247 requests in the last hour, 5 failed'
 		);
-	});
-});
-
-describe('windowsMachines', () => {
-	test('names the Windows machines with an agent', () => {
-		const device = (name: string, os: string, agent: boolean) =>
-			({ name, os, agent: agent ? {} : undefined }) as unknown as Device;
-		expect(
-			windowsMachines([
-				device('Gaming PC', 'windows', true),
-				device('Old PC', 'windows', false),
-				device('Desktop', 'linux', true)
-			])
-		).toEqual(['Gaming PC']);
 	});
 });
 

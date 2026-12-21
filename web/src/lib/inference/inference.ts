@@ -3,7 +3,7 @@
 // pick, grouped by machine, and what the page counts. The hub leaves a
 // runner's port, process, unit and container out for viewers.
 
-import type { Device, InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
+import type { InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
 import { plural } from '#lib/format.js';
 
 /** The runners Bield looks for, as inference.Labels names them. */
@@ -162,11 +162,6 @@ export function requestsText(m: Pick<InferenceModel, 'requests1h' | 'errors1h'>)
 	}
 	const text = `${plural(m.requests1h, 'request')} in the last hour`;
 	return m.errors1h ? `${text}, ${m.errors1h} failed` : text;
-}
-
-/** The machines with an agent on Windows, where agents don't look for runners yet. */
-export function windowsMachines(devices: Device[]): string[] {
-	return devices.filter((d) => d.agent && d.os.toLowerCase() === 'windows').map((d) => d.name);
 }
 
 /** The machines and kinds of runner the filters can pick, in the list's order. */
