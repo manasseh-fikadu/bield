@@ -322,6 +322,12 @@ export interface GeneralSettings {
    */
   publicUrl: string;
   /**
+   * FrameOrigins are the sites, such as http://homeassistant.local:8123,
+   * whose pages may show /embed/map in a frame. No other page of Bield can
+   * be framed.
+   */
+  frameOrigins: string[];
+  /**
    * SetupDone is whether an admin finished or skipped the first-run setup,
    * which the app shows admins until then.
    */
@@ -582,6 +588,11 @@ export interface ChangeSettings {
 export interface ChangeGeneral {
   name?: string;
   publicUrl?: string;
+  /**
+   * FrameOrigins replaces the whole list when it's there, even if it's
+   * empty. Only a person can change it, not an API token.
+   */
+  frameOrigins?: string[];
   setupDone?: boolean;
   /**
    * CheckForUpdates turns the check for a newer release on or off.

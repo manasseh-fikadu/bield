@@ -14,6 +14,8 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - The machine Bield runs on can have an agent to find its model runners, while finding them is turned on. Before, Bield only let an agent there read AI usage ([#223](https://github.com/manasseh-fikadu/bield/issues/223)).
 - The **Inference** page shows Bield's OpenAI-compatible `/v1` address, with a copy button and where to get an API token for it, and how many requests Bield sent each model in the last hour and how many failed. `GET /api/inference` returns the address as `baseUrl` ([#224](https://github.com/manasseh-fikadu/bield/issues/224)).
 
+- Another dashboard, such as Home Assistant, can show the network map in a frame, at `/embed/map`, in a light or a dark theme. An admin lists the sites that may in Settings, General. It's off by default, and no other page can be framed. [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) sets it up ([#221](https://github.com/manasseh-fikadu/bield/issues/221)).
+
 ### Changed
 
 - Bield looks for a newer release every 6 hours, up from twice a day.

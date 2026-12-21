@@ -229,6 +229,10 @@ type GeneralSettings struct {
 	// is used in the links and commands Bield writes, such as the agent's
 	// install command. It's empty to use the address of the request.
 	PublicURL string `json:"publicUrl"`
+	// FrameOrigins are the sites, such as http://homeassistant.local:8123,
+	// whose pages may show /embed/map in a frame. No other page of Bield can
+	// be framed.
+	FrameOrigins []string `json:"frameOrigins"`
 	// SetupDone is whether an admin finished or skipped the first-run setup,
 	// which the app shows admins until then.
 	SetupDone bool `json:"setupDone"`
@@ -405,7 +409,10 @@ type ChangeSettings struct {
 type ChangeGeneral struct {
 	Name      *string `json:"name,omitempty"`
 	PublicURL *string `json:"publicUrl,omitempty"`
-	SetupDone *bool   `json:"setupDone,omitempty"`
+	// FrameOrigins replaces the whole list when it's there, even if it's
+	// empty. Only a person can change it, not an API token.
+	FrameOrigins []string `json:"frameOrigins,omitempty"`
+	SetupDone    *bool    `json:"setupDone,omitempty"`
 	// CheckForUpdates turns the check for a newer release on or off.
 	CheckForUpdates *bool `json:"checkForUpdates,omitempty"`
 }

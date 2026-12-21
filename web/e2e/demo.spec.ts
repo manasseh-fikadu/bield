@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 
 // What every page says when it can't load its data.
@@ -506,3 +508,61 @@ for (const [path, what] of [
 		await expect(page.getByText(`${what} are turned off in this demo`)).toBeVisible();
 	});
 }
+
+test('another site can frame the map if an admin allows it, and nothing else', async ({
+	page,
+	baseURL
+}, info) => {
+	test.skip(info.project.name !== 'desktop', 'both projects would change the same setting');
+
+	// A dashboard on another origin, which frames the page its own path names.
+	const dashboard = createServer((req, res) => {
+		res.setHeader('Content-Type', 'text/html');
+		res.end(`<iframe src="${baseURL}${req.url}" width="400" height="700"></iframe>`);
+	});
+	await new Promise<void>((done) => dashboard.listen(0, '127.0.0.1', done));
+	const site = `http://127.0.0.1:${(dashboard.address() as AddressInfo).port}`;
+	const allow = async (frameOrigins: string[]) => {
+		const res = await page.request.patch('/api/settings', {
+			headers: { 'X-Bield': '1' },
+			data: { general: { frameOrigins } }
+		});
+		expect(res.ok()).toBe(true);
+	};
+	const map = page.frameLocator('iframe');
+	/** Opens the dashboard with a page of Bield's that the browser has to refuse. */
+	const refused = async (path: string) => {
+		const refusal = page.waitForEvent('console', (m) => m.text().includes('frame-ancestors'));
+		await page.goto(site + path);
+		await refusal;
+		await expect(map.getByRole('heading')).toHaveCount(0);
+	};
+
+	try {
+		await refused('/embed/map');
+
+		await allow([site]);
+		await page.emulateMedia({ colorScheme: 'light' });
+		await page.goto(`${site}/embed/map`);
+		await expect(map.getByRole('heading', { name: 'Network' })).toBeVisible();
+		await expect(map.getByRole('link', { name: 'NAS' })).toBeVisible();
+		await expect(map.locator('html')).toHaveAttribute('data-theme', 'light');
+		await expect(map.getByRole('navigation')).toHaveCount(0);
+		// The browser checks who frames Bield only when a page loads, so a link
+		// that stayed in the frame would take the terminal in with it.
+		expect(await map.locator('a').count()).toBeGreaterThan(5);
+		await expect(map.locator('a:not([target="_blank"])')).toHaveCount(0);
+		const opened = page.waitForEvent('popup');
+		await map.getByRole('link', { name: 'NAS' }).click();
+		await expect((await opened).getByRole('heading', { name: 'NAS' }).first()).toBeVisible();
+		await expect(map.getByRole('heading', { name: 'Network' })).toBeVisible();
+
+		await page.goto(`${site}/embed/map?theme=dark`);
+		await expect(map.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await refused('/');
+		await refused('/terminal');
+	} finally {
+		await allow([]);
+		dashboard.close();
+	}
+});
