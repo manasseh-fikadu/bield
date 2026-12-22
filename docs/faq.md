@@ -59,6 +59,20 @@ To see what Bield listens on, run `sudo ss -tlnp | grep bield`. In embedded mode
 
 Use embedded if you aren't sure. It works anywhere, including in a container, and Bield shows up as its own machine. Use host mode when the machine already runs Tailscale and you want Bield to be that machine. [Bield and Tailscale](tailscale.md) has the table.
 
+### Bield's ts.net address doesn't open.
+
+Only devices on your tailnet can open it. If the browser says it can't find the address, or searches the web for it, check these on the device you're browsing from:
+
+1. Tailscale is connected, to the tailnet you logged Bield in to. `tailscale status` should list `bield`.
+2. The device uses Tailscale's DNS, which is what knows the name. On Linux, turn it on with `sudo tailscale set --accept-dns=true`. In the Tailscale app, look for **Use Tailscale DNS** in its settings.
+3. MagicDNS is on in the [DNS settings](https://login.tailscale.com/admin/dns).
+
+If `tailscale ping bield` gets an answer and the page still doesn't load, your tailnet policy may not let the device reach Bield ([Tailnet policy](tailscale.md#tailnet-policy)). The address to open is the `url` in the `bield is running` line of Bield's log.
+
+### The login page at 127.0.0.1:4700 doesn't open.
+
+With Docker, it isn't meant to: `compose.yaml` publishes no ports, so log in with the link in `docker compose logs bield` ([Bield in Docker](docker.md#embedded-mode)). Otherwise, open it on the machine Bield runs on, not on another one. Host mode has no login page.
+
 ### Bield asks me to log in to Tailscale every time it starts.
 
 It forgot its node, which lives in `tailscale/` in the data directory. In Docker that means the container has no volume for `/data`, or a different one each time. Use the volume in `compose.yaml`. With the install script, check that `/var/lib/bield` survives.
