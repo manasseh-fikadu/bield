@@ -370,12 +370,41 @@ type threadsReport struct {
 	LeftOut int `json:"leftOut"`
 }
 
+// PowerShell expands short names such as RUNNER~1 before hashing a log's path.
+// Look for the checkpoints the agent wrote rather than guessing their names.
+func sessionCheckpoints(t *testing.T, home string) []string {
+	t.Helper()
+	dir := filepath.Join(home, "sessions-v1")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		t.Error(err)
+	}
+	var files []string
+	for _, entry := range entries {
+		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".xml" {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return files
+}
+
 // Restart the real agent against the same settings file. Two logs contribute to one
 // total. A partial line and a bad timestamp shouldn't invalidate the other log.
 func TestPowerShellSessionRestart(t *testing.T) {
 	t.Parallel()
 	m := newPSMachine(t)
 	home := t.TempDir()
+	if runtime.GOOS == "windows" {
+		// Give the settings folder one rule that reaches files and subfolders,
+		// independent of the runner's temporary directory permissions.
+		powerShellOut(t.Context(), t, `$ErrorActionPreference = 'Stop'
+$dir = Get-Item -LiteralPath `+agent.PowerShellQuote(home)+`
+$acl = New-Object Security.AccessControl.DirectorySecurity
+$acl.SetAccessRuleProtection($true, $false)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $me, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+$dir.SetAccessControl($acl)`)
+	}
 	conf := filepath.Join(home, "env")
 	writeFile(t, conf, "SESSIONS_DAYS=36500\n")
 	file := claudeFile(home)
@@ -383,13 +412,6 @@ func TestPowerShellSessionRestart(t *testing.T) {
 	writeFile(t, file, line("first", 11)+claudeLine("bad", "model", "invalid", 1, 0, 0, 3)+strings.TrimSuffix(line("next", 13), "\n"))
 	other := filepath.Join(filepath.Dir(file), "other.jsonl")
 	writeFile(t, other, line("other", 17))
-	checkpoints := func() []string {
-		names, err := filepath.Glob(filepath.Join(home, "sessions-v1", "*.xml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return names
-	}
 	run := func(name string, want int64) {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -411,7 +433,7 @@ func TestPowerShellSessionRestart(t *testing.T) {
 			t.Cleanup(hub.Close)
 			m.loop(t, hub.URL, "BIELD_AGENT_CONF="+conf, "BIELD_SESSION_HOMES="+home)
 			if want == 0 {
-				waitUntil(t, "Watch off", func() bool { return len(checkpoints()) == 0 })
+				waitUntil(t, "Watch off", func() bool { return len(sessionCheckpoints(t, home)) == 0 })
 				return
 			}
 			waitUntil(t, "usage", func() bool { mu.Lock(); defer mu.Unlock(); return report != nil })
@@ -424,7 +446,7 @@ func TestPowerShellSessionRestart(t *testing.T) {
 		})
 	}
 	run("initial", 28)
-	files := checkpoints()
+	files := sessionCheckpoints(t, home)
 	if len(files) != 2 {
 		t.Fatalf("got %d checkpoints", len(files))
 	}
@@ -453,10 +475,15 @@ func TestPowerShellSessionRestart(t *testing.T) {
 		check := `$ErrorActionPreference = 'Stop'
 $dir = ` + agent.PowerShellQuote(home) + `
 $cache = Join-Path $dir 'sessions-v1'
-if ((Get-Acl -LiteralPath $cache).AreAccessRulesProtected) { throw 'inheritance disabled' }
-$envAcl = (Get-Acl -LiteralPath (Join-Path $dir 'env')).GetSecurityDescriptorSddlForm('Access')
-foreach ($file in Get-ChildItem -LiteralPath $cache -Filter '*.xml') {
-  if ($file.GetAccessControl().GetSecurityDescriptorSddlForm('Access') -ne $envAcl) { throw 'different checkpoint ACL' }
+$files = @(Get-ChildItem -LiteralPath $cache -Filter '*.xml')
+if ($files.Count -ne 2) { throw 'expected two checkpoints after resume' }
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+foreach ($path in @($cache, (Join-Path $dir 'env')) + $files.FullName) {
+  $acl = Get-Acl -LiteralPath $path
+  $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+  if ($acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or -not $rules[0].IsInherited -or
+      $rules[0].IdentityReference -ne $me -or $rules[0].AccessControlType -ne 'Allow' -or
+      $rules[0].FileSystemRights -ne 'FullControl') { throw "unexpected inherited permissions on $path" }
 }`
 		powerShellOut(t.Context(), t, check)
 	}
@@ -494,7 +521,6 @@ func TestPowerShellCodingOffDuringRound(t *testing.T) {
 			writeFile(t, conf, "SESSIONS_DAYS=36500\n")
 			file := claudeFile(home)
 			writeFile(t, file, claudeLine("first", "model", "2026-11-06T21:00:00Z", 11, 0, 0, 5))
-			checkpoint := filepath.Join(home, "sessions-v1", sha([]byte("36500/claude/"+file))+".xml")
 			both := func(state string) bool {
 				for _, reader := range []string{"sessions", "threads"} {
 					if _, err := os.Stat(filepath.Join(home, reader+state)); err != nil {
@@ -513,8 +539,8 @@ func TestPowerShellCodingOffDuringRound(t *testing.T) {
 					return
 				}
 				if !both(".stopped") {
-					if _, err := os.Stat(checkpoint); err != nil {
-						t.Error(err)
+					if n := len(sessionCheckpoints(t, home)); n != 1 {
+						t.Errorf("got %d checkpoints before stopping, want one", n)
 					}
 				}
 				w.WriteHeader(status)
@@ -523,7 +549,7 @@ func TestPowerShellCodingOffDuringRound(t *testing.T) {
 			t.Cleanup(hub.Close)
 			m.loop(t, hub.URL, "BIELD_AGENT_CONF="+conf, "BIELD_SESSION_HOMES="+home, "BIELD_TEST_PAUSE_CODING="+home)
 			waitUntil(t, "both readers to stop", func() bool { return both(".stopped") })
-			waitUntil(t, "checkpoint removal", func() bool { _, err := os.Stat(checkpoint); return os.IsNotExist(err) })
+			waitUntil(t, "checkpoint removal", func() bool { return len(sessionCheckpoints(t, home)) == 0 })
 		})
 	}
 }
