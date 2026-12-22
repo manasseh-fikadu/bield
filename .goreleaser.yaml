@@ -37,6 +37,10 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
+# The release workflow attests the images listed in it.
+docker_digest:
+  name_template: digests.txt
+
 dockers_v2:
   - images: [ghcr.io/manasseh-fikadu/bield]
     dockerfile: Dockerfile
@@ -124,4 +128,4 @@ release:
     docker pull ghcr.io/manasseh-fikadu/bield:{{ .Version }}
     ```
 
-    Verify a download with `sha256sum --check --ignore-missing checksums.txt`. To upgrade or roll back, see [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md).
+    Verify a download with `sha256sum --check --ignore-missing checksums.txt`. To check that it was built from this repository, see [Checking where a release came from](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/install.md#checking-where-a-release-came-from). To upgrade or roll back, see [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md).
