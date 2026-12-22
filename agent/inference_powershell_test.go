@@ -72,19 +72,14 @@ func (m *psMachine) calls(t *testing.T) int {
 	return strings.Count(readFakeLog(t, filepath.Join(m.root, "calls.txt")), "\n")
 }
 
-// readFakeLog reads a log of testdata/windows.ps1, or returns "" if there's none yet. It retries
-// because Add-Content in Windows PowerShell keeps others from reading the file while it writes.
+// readFakeLog reads a log of testdata/windows.ps1, or returns "" if there's none yet.
 func readFakeLog(t *testing.T, path string) string {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		b, err := os.ReadFile(path) //nolint:gosec // G304: the fake's log in a temp dir.
-		if err == nil || errors.Is(err, fs.ErrNotExist) {
-			return string(b)
-		}
-		if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the fake's log in a temp dir.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
+	return string(b)
 }
 
 func (m *psMachine) print(t *testing.T) (inferenceReport, string) {
