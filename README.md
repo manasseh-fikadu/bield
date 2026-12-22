@@ -63,11 +63,13 @@ docker compose logs bield    # open the link in it, to log Bield in to Tailscale
 curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.sh | sudo bash
 ```
 
-Then open <http://127.0.0.1:4700> on that machine, and log Bield in to Tailscale. To skip the login, give the command or the `.env` file an [auth key](https://tailscale.com/kb/1085/auth-keys) as `TS_AUTHKEY`.
+Then open <http://127.0.0.1:4700> on that machine, and log Bield in to Tailscale. With Docker, that address doesn't open, so use the link in the log.
 
-**On a Mac, or Linux without systemd**, download the [release archive](https://github.com/manasseh-fikadu/bield/releases) for your system, check it against `checksums.txt`, and run `./bield serve`.
+**On a Mac, or Linux without systemd**, download the [release archive](https://github.com/manasseh-fikadu/bield/releases) for your system, check it against `checksums.txt`, and run `./bield serve`. Then log in at <http://127.0.0.1:4700>, as above.
 
-After that, Bield is at `https://bield.<your-tailnet>.ts.net` (plain `http://` until you turn on HTTPS certificates for the tailnet), and whoever logged it in is its first admin. With an auth key for a tagged node, nobody owns it, so set `BIELD_ADMINS` too. Its machines are there already. Next:
+To skip the login, give the command, or the `.env` file next to `compose.yaml`, an [auth key](https://tailscale.com/kb/1085/auth-keys) as `TS_AUTHKEY`.
+
+After that, Bield is at `https://bield.<your-tailnet>.ts.net` (plain `http://` until you turn on HTTPS certificates for the tailnet). Open it on a device that's connected to the same tailnet ([if it doesn't open](docs/faq.md#bields-tsnet-address-doesnt-open)). Whoever logged it in is its first admin. With an auth key for a tagged node, nobody owns it, so set `BIELD_ADMINS` too. Its machines are there already. Next:
 
 1. Open a machine, and **Install the agent** for its CPU, memory and disk.
 2. **Set up SSH** on it, for the terminal, the files and Docker.
