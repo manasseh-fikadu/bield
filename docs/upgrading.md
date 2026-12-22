@@ -79,6 +79,18 @@ docker compose up -d
 
 The volume is called `<project>_bield-data`; `docker volume ls` shows it.
 
+## Trying a release candidate
+
+Before a release with new features, there's a release candidate, such as `v0.13.0-rc.1`, on the [releases page](https://github.com/manasseh-fikadu/bield/releases). Bield never offers one as an update, so you pick it yourself:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.sh | sudo BIELD_VERSION=v0.13.0-rc.1 bash
+```
+
+In Docker, [save a backup](#backing-up), and then set the image to `ghcr.io/manasseh-fikadu/bield:0.13.0-rc.1`. `latest` stays on the last full release.
+
+Bield offers the full release as an update once it's out. To go back to the version you had, see [Rolling back](#rolling-back). [Tell us](https://github.com/manasseh-fikadu/bield/issues/new/choose) if something doesn't work.
+
 ## Rolling back
 
 Going back to an older version takes two things, since the older Bield can't read a database that a newer one has changed: the older binary, and a copy of the database from before the upgrade. Anything Bield recorded after the upgrade is lost with it: the history, the alerts and any changes in the activity log.
