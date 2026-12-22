@@ -27,6 +27,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
 - The Agents page shows the version of an agent on the machine Bield runs on, with buttons to update and revoke it, and the install dialog there says when the agent is reporting instead of waiting forever ([#238](https://github.com/manasseh-fikadu/bield/issues/238)).
+- The Files page opens on a machine whose home folder is `/`, such as a NAS or a chrooted SFTP server, instead of showing "Internal Error". A home folder of `/srv`, `/opt` or `/tmp` had the same problem ([#251](https://github.com/manasseh-fikadu/bield/issues/251)).
 
 ## 0.11.0 - 2026-12-17
 
