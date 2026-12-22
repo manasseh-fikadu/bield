@@ -31,13 +31,27 @@ func init() {
 	}
 }
 
-// guard refuses to touch p if the system depends on it: a folder in
-// protected, the user's home, or a folder above it.
+// guard refuses to touch p if the system depends on it, following links.
 func (r *Remote) guard(p, verb string) error {
 	resolved, err := r.sftp.RealPath(p)
 	if err != nil {
 		resolved = p
 	}
+	return r.refuse(p, resolved, verb)
+}
+
+// guardLink refuses to unlink p if the system depends on the name itself,
+// without following it. Some system folders are links: /bin, /lib and /sbin
+// to /usr on most Linux distributions, and /etc, /tmp and /var to /private
+// on macOS. Removing one of those takes the machine down as surely as
+// removing the folder.
+func (r *Remote) guardLink(p, verb string) error {
+	return r.refuse(p, p, verb)
+}
+
+// refuse is the check behind guard and guardLink: p, or what it resolves to,
+// is a folder in protected, the user's home, or a folder above it.
+func (r *Remote) refuse(p, resolved, verb string) error {
 	if r.sftp.Windows {
 		return r.windowsGuard(p, resolved, verb)
 	}
@@ -357,6 +371,9 @@ func (r *Remote) Delete(ctx context.Context, paths []string) (Bulk, error) {
 			return "", fsError(err, p)
 		}
 		if !fi.IsDir() {
+			if err := r.guardLink(p, "delete"); err != nil {
+				return "", err
+			}
 			// Unlinking never follows a link.
 			return p, fsError(r.sftp.Remove(p), p)
 		}

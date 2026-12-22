@@ -260,7 +260,9 @@ func TestRemote_Delete_protected(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t, "sh")
 	r := m.open(t)
-	for _, p := range []string{"/", "/etc", "/usr/bin", "/tmp", m.home, filepath.Dir(m.home)} {
+	// /bin is a link to /usr/bin on most Linux distributions, and /etc and
+	// /tmp are links to /private on macOS: deleting the link is refused too.
+	for _, p := range []string{"/", "/bin", "/etc", "/usr/bin", "/tmp", m.home, filepath.Dir(m.home)} {
 		_, err := r.Delete(t.Context(), []string{p})
 		if status(err) != 400 || !strings.Contains(err.Error(), "the system depends on it") {
 			t.Errorf("Delete(%q) = %v, want a refusal", p, err)
@@ -274,6 +276,18 @@ func TestRemote_Delete_protected(t *testing.T) {
 	}
 	if _, err := r.Rename("/etc", "etc2"); status(err) != 400 {
 		t.Errorf("Rename(/etc) = %v, want a refusal", err)
+	}
+	// A link of one's own to a system folder is only a link, and deleting
+	// it leaves the folder alone.
+	link := filepath.Join(m.home, "etc")
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.Delete(t.Context(), []string{link}); err != nil || res.Done != 1 {
+		t.Errorf("Delete(a link to /etc) = %+v, %v", res, err)
+	}
+	if _, err := os.Lstat(link); err == nil {
+		t.Error("the link to /etc is still there")
 	}
 	// Several at once report each one that was refused.
 	ok := m.write(t, "ok", "")
