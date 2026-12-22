@@ -37,6 +37,10 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
+# The release workflow attests the images listed in it.
+docker_digest:
+  name_template: digests.txt
+
 dockers_v2:
   - images: [ghcr.io/manasseh-fikadu/bield]
     dockerfile: Dockerfile
@@ -83,9 +87,13 @@ changelog:
 release:
   # A tag like v0.1.0-rc.1 is a pre-release.
   prerelease: auto
-  # Written by hand for v0.4.0, and above the generated changelog. Rewrite the
-  # lists for the next release, since they say what was run for this one.
+  # Above the generated changelog. A release candidate gets the short text. The
+  # rest is written by hand for each release, since it says what was run for it.
   header: |
+    {{ if .Prerelease }}This is a release candidate for Bield {{ .Major }}.{{ .Minor }}.{{ .Patch }}, for trying it before it's released. **Unreleased** in the [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) says what's new. Bield doesn't offer it as an update, and [Trying a release candidate](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#trying-a-release-candidate) says how to install it and go back.
+
+    If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your tailnet is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
     This release adds local inference ([#176](https://github.com/manasseh-fikadu/bield/issues/176)): Bield finds the model runners on your machines, such as Ollama, vLLM and llama.cpp's server, and serves their models at one OpenAI-compatible address. It also adds sign-in with OpenID Connect, AI usage and threads on Windows, HTTPS with your own certificate, and the network map in another dashboard.
@@ -113,6 +121,7 @@ release:
     - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    {{- end }}
   footer: |
     ## Install
 
@@ -124,4 +133,4 @@ release:
     docker pull ghcr.io/manasseh-fikadu/bield:{{ .Version }}
     ```
 
-    Verify a download with `sha256sum --check --ignore-missing checksums.txt`. To upgrade or roll back, see [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md).
+    Verify a download with `sha256sum --check --ignore-missing checksums.txt`. To check that it was built from this repository, see [Checking where a release came from](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/install.md#checking-where-a-release-came-from). To upgrade or roll back, see [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md).

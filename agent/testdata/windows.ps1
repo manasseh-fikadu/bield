@@ -83,10 +83,14 @@ function Get-CimInstance {
   }
 }
 
+# In Windows PowerShell, Add-Content fails while a test reads the file, and keeps tests from reading
+# it while it writes.
+function Add-FakeLog([string]$Path, [string]$Line) { [IO.File]::AppendAllText($Path, "$Line`n") }
+
 function Get-NetTCPConnection {
   param([string]$State)
   if (-not $env:BIELD_TEST_LISTEN) { throw 'No MSFT_NetTCPConnection objects found' }
-  if ($env:BIELD_TEST_CALLS) { Add-Content -LiteralPath $env:BIELD_TEST_CALLS -Value $State }
+  if ($env:BIELD_TEST_CALLS) { Add-FakeLog $env:BIELD_TEST_CALLS $State }
   foreach ($l in @(Get-Content -LiteralPath $env:BIELD_TEST_LISTEN)) {
     $f = $l -split ' '
     if ($f.Count -lt 3) { continue }
@@ -105,7 +109,7 @@ function Invoke-CimMethod {
     }
   }
   if ($env:BIELD_TEST_OWNERS) {
-    Add-Content -LiteralPath $env:BIELD_TEST_OWNERS -Value $InputObject.ProcessId
+    Add-FakeLog $env:BIELD_TEST_OWNERS $InputObject.ProcessId
     if ($InputObject.ProcessId -eq 101) {
       while (Test-Path -LiteralPath "$env:BIELD_TEST_OWNERS.block") { Start-Sleep -Milliseconds 50 }
       if ($InputObject.CreationDate.Second -eq 2) { return [pscustomobject]@{ ReturnValue = 0; User = 'bob' } }
