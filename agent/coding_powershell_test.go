@@ -3,6 +3,7 @@
 package agent_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/manasseh-fikadu/bield/agent"
+	"github.com/manasseh-fikadu/bield/internal/threads"
 )
 
 // Both agents must agree with the same hand-checked examples, including forked sessions,
@@ -34,6 +36,21 @@ func TestPowerShellSessions(t *testing.T) {
 			}
 			checkGolden(t, name, string(out))
 		})
+	}
+}
+
+func TestPowerShellSessionHomes(t *testing.T) {
+	t.Parallel()
+	a, b := t.TempDir(), filepath.Join(t.TempDir(), "Demo User")
+	writeFile(t, claudeFile(a), claudeLine("one", "model", "2026-11-06T21:00:00Z", 11, 0, 0, 1))
+	writeFile(t, claudeFile(b), claudeLine("two", "model", "2026-11-06T21:00:00Z", 13, 0, 0, 1))
+	env := []string{"BIELD_SESSION_HOMES=" + a + "; relative-profile; " + b + " ;", "SESSIONS_DAYS=36500"}
+	out, stderr, code := runPowerShell(t.Context(), t, powerShell(t), true, env, "-SessionsPrint")
+	if code != 0 || strings.Count(stderr, "BIELD_SESSION_HOMES") != 1 || strings.Contains(stderr, "relative-profile") {
+		t.Fatalf("want one warning without the path, got %d: %s", code, stderr)
+	}
+	if p := parsePayload(t, out); len(p.Usage) != 1 || p.Usage[0].In != 24 {
+		t.Fatalf("want both profiles: %s", out)
 	}
 }
 
@@ -105,6 +122,99 @@ func TestPowerShellThreads(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Codex keeps one append handle for the life of the rollout. On NTFS a directory
+// listing can still show the previous size and write time after a buffered write.
+func TestPowerShellOpenRollout(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("uses a real Windows writer lock and an open rollout")
+	}
+	t.Parallel()
+	m := newPSMachine(t)
+	const id = "019c1000-0000-7000-8000-000000000001"
+	dir := filepath.Join(m.root, ".codex")
+	lock := filepath.Join(dir, "thread-writer-locks", id+".lock")
+	writeFile(t, lock, "")
+	holder, err := os.Open(lock) //nolint:gosec // G304: a lock the test made in a temp dir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	log := filepath.Join(dir, "sessions", "rollout-test-"+id+".jsonl")
+	writeFile(t, log, "")
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // G304: a rollout the test made in a temp dir.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	writer := bufio.NewWriter(f)
+	appendTurn := func(event string, tokens int) {
+		t.Helper()
+		fmt.Fprintf(writer, `{"timestamp":"2026-11-06T17:00:05Z","type":"event_msg","payload":{"type":"%s"}}
+{"timestamp":"2026-11-06T17:00:06Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":%d,"output_tokens":1}}}}
+`, event, tokens)
+		if err := writer.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fmt.Fprintf(writer, `{"timestamp":"2026-11-06T17:00:00Z","type":"session_meta","payload":{"id":"%s","cwd":"shop"}}
+{"timestamp":"2026-11-06T17:00:01Z","type":"turn_context","payload":{"model":"gpt-5"}}
+`, id)
+	appendTurn("task_started", 11)
+	// Publish the initial length. A second Sync would also refresh the directory entry.
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var input, activity int64
+	var state string
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/agent/heartbeat":
+			var beat struct{ Threads threads.Beat }
+			if err := json.NewDecoder(r.Body).Decode(&beat); err != nil {
+				t.Error(err)
+			} else if len(beat.Threads.List) == 1 {
+				entry := beat.Threads.List[0]
+				state, activity = entry.State, entry.At
+			}
+			fmt.Fprint(w, `{"coding":{"enabled":true}}`)
+		case "/api/agent/sessions":
+			var p payload
+			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+				t.Error(err)
+			} else if len(p.Usage) == 1 {
+				input = p.Usage[0].In
+			}
+		}
+	}))
+	defer hub.Close()
+	m.loop(t, hub.URL, "BIELD_SESSION_HOMES="+m.root, "BIELD_TEST_CODEX="+strconv.Itoa(os.Getpid()),
+		"SESSIONS_DAYS=36500", "SESSIONS_INTERVAL=1", "THREADS_INTERVAL=1")
+	wait := func(want int64, status string, after int64) int64 {
+		t.Helper()
+		defer func() {
+			if t.Failed() {
+				mu.Lock()
+				defer mu.Unlock()
+				t.Logf("last input=%d state=%q activity=%d, want %d %q after %d", input, state, activity, want, status, after)
+			}
+		}()
+		var at int64
+		waitUntil(t, status+" thread and usage", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			at = activity
+			return input == want && state == status && at > after
+		})
+		return at
+	}
+	first := wait(11, "working", 0)
+	appendTurn("task_complete", 13)
+	wait(24, "idle", first)
 }
 
 // A title far back in a large log should not decide the current title. The first record

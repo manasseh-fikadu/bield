@@ -853,8 +853,7 @@ function Invoke-InferenceRound([string]$Url, [string]$Key, [bool]$Want, [string]
 # Coding sessions and live threads use the same homes. The installed task runs as SYSTEM, so
 # an administrator names the profiles to read. Never guess by walking every Windows account.
 function Get-CodingRoots($Options) {
-  foreach ($profileDir in ($Options.BIELD_SESSION_HOMES -split ';')) {
-    if (-not $profileDir) { continue }
+  foreach ($profileDir in $Options.Homes) {
     foreach ($tool in 'claude', 'codex') {
       $dir = [IO.Path]::Combine($profileDir, ".$tool")
       if ($profileDir -eq $HOME) {
@@ -1241,6 +1240,9 @@ function Get-SessionReport($Options, $Cache, $Progress) {
   $files = foreach ($root in Get-CodingRoots $Options) {
     $tools[$root.Tool] = [ordered]@{ tool = $root.Tool; status = 'ok' }
     foreach ($f in Get-CodingFiles $root.Logs.FullName '*.jsonl' -Recurse) {
+      # NTFS directory entries can lag behind an open writer. Refresh before
+      # checking the cutoff or deciding that the reader has caught up.
+      $f.Refresh()
       if ($f.LastWriteTimeUtc -lt $cut) { continue }
       $name = (Get-ReportHash ([Text.Encoding]::UTF8.GetBytes("$($Options.SESSIONS_DAYS)/$($root.Tool)/$($f.FullName)"))) + '.xml'
       if ($states.ContainsKey($name)) { continue }
@@ -1471,6 +1473,8 @@ function Get-ThreadReport($Options, $Cache) {
       # Keep titles only for open threads. A new writer might have a title earlier
       # in the index, so start over if the set of writers changes.
       foreach ($index in Get-CodingFiles $root.Dir 'session_index.jsonl') {
+        $index.Refresh()
+        if (-not $index.Exists) { continue }
         $writers = ($owners.Keys | Sort-Object) -join ','
         $cursor = $Cache[$index.FullName]
         if (-not $cursor -or $cursor.Writers -ne $writers -or (Test-CodingReset $index $cursor)) {
@@ -1491,6 +1495,8 @@ function Get-ThreadReport($Options, $Cache) {
       if ($tool -eq 'codex') { $id = $id -replace '^rollout-.*-(.{36})$', '$1' }
       $owner = $owners[$id]
       if (-not $owner -or $id -notmatch '^[a-z0-9_.-]{1,128}$' -or $live["$tool/$id"]) { continue }
+      $log.Refresh()
+      if (-not $log.Exists) { continue }
       $proc = $owner.Process
       $session = $owner.Session
       $t = $Cache["$tool/$id"]
@@ -1734,6 +1740,16 @@ if ($Mode -eq 'loop' -and [IO.File]::Exists($Conf)) {
   }
 }
 if (-not $Settings.BIELD_SESSION_HOMES) { $Settings.BIELD_SESSION_HOMES = $HOME }
+# Both readers use the same profiles. Warn once at startup, without logging a user's path.
+$Settings.Homes = @(foreach ($entry in ($Settings.BIELD_SESSION_HOMES -split ';')) {
+  $path = $entry.Trim()
+  if (-not $path) { continue }
+  if (-not [IO.Path]::IsPathRooted($path) -or ($env:OS -eq 'Windows_NT' -and $path -notmatch '^[a-z]:[\\/]')) {
+    Write-Log 'sessions: skipped an entry in BIELD_SESSION_HOMES. Use an absolute local path for each profile.'
+    continue
+  }
+  $path
+})
 $defaults = @{ INTERVAL = 15; INFERENCE_INTERVAL = 60; SESSIONS_DAYS = 90; SESSIONS_INTERVAL = 60; THREADS_INTERVAL = 15 }
 foreach ($k in $defaults.Keys) {
   $n = 0
