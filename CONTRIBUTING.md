@@ -69,16 +69,26 @@ The Go server doesn't reload on changes, so restart `make dev` after editing Go 
 
 ## Releases
 
-A release is a tag. When `main` is green, push one:
+Pull requests go to `main`, and a release is a tag on it. There's no release branch.
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+A release with new features, such as 0.13.0, is a candidate first. Aim for one about every two weeks. A release with only small fixes, such as 0.12.1, can skip the candidate.
 
-The [Release workflow](.github/workflows/release.yml) then runs GoReleaser (`.goreleaser.yaml`), which builds the web app and the binary for Linux and macOS on amd64 and arm64, publishes the archives, `checksums.txt` and a changelog as a GitHub release, and pushes the Docker image to `ghcr.io/manasseh-fikadu/bield`. A tag with a suffix, such as `v0.1.0-rc.1`, is a pre-release, which doesn't move the image's `latest` tag.
+1. When `main` is green, tag a candidate. Leave the changes under Unreleased in `CHANGELOG.md`:
 
-The changelog is made from the commit subjects since the last tag, grouped as features (`feat:`), fixes (`fix:`) and performance (`perf:`), then the rest. `docs:`, `test:`, `chore:`, `ci:` and `style:` commits are left out, so write a subject that makes sense to someone who only reads the changelog.
+   ```sh
+   git tag v0.13.0-rc.1
+   git push origin v0.13.0-rc.1
+   ```
+
+2. Run it on a real tailnet for 2 or 3 days. Fixes go to `main` as usual, and then `-rc.2` if they need another try.
+3. Open a `chore: prepare v0.13.0` pull request that renames Unreleased in `CHANGELOG.md` and rewrites `release.header` in `.goreleaser.yaml`. Merge it only when you're about to release, because the website's changelog page is published from `main`.
+4. When `main` is green again, tag that commit `v0.13.0` and push the tag.
+
+Only admins of the repository can push a `v*` tag.
+
+The [Release workflow](.github/workflows/release.yml) then runs GoReleaser (`.goreleaser.yaml`), which builds the web app and the binary for Linux and macOS on amd64 and arm64, publishes the archives, `checksums.txt` and a changelog as a GitHub release, and pushes the Docker image to `ghcr.io/manasseh-fikadu/bield`. A tag with a suffix, such as `v0.13.0-rc.1`, is a pre-release: it gets short notes of its own, it doesn't move the image's `latest` tag, and Bield doesn't offer it as an update.
+
+The changelog is made from the commit subjects since the last release that isn't a candidate, grouped as features (`feat:`), fixes (`fix:`) and performance (`perf:`), then the rest. `docs:`, `test:`, `chore:`, `ci:` and `style:` commits are left out, so write a subject that makes sense to someone who only reads the changelog.
 
 The `Release build` job in CI runs the same GoReleaser build without publishing, and starts the image it makes, so a change that breaks the release fails the pull request. To do the same on your machine, install [GoReleaser](https://goreleaser.com/install/), Docker and Bun, and run:
 

@@ -121,3 +121,14 @@ tar -xzf bield_0.1.0_linux_amd64.tar.gz
 ```
 
 Nothing keeps it running for you, so use your system's service manager, such as a launchd job on macOS. Bield measures the machine it runs on only on Linux. On macOS it still manages the tailnet, and other machines report their metrics with [the agent](../agent).
+
+## Checking where a release came from
+
+`checksums.txt` shows that a download arrived whole. To check that this repository's release workflow built it, use a recent [GitHub CLI](https://cli.github.com), logged in. It works for releases after 0.12.0:
+
+```sh
+gh attestation verify bield_0.13.0_linux_amd64.tar.gz --repo manasseh-fikadu/bield
+gh attestation verify oci://ghcr.io/manasseh-fikadu/bield:0.13.0 --repo manasseh-fikadu/bield
+```
+
+The install script checks `checksums.txt` but not this, since most servers don't have the GitHub CLI.
