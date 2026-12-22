@@ -149,7 +149,12 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			},
 			Logger: logger,
 		}), setupLn)
-		logger.Info("serving the setup page", "url", setupURL)
+		if cfg.Installed == config.InstalledDocker && loopback(setupLn.Addr()) {
+			// Nothing outside the container can open the container's loopback.
+			setupURL = ""
+		} else {
+			logger.Info("serving the setup page", "url", setupURL)
+		}
 		if !loopback(setupLn.Addr()) {
 			logger.Warn("other machines can reach the setup page, and until Bield is logged in, anyone who opens it "+
 				"can add Bield to their own tailnet; listen on 127.0.0.1 (in a container, publish the port on "+
@@ -516,7 +521,8 @@ func addFirstAdmins(ctx context.Context, st *store.Store, tn tailnet.Tailnet, ad
 }
 
 // announceLogin logs the login URL each time Tailscale makes a new one, until
-// the node is on the tailnet.
+// the node is on the tailnet. setupURL is empty if nobody can open the setup
+// page.
 func announceLogin(ctx context.Context, tn tailnet.Tailnet, setupURL string, logger *slog.Logger) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -528,8 +534,12 @@ func announceLogin(ctx context.Context, tn tailnet.Tailnet, setupURL string, log
 			}
 			if st.LoginURL != "" && st.LoginURL != last {
 				last = st.LoginURL
-				logger.Info("log Bield in to your tailnet with the setup page or the login URL",
-					"setup_page", setupURL, "login_url", st.LoginURL)
+				if setupURL == "" {
+					logger.Info("log Bield in to your tailnet with the login URL", "login_url", st.LoginURL)
+				} else {
+					logger.Info("log Bield in to your tailnet with the setup page or the login URL",
+						"setup_page", setupURL, "login_url", st.LoginURL)
+				}
 			}
 		}
 		select {

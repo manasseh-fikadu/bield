@@ -27,6 +27,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
 - The Agents page shows the version of an agent on the machine Bield runs on, with buttons to update and revoke it, and the install dialog there says when the agent is reporting instead of waiting forever ([#238](https://github.com/manasseh-fikadu/bield/issues/238)).
+- In Docker, Bield's log no longer points to the setup page at `http://127.0.0.1:4700`, which doesn't open from outside the container. It gives only the login link, unless you set `BIELD_SETUP_LISTEN` to publish the page ([#252](https://github.com/manasseh-fikadu/bield/issues/252)).
 
 ## 0.11.0 - 2026-12-17
 
