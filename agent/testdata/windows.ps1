@@ -143,7 +143,7 @@ if ($env:BIELD_TEST_PAUSE_CODING) {
       foreach ($reader in 'sessions','threads') {
         if ($InputObject.Contains($reader)) {
           $path = Join-Path $env:BIELD_TEST_PAUSE_CODING $reader
-          [IO.File]::WriteAllText("$path.started", '')
+          [IO.File]::WriteAllText("$path.started", [string][Threading.Thread]::CurrentThread.Priority)
           try { Start-Sleep -Seconds 60 } finally { [IO.File]::WriteAllText("$path.stopped", '') }
         }
       }

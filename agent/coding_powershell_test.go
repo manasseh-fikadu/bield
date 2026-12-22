@@ -549,6 +549,12 @@ func TestPowerShellCodingOffDuringRound(t *testing.T) {
 			t.Cleanup(hub.Close)
 			m.loop(t, hub.URL, "BIELD_AGENT_CONF="+conf, "BIELD_SESSION_HOMES="+home, "BIELD_TEST_PAUSE_CODING="+home)
 			waitUntil(t, "both readers to stop", func() bool { return both(".stopped") })
+			for _, reader := range []string{"sessions", "threads"} {
+				b, err := os.ReadFile(filepath.Join(home, reader+".started")) //nolint:gosec // G304: the fake's file in a temp dir.
+				if err != nil || string(b) != "BelowNormal" {
+					t.Errorf("the %s reader ran at priority %q, want BelowNormal: %v", reader, b, err)
+				}
+			}
 			waitUntil(t, "checkpoint removal", func() bool { return len(sessionCheckpoints(t, home)) == 0 })
 		})
 	}

@@ -888,7 +888,6 @@ function Get-InferenceReport {
 # hub asked for it (Want), but never again one the hub refused, which only a change can fix.
 # Returns what the main loop keeps of it.
 function Invoke-InferenceRound([string]$Url, [string]$Key, [bool]$Want, [string]$Sent, [string]$Refused) {
-  try { [Threading.Thread]::CurrentThread.Priority = [Threading.ThreadPriority]::BelowNormal } catch { }
   $out = @{ Sent = $Sent; Refused = $Refused; ClearWant = $false; Backoff = $false }
   $body = [Text.Encoding]::UTF8.GetBytes((Get-InferenceReport))
   $hash = Get-ReportHash $body
@@ -1756,7 +1755,8 @@ function Start-AgentRound($Reader, $Seconds) {
     sessions { $call = 'Invoke-SessionRound'; $arguments += @($Settings, $Reader.Cache) }
     threads { $call = 'Invoke-ThreadRound'; $arguments += @($Settings, $Reader.Cache, $Reader.Want, $Reader.Sent) }
   }
-  [void]$ps.AddScript('$ErrorActionPreference = ''Stop''; ' + $call + ' @args')
+  $low = 'try { [Threading.Thread]::CurrentThread.Priority = [Threading.ThreadPriority]::BelowNormal } catch { }; '
+  [void]$ps.AddScript('$ErrorActionPreference = ''Stop''; ' + $low + $call + ' @args')
   foreach ($x in $arguments) { [void]$ps.AddArgument($x) }
   $Reader.Job = @{ PS = $ps; Handle = $ps.BeginInvoke(); Runspace = $null }
 }
