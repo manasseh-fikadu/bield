@@ -43,6 +43,10 @@ function Get-CimInstance {
       if ($n -gt 1) { & $perf 'newproc#2' 300 2000000 1048576 }
     }
     'Win32_Process' {
+      $born = [datetime]::FromFileTimeUtc(10000000)
+      if ($env:BIELD_TEST_OWNERS -and (Test-Path -LiteralPath "$env:BIELD_TEST_OWNERS.reused")) {
+        $born = $born.AddSeconds(1)
+      }
       if ($env:BIELD_TEST_PROCS) {
         foreach ($l in @(Get-Content -LiteralPath $env:BIELD_TEST_PROCS)) {
           $f = $l -split "`t"
@@ -54,10 +58,10 @@ function Get-CimInstance {
         }
         return
       }
-      [pscustomobject]@{ Handle = '4'; ProcessId = [uint32]4; Name = 'System'; CommandLine = $null; ExecutablePath = $null }
-      [pscustomobject]@{ Handle = '100'; ProcessId = [uint32]100; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe"'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
-      [pscustomobject]@{ Handle = '101'; ProcessId = [uint32]101; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe" --type=renderer'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
-      [pscustomobject]@{ Handle = '200'; ProcessId = [uint32]200; Name = 'svchost.exe'; CommandLine = 'C:\Windows\system32\svchost.exe -k NetworkService -p'; ExecutablePath = 'C:\Windows\system32\svchost.exe' }
+      [pscustomobject]@{ Handle = '4'; CreationDate = [datetime]::FromFileTimeUtc(10000000); ProcessId = [uint32]4; Name = 'System'; CommandLine = $null; ExecutablePath = $null }
+      [pscustomobject]@{ Handle = '100'; CreationDate = [datetime]::FromFileTimeUtc(10000000); ProcessId = [uint32]100; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe"'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
+      [pscustomobject]@{ Handle = '101'; CreationDate = $born; ProcessId = [uint32]101; Name = 'chrome.exe'; CommandLine = '"C:\Program Files\Google\Chrome\Application\chrome.exe" --type=renderer'; ExecutablePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe' }
+      [pscustomobject]@{ Handle = '200'; CreationDate = [datetime]::FromFileTimeUtc(10000000); ProcessId = [uint32]200; Name = 'svchost.exe'; CommandLine = 'C:\Windows\system32\svchost.exe -k NetworkService -p'; ExecutablePath = 'C:\Windows\system32\svchost.exe' }
     }
     'Win32_Service' {
       [pscustomobject]@{ Name = 'NlaSvc'; ProcessId = [uint32]200 }
@@ -84,6 +88,14 @@ function Get-NetTCPConnection {
 
 function Invoke-CimMethod {
   param($InputObject, [string]$MethodName)
+  if ($env:BIELD_TEST_SLOW_OWNER -and $InputObject.ProcessId -eq 101) { Start-Sleep -Milliseconds 1200 }
+  if ($env:BIELD_TEST_OWNERS) {
+    Add-Content -LiteralPath $env:BIELD_TEST_OWNERS -Value $InputObject.ProcessId
+    if ($InputObject.ProcessId -eq 101) {
+      while (Test-Path -LiteralPath "$env:BIELD_TEST_OWNERS.block") { Start-Sleep -Milliseconds 50 }
+      if ($InputObject.CreationDate.Second -eq 2) { return [pscustomobject]@{ ReturnValue = 0; User = 'bob' } }
+    }
+  }
   if ($InputObject.ProcessId -eq 4) { throw 'Access denied' }
   [pscustomobject]@{ ReturnValue = 0; User = 'alice' }
 }

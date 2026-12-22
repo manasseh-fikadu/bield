@@ -64,6 +64,8 @@ The agent reads `SERVER_URL`, `SECRET` and `INTERVAL` from its settings file. [T
 
 On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none, and it doesn't read [AI usage](coding.md) yet. It does find model runners, as `agent.sh` does ([what it sends](coding.md#what-it-sends)).
 
+In the loop the agent looks up the users of the busiest processes in the background. A single run with `-Print` or `-Once` waits for the lookups to finish. A new process can have a blank user until the next heartbeat. Windows can also deny the lookup, in which case the agent leaves the user blank and tries again.
+
 ### Installing it on Windows
 
 **Add agent** shows a second command, for Windows, with the same code in it:
