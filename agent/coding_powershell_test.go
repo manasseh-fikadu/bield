@@ -415,19 +415,25 @@ $dir.SetAccessControl($acl)`)
 	run := func(name string, want int64) {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
-			var report []byte
+			var input int64
+			var tools []string
 			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/agent/heartbeat":
 					fmt.Fprintf(w, `{"coding":{"enabled":%t}}`, want != 0)
 				case "/api/agent/sessions":
-					b, err := io.ReadAll(r.Body)
-					if err != nil {
+					var p payload
+					if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 						t.Error(err)
 					}
 					mu.Lock()
-					report = b
-					mu.Unlock()
+					defer mu.Unlock()
+					for _, tool := range p.Tools {
+						tools = append(tools, tool.Tool+" "+tool.Status)
+					}
+					for _, u := range p.Usage {
+						input = u.In
+					}
 				}
 			}))
 			t.Cleanup(hub.Close)
@@ -436,12 +442,13 @@ $dir.SetAccessControl($acl)`)
 				waitUntil(t, "Watch off", func() bool { return len(sessionCheckpoints(t, home)) == 0 })
 				return
 			}
-			waitUntil(t, "usage", func() bool { mu.Lock(); defer mu.Unlock(); return report != nil })
+			// A scan that takes over 15 seconds sends the totals so far first.
+			waitUntil(t, "usage", func() bool { mu.Lock(); defer mu.Unlock(); return input != 0 })
+			waitUntil(t, fmt.Sprintf("%d input tokens", want), func() bool { mu.Lock(); defer mu.Unlock(); return input == want })
 			mu.Lock()
 			defer mu.Unlock()
-			p := parsePayload(t, report)
-			if len(p.Tools) != 1 || p.Tools[0].Status != "ok" || len(p.Usage) != 1 || p.Usage[0].In != want {
-				t.Fatalf("want %d input tokens, got %s", want, report)
+			if len(tools) != 1 || tools[0] != "claude ok" {
+				t.Errorf("tools = %q, want claude ok once", tools)
 			}
 		})
 	}
