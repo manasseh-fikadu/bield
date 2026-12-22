@@ -6,6 +6,8 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- You can sign in to the dashboard with OpenID Connect and assign admin and viewer roles by group or subject. Tailscale sign-in remains the default.
+
 - Agent 1.7.0 finds the model runners on a machine, such as Ollama, vLLM and llama.cpp's server, with their models, and on Linux the systemd units of runners that are stopped, while finding them is turned on. It reports them to Bield at most every minute, with no process arguments, keys or model files. With finding off, or with an older Bield, it asks no port anything and sends what 1.6.0 did.
 - The Windows agent finds model runners too, the same way, and `agent.ps1 -InferencePrint` shows what it would send. It has no stopped runners or Docker container names, and it has only run on made-up runners in CI.
 - An **Inference** page lists the model runners the agents find and their models, with whether each is loaded, its type and size, and how Bield reaches it. **Find local model runners** in Settings, Inference, turns finding them on for the whole tailnet ([#217](https://github.com/manasseh-fikadu/bield/pull/217)).
@@ -26,6 +28,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
 - The Agents page shows the version of an agent on the machine Bield runs on, with buttons to update and revoke it, and the install dialog there says when the agent is reporting instead of waiting forever ([#238](https://github.com/manasseh-fikadu/bield/issues/238)).
+- In Docker, Bield's log no longer points to the setup page at `http://127.0.0.1:4700`, which doesn't open from outside the container. It gives only the login link, unless you set `BIELD_SETUP_LISTEN` to publish the page ([#252](https://github.com/manasseh-fikadu/bield/issues/252)).
 
 ## 0.11.0 - 2026-12-17
 
