@@ -28,6 +28,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - On Windows a slow process owner lookup no longer holds up the agent's heartbeats. A process can appear without its user until a later heartbeat.
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
+- Adding Bield to the Home Screen on an iPad or iPhone now shows the Bield icon and name ([#247](https://github.com/manasseh-fikadu/bield/issues/247)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
 - Bield can list systemd units, and alert on failed ones, when the machine it runs on has a systemd older than 251, such as Ubuntu 22.04's. Before, asking about any watched or failed unit gave an error, and Bield opened a "systemd units keeps failing" alert ([#237](https://github.com/manasseh-fikadu/bield/issues/237)).
 - The Agents page shows the version of an agent on the machine Bield runs on, with buttons to update and revoke it, and the install dialog there says when the agent is reporting instead of waiting forever ([#238](https://github.com/manasseh-fikadu/bield/issues/238)).
