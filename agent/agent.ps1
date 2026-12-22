@@ -100,6 +100,73 @@ function Write-Json([System.Text.StringBuilder]$Sb, $Value) {
   }
 }
 
+function New-AgentRunspace {
+  # The functions of this script, and any a test defined in place of a cmdlet.
+  $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+  foreach ($f in @(Get-ChildItem Function: | Where-Object { $_.ScriptBlock.File -and -not $_.Module })) {
+    $iss.Commands.Add((New-Object Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList $f.Name, $f.Definition))
+  }
+  $rs = [runspacefactory]::CreateRunspace($iss)
+  try { $rs.Open() } catch { $rs.Dispose(); throw }
+  $rs
+}
+
+# GetOwner can take seconds for each process. Run one batch at a time, for at most the
+# 24 processes going into the report. The cache belongs to the heartbeat, not the worker.
+$Owners = @{ Names = @{}; Found = [Collections.Concurrent.ConcurrentQueue[object]]::new(); Job = $null; Runspace = $null }
+
+function Find-Owners($Batch, $Found) {
+  foreach ($p in $Batch) {
+    $user = Read-Value { (Invoke-CimMethod -InputObject $p -MethodName GetOwner -OperationTimeoutSec 5 -ErrorAction Stop).User }
+    if ($user) { $Found.Enqueue(@{ Id = [int]$p.ProcessId; Start = $p.CreationDate; User = [string]$user }) }
+  }
+}
+
+function Receive-Owners {
+  $j = $Owners.Job
+  if ($j -and $j.Handle.IsCompleted) {
+    try { [void]$j.PS.EndInvoke($j.Handle) } catch { Write-Log "process owners: $_" }
+    $j.PS.Dispose()
+    $Owners.Job = $null
+  }
+  # Pick up completed lookups even if a later one is still waiting for WMI.
+  $name = $null
+  while ($Owners.Found.TryDequeue([ref]$name)) { $Owners.Names[$name.Id] = $name }
+}
+
+function Update-Owners($Selected, $Info) {
+  Receive-Owners
+  # A PID can be reused even while GetOwner is running. Keep an answer only as long as
+  # the same start time is still in the process list.
+  foreach ($id in @($Owners.Names.Keys)) {
+    if ($Info[$id].CreationDate -ne $Owners.Names[$id].Start) { $Owners.Names.Remove($id) }
+  }
+  if ($Owners.Job) { return }
+  $batch = @(foreach ($r in $Selected) {
+    $p = $Info[$r.Pid]
+    if ($p.CreationDate -and -not $Owners.Names.ContainsKey($r.Pid)) { $p }
+  })
+  if (-not $batch.Count) { return }
+  # A one-shot run has no later heartbeat to pick up the batch.
+  if ($Mode -ne 'loop') {
+    Find-Owners $batch $Owners.Found
+    Receive-Owners
+    return
+  }
+  $ps = $null
+  try {
+    if (-not $Owners.Runspace) { $Owners.Runspace = New-AgentRunspace }
+    $ps = [powershell]::Create()
+    $ps.Runspace = $Owners.Runspace
+    [void]$ps.AddCommand('Find-Owners').AddArgument($batch).AddArgument($Owners.Found)
+    $Owners.Job = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+  } catch {
+    if ($ps) { $ps.Dispose() }
+    if ($Owners.Runspace) { $Owners.Runspace.Dispose(); $Owners.Runspace = $null }
+    Write-Log "process owners: $_"
+  }
+}
+
 # The processes, grouped as agent.sh groups them: the heaviest 12 groups and 12 processes by CPU
 # and by memory, from two samples of the performance counters a second apart. CPU is a share of
 # the whole machine, and memory is the private working set, as Task Manager shows it.
@@ -176,13 +243,12 @@ function Get-Usage($Before, $After, $Processes, [int]$Cores) {
   foreach ($by in 'Cpu', 'Mem') {
     $rows | Where-Object { $_.$by -gt 0 } | Sort-Object $by -Descending | Select-Object -First 12 | ForEach-Object { $chosen[$_.Index] = $true }
   }
+  Update-Owners @($rows | Where-Object { $chosen[$_.Index] }) $info
   $tc = 0.0; $tm = [long]0
   foreach ($r in $rows) {
     $tc += $r.Cpu; $tm += $r.Mem
     if (-not $chosen[$r.Index]) { continue }
-    $p = $info[$r.Pid]
-    $user = ''
-    if ($p) { $user = [string](Read-Value { (Invoke-CimMethod -InputObject $p -MethodName GetOwner).User }) }
+    $user = [string]$Owners.Names[$r.Pid].User
     $cmd = $r.Cmd
     if ($cmd.Length -gt 160) { $cmd = $cmd.Substring(0, 160) }
     $out.procs.Add(@($r.Pid, $r.Name, $user, [math]::Round($r.Cpu, 2), $r.Mem, $r.Group, $cmd))
@@ -241,7 +307,7 @@ function Get-Payload {
       $cpu = [math]::Round([math]::Min(100, [math]::Max(0, 100 * (1 - $idle))), 1)
     }
   }
-  $processes = @(Read-Value { Get-CimInstance Win32_Process -Property Handle, ProcessId, Name, CommandLine, ExecutablePath })
+  $processes = @(Read-Value { Get-CimInstance Win32_Process -Property Handle, ProcessId, CreationDate, Name, CommandLine, ExecutablePath })
   $usage = $null
   if ($procs1[0] -and $procs2[0]) { $usage = Read-Value { Get-Usage $procs1 $procs2 $processes $cores } }
 
@@ -1681,15 +1747,7 @@ function Start-AgentRound($Reader, $Seconds) {
   $now = Get-Date
   if ($now -lt $Reader.Next -or $now -lt $Reader.Backoff -or $Reader.Job) { return }
   $Reader.Next = $now.AddSeconds($Seconds)
-  if (-not $Reader.Runspace) {
-    # The functions of this script, and any a test defined in place of a cmdlet.
-    $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-    foreach ($f in @(Get-ChildItem Function: | Where-Object { $_.ScriptBlock.File -and -not $_.Module })) {
-      $iss.Commands.Add((New-Object Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList $f.Name, $f.Definition))
-    }
-    $Reader.Runspace = [runspacefactory]::CreateRunspace($iss)
-    $Reader.Runspace.Open()
-  }
+  if (-not $Reader.Runspace) { $Reader.Runspace = New-AgentRunspace }
   $ps = [powershell]::Create()
   $ps.Runspace = $Reader.Runspace
   $arguments = @($ServerUrl, $Secret)

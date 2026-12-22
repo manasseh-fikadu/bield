@@ -64,6 +64,8 @@ The agent reads `SERVER_URL`, `SECRET` and `INTERVAL` from its settings file. [T
 
 On Windows the agent is a PowerShell script, [`agent/agent.ps1`](../agent/agent.ps1), that sends the same heartbeat as `agent.sh` every 15 seconds. It runs on Windows PowerShell 5.1, which comes with Windows 10, Windows 11 and Windows Server 2016 and later, and needs nothing installed. It reads the figures from CIM and the performance counters. Windows has no load average, so it sends none. From 1.7.0 it can read [AI usage](coding.md) and [live threads](threads.md) for Claude Code and Codex. It does find model runners, as `agent.sh` does ([what it sends](coding.md#what-it-sends)).
 
+In the loop the agent looks up the users of the busiest processes in the background. A single run with `-Print` or `-Once` waits for the lookups to finish. A new process can have a blank user until a later heartbeat. Windows can also deny the lookup, in which case the agent leaves the user blank and tries again.
+
 ### Choosing whose sessions to read
 
 The scheduled task runs as SYSTEM. To watch Claude Code and Codex, open `C:\Program Files\bield-agent\env` as administrator and add a line naming the Windows profiles you want to watch. For example, to watch just Alice, add `BIELD_SESSION_HOMES=C:\Users\Alice`. Separate profiles with a semicolon. Spaces in a profile name are fine. Leave the other lines alone, especially the secret.
