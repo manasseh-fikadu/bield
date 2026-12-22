@@ -113,7 +113,7 @@ The agent reads a file of `NAME=value` lines, which `~/.config/bield-agent/env` 
 | `SERVER_URL` | none | Bield's address, such as `https://bield.example.ts.net`. Required. |
 | `SECRET` | none | The agent's own secret, which it got when it enrolled. Required, and kept in a file only its user can read. |
 | `INTERVAL` | `15` | Seconds between heartbeats. |
-| `BIELD_SESSION_HOMES` | the agent's home | Home directories that the agent reads the AI tools' sessions in ([AI usage](coding.md)), separated by spaces, such as `/home/alice /root`. It only reads them while an admin has turned AI usage on for the machine. The install command keeps it when you update. |
+| `BIELD_SESSION_HOMES` | the agent's home | Home directories that the agent reads the AI tools' sessions in ([AI usage](coding.md)), separated by spaces, such as `/home/alice /root`. On [Windows](agent.md#choosing-whose-sessions-to-read) use a semicolon, as in `C:\Users\Alice;C:\Users\Bob`. It only reads them while an admin has turned AI usage on for the machine. The install command keeps it when you update. |
 | `SESSIONS_INTERVAL` | `60` | Seconds between reading AI tool sessions. |
 | `THREADS_INTERVAL` | `15` | Seconds between looking at which AI tool sessions are running. |
 | `INFERENCE_INTERVAL` | `60` | Seconds between looking for model runners, while finding them is on ([AI usage](coding.md#what-it-sends)). The Windows agent reads it too. |

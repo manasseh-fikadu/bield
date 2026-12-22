@@ -4681,7 +4681,7 @@ export const NoThreadsWatchOff = "watch-off";
  */
 export const NoThreadsAgentTooOld = "agent-too-old";
 /**
- * NoThreadsWindows is a Windows machine, which has no threads.
+ * NoThreadsWindows is a Windows machine with an agent older than 1.7.0.
  */
 export const NoThreadsWindows = "windows";
 /**

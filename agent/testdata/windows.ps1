@@ -92,3 +92,35 @@ function Get-ItemProperty {
   param([Parameter(Position = 0)][string]$Path)
   [pscustomobject]@{ DisplayVersion = '24H2'; UBR = 2605 }
 }
+
+# Only the threads tests give Get-Process a machine. The second PID was reused.
+function Get-Process {
+  param([string[]]$Name, [string]$ErrorAction)
+  if ($env:BIELD_TEST_NODE) {
+    [pscustomobject]@{ Id = 4102; ProcessName = 'node'; StartTime = [datetime]::FromFileTimeUtc(510500200) }
+  }
+  if ($env:BIELD_TEST_CLAUDE) {
+    [pscustomobject]@{ Id = 4102; ProcessName = 'claude'; StartTime = [datetime]::FromFileTimeUtc(510500200) }
+    [pscustomobject]@{ Id = 4103; ProcessName = 'claude'; StartTime = [datetime]::FromFileTimeUtc(1) }
+  }
+  if ($env:BIELD_TEST_CODEX) {
+    [pscustomobject]@{ Id = [int]$env:BIELD_TEST_CODEX; ProcessName = 'codex'; StartTime = [datetime]::FromFileTimeUtc(123) }
+  }
+}
+
+# Stop at the same point in each round, after checkpointing and before HTTP.
+if ($env:BIELD_TEST_PAUSE_CODING) {
+  function ConvertTo-Json {
+    param($InputObject, [int]$Depth, [switch]$Compress)
+    if ($InputObject -is [Collections.IDictionary]) {
+      foreach ($reader in 'sessions','threads') {
+        if ($InputObject.Contains($reader)) {
+          $path = Join-Path $env:BIELD_TEST_PAUSE_CODING $reader
+          [IO.File]::WriteAllText("$path.started", '')
+          try { Start-Sleep -Seconds 60 } finally { [IO.File]::WriteAllText("$path.stopped", '') }
+        }
+      }
+    }
+    Microsoft.PowerShell.Utility\ConvertTo-Json @PSBoundParameters
+  }
+}

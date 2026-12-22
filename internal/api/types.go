@@ -3323,7 +3323,7 @@ const (
 	NoThreadsWatchOff NoThreads = "watch-off"
 	// NoThreadsAgentTooOld is an agent older than 1.6.0.
 	NoThreadsAgentTooOld NoThreads = "agent-too-old"
-	// NoThreadsWindows is a Windows machine, which has no threads.
+	// NoThreadsWindows is a Windows machine with an agent older than 1.7.0.
 	NoThreadsWindows NoThreads = "windows"
 )
 

@@ -254,7 +254,7 @@
 									Agents
 								</a> page.
 							{:else if d.reason === 'windows'}
-								Threads needs the Linux or macOS agent.
+								Update the Windows agent to 1.7.0 to see its threads.
 							{:else if reports(d)}
 								No live threads.
 							{:else}

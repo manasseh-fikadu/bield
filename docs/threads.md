@@ -7,7 +7,11 @@ The **Threads** page lists the sessions of Claude Code, Codex, OpenCode and Pi t
 ## What it needs
 
 - **Watch** on for the machine, the same switch as for [AI usage](coding.md#turning-it-on): on the machine's **AI usage** card, **Watch all** on the AI usage page, or `bield ai watch`.
-- [The agent](agent.md) 1.6.0 or newer, on Linux or macOS. Windows machines have no threads, and the page says so on their card. A machine with an older agent says to update it.
+- [The agent](agent.md) 1.6.0 or newer on Linux or macOS, or 1.7.0 or newer on [Windows](agent.md#choosing-whose-sessions-to-read) for Claude Code and Codex. A machine with an older agent says to update it.
+
+On Windows the agent matches Claude Code's session file to the running process and checks which Codex process has the thread's writer lock open. For Claude Code run through npm, the process ID, start time and Node script must match. If Windows can't identify a lock holder, the agent leaves that Codex thread out.
+
+When a thread opens or grows by more than 512 KiB between reads, the Windows agent reads the latest 512 KiB for activity. It also reads the first Codex record to identify sub-agents. A question or custom title further back can be missed. In that case the agent uses the available session status, recent activity and session name. Windows reports have no tmux pane and this change adds no Windows process control.
 
 The agent looks at most every 15 seconds (`THREADS_INTERVAL` in [its settings](configuration.md#the-agent)) and sends what it finds with its heartbeat. Bield keeps threads in memory only, so after Bield restarts the page fills again within about 15 seconds.
 
