@@ -4,7 +4,9 @@ package agent_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,9 +67,24 @@ func (m *psMachine) env(t *testing.T, extra ...string) []string {
 }
 
 // calls is how many times the finder listed the listening sockets.
-func (m *psMachine) calls() int {
-	b, _ := os.ReadFile(filepath.Join(m.root, "calls.txt"))
-	return strings.Count(string(b), "\n")
+func (m *psMachine) calls(t *testing.T) int {
+	t.Helper()
+	return strings.Count(readFakeLog(t, filepath.Join(m.root, "calls.txt")), "\n")
+}
+
+// readFakeLog reads a log of testdata/windows.ps1, or returns "" if there's none yet. It retries
+// because Add-Content in Windows PowerShell keeps others from reading the file while it writes.
+func readFakeLog(t *testing.T, path string) string {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, err := os.ReadFile(path) //nolint:gosec // G304: the fake's log in a temp dir.
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			return string(b)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (m *psMachine) print(t *testing.T) (inferenceReport, string) {
@@ -232,8 +249,8 @@ func TestPowerShellInferenceCandidates(t *testing.T) {
 			t.Errorf("the report has %q in it:\n%s", s, out)
 		}
 	}
-	if m.calls() != 1 {
-		t.Errorf("the sockets were listed %d times, want once", m.calls())
+	if m.calls(t) != 1 {
+		t.Errorf("the sockets were listed %d times, want once", m.calls(t))
 	}
 }
 
@@ -303,7 +320,7 @@ func TestPowerShellInferenceHeartbeat(t *testing.T) {
 			t.Errorf("heartbeat %d with finding off carries %+v", i, beat)
 		}
 	}
-	if n, calls := runner.got.Load(), m.calls(); n != 0 || calls != 0 {
+	if n, calls := runner.got.Load(), m.calls(t); n != 0 || calls != 0 {
 		t.Errorf("with finding off the runner got %d requests and the sockets were listed %d times, want none", n, calls)
 	}
 	if n := reports(); n != 0 {
@@ -349,10 +366,10 @@ func TestPowerShellInferenceHeartbeat(t *testing.T) {
 			t.Errorf("heartbeat %d with finding off again carries %+v", i, beat)
 		}
 	}
-	calls := m.calls()
+	calls := m.calls(t)
 	// INFERENCE_INTERVAL is 1 s, so an agent that kept finding would have listed the sockets by now.
 	time.Sleep(3 * time.Second)
-	if n := m.calls(); n != calls {
+	if n := m.calls(t); n != calls {
 		t.Errorf("the sockets were listed %d more times with finding off", n-calls)
 	}
 }
@@ -401,7 +418,7 @@ func TestPowerShellInferenceOlderHub(t *testing.T) {
 			t.Errorf("heartbeat %d to an older hub carries %+v", i, beat)
 		}
 	}
-	if got, calls := runner.got.Load(), m.calls(); got != 0 || calls != 0 || reports != 0 {
+	if got, calls := runner.got.Load(), m.calls(t); got != 0 || calls != 0 || reports != 0 {
 		t.Errorf("with an older hub the runner got %d requests, the sockets were listed %d times and %d reports went; want none", got, calls, reports)
 	}
 }
@@ -426,13 +443,13 @@ func TestPowerShellInferenceHeartbeatRefused(t *testing.T) {
 			waitUntil(t, "a refused heartbeat", func() bool { n, _ := hub.counts(); return n > since })
 			// A request already going ends in at most 2 s.
 			time.Sleep(2500 * time.Millisecond)
-			got, calls := runner.got.Load(), m.calls()
+			got, calls := runner.got.Load(), m.calls(t)
 			// INFERENCE_INTERVAL is 1 s, and a round takes several seconds with the runner this slow.
 			time.Sleep(4 * time.Second)
 			if n := runner.got.Load(); n != got {
 				t.Errorf("the runner got %d more requests after HTTP %d", n-got, status)
 			}
-			if n := m.calls(); n != calls {
+			if n := m.calls(t); n != calls {
 				t.Errorf("the sockets were listed %d more times after HTTP %d", n-calls, status)
 			}
 		})

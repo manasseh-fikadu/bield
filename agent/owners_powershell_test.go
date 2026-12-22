@@ -26,9 +26,9 @@ func TestPowerShellOwners(t *testing.T) {
 	mark(".block")
 	m.loop(t, url, "BIELD_TEST_OWNERS="+calls, "BIELD_TEST_PROCS=")
 	count := func(pid string) int {
-		b, _ := os.ReadFile(calls) //nolint:gosec // G304: the fake's log in a temp dir.
+		t.Helper()
 		n := 0
-		for field := range strings.FieldsSeq(string(b)) {
+		for field := range strings.FieldsSeq(readFakeLog(t, calls)) {
 			if field == pid {
 				n++
 			}
