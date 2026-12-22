@@ -6,6 +6,7 @@ Thanks for helping. If you're looking for something to start with, try a [good f
 
 - For anything bigger than a small fix, comment on the issue first (or open one), so we agree on the approach before you write code.
 - Report security problems privately, as described in the [security policy](SECURITY.md), never in a public issue.
+- Be kind to the people you work with here. The [code of conduct](CODE_OF_CONDUCT.md) says what we expect and how to report a problem.
 
 ## Set up
 
