@@ -1,6 +1,6 @@
 # Contributing to Bield
 
-Thanks for helping. Bield is early, and the [roadmap to v0.1](https://github.com/manasseh-fikadu/bield/issues/1) lists the work in order, one issue at a time.
+Thanks for helping. If you're looking for something to start with, try a [good first issue](https://github.com/manasseh-fikadu/bield/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22). Questions and early ideas go in [Discussions](https://github.com/manasseh-fikadu/bield/discussions).
 
 ## Before you start
 

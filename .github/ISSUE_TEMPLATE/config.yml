@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question
+    url: https://github.com/manasseh-fikadu/bield/discussions/categories/q-a
+    about: For help with setting up or using Bield.
   - name: Report a security vulnerability
     url: https://github.com/manasseh-fikadu/bield/security/advisories/new
     about: Report it privately instead of opening a public issue.
