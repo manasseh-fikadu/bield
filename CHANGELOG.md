@@ -4,20 +4,22 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-22
+
+This release adds local inference: Bield finds the model runners on your machines, such as Ollama, and serves their models at one OpenAI-compatible address. It's off until an admin turns it on, and needs agent 1.7.0. It also adds sign-in with OpenID Connect, AI usage and threads on Windows, HTTPS with your own certificate, and the network map in another dashboard. Bield adds a table and a few columns to its database when it starts, which needs no action from you.
+
 ### Added
 
 - You can sign in to the dashboard with OpenID Connect and assign admin and viewer roles by group or subject. Tailscale sign-in remains the default.
-
 - The Windows agent can show AI usage and live threads for Claude Code and Codex. Choose the Windows profiles to watch in `BIELD_SESSION_HOMES` and turn on **Watch** for the machine.
 - Agent 1.7.0 finds the model runners on a machine, such as Ollama, vLLM and llama.cpp's server, with their models, and on Linux the systemd units of runners that are stopped, while finding them is turned on. It reports them to Bield at most every minute, with no process arguments, keys or model files. With finding off, or with an older Bield, it asks no port anything and sends what 1.6.0 did.
-- The Windows agent finds model runners too, the same way, and `agent.ps1 -InferencePrint` shows what it would send. It has no stopped runners or Docker container names, and it has only run on made-up runners in CI.
+- The Windows agent finds model runners too, the same way, and `agent.ps1 -InferencePrint` shows what it would send. It has no stopped runners or Docker container names.
 - Set `BIELD_TLS_CERT_FILE` and `BIELD_TLS_KEY_FILE` to serve HTTPS with your own certificate on Bield's tailnet name, including on Headscale ([#235](https://github.com/manasseh-fikadu/bield/issues/235)).
 - An **Inference** page lists the model runners the agents find and their models, with whether each is loaded, its type and size, and how Bield reaches it. **Find local model runners** in Settings, Inference, turns finding them on for the whole tailnet ([#217](https://github.com/manasseh-fikadu/bield/pull/217)).
 - Bield's `/v1` is an OpenAI-compatible address for every model on the tailnet: `GET /v1/models`, and chat, completions and embeddings, streamed or not, sent on to a machine that has the model. Clients use an API token as their key, and `model@machine` picks the machine. Bield keeps no prompt or reply. [Local inference](https://manasseh-fikadu.github.io/bield/docs/inference/) has the limits ([#216](https://github.com/manasseh-fikadu/bield/pull/216), [#219](https://github.com/manasseh-fikadu/bield/pull/219)).
 - **Check for updates** in Settings, General, looks for a newer release right away, for admins, instead of waiting for the next check. Bield asks GitHub at most once a minute however often it's clicked, and not at all with **Check for new releases** off. `POST /api/update-check` does the same.
 - The machine Bield runs on can have an agent to find its model runners, while finding them is turned on. Before, Bield only let an agent there read AI usage ([#223](https://github.com/manasseh-fikadu/bield/issues/223)).
 - The **Inference** page shows Bield's OpenAI-compatible `/v1` address, with a copy button and where to get an API token for it, and how many requests Bield sent each model in the last hour and how many failed. `GET /api/inference` returns the address as `baseUrl` ([#224](https://github.com/manasseh-fikadu/bield/issues/224)).
-
 - Another dashboard, such as Home Assistant, can show the network map in a frame, at `/embed/map`, in a light or a dark theme. An admin lists the sites that may in Settings, General. It's off by default, and no other page can be framed. [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) sets it up ([#221](https://github.com/manasseh-fikadu/bield/issues/221)).
 
 ### Changed

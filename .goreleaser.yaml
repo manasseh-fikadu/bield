@@ -86,34 +86,33 @@ release:
   # Written by hand for v0.4.0, and above the generated changelog. Rewrite the
   # lists for the next release, since they say what was run for this one.
   header: |
-    Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. There are no passwords, because your tailnet is the login. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
+    Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your tailnet is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release adds Threads ([#175](https://github.com/manasseh-fikadu/bield/issues/175)): the live sessions of Claude Code, Codex, OpenCode and Pi on your machines, and which of them wait on you. It needs agent 1.6.0 with **Watch** on, on Linux or macOS; Windows machines have no threads. Threads hasn't been tried on macOS or with macOS's bash 3.2, nor with real Codex, OpenCode or Pi sessions: the agent has only read made-up test files (`agent/testdata/threads`). So please [say how it goes](https://github.com/manasseh-fikadu/bield/issues/new/choose). See [Threads](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/threads.md).
+    This release adds local inference ([#176](https://github.com/manasseh-fikadu/bield/issues/176)): Bield finds the model runners on your machines, such as Ollama, vLLM and llama.cpp's server, and serves their models at one OpenAI-compatible address. It also adds sign-in with OpenID Connect, AI usage and threads on Windows, HTTPS with your own certificate, and the network map in another dashboard.
 
-    - **The Threads page** lists the threads of every watched machine, waiting on you first, each working, waiting or idle, with search and filters. `GET /api/threads` returns the same. Only admins see titles and project folders. Titles come from the sessions, and no other prompt or reply text leaves the machine.
-    - **A Thread waiting on you alert**, on by default, fires when a question has gone unanswered for 2 minutes, or a thread says it's working but has been quiet for 10, which is how a permission prompt shows.
-    - **Stop and Open**, for admins. Stop sends SIGTERM over SSH, after checking the process is still the thread's tool, and offers a forced stop with SIGKILL if it keeps running. Open takes a thread that runs in tmux to its pane in the browser terminal.
-    - **`bield threads`** and **`bield threads stop`**, and the `threads` and `threads_stop` MCP tools. `threads_stop` is only there with `bield mcp --allow-changes`.
-    - **Agent 1.6.0** for macOS and Linux reads the threads only while **Watch** is on for the machine. With it off, the agent sends what 1.5.1 did.
+    - **The Inference page** lists the runners and models on every machine, with whether each model is loaded, its type and size, how Bield reaches it, and how many requests Bield sent it in the last hour. It's off until an admin turns on **Find local model runners** in Settings, and needs agent 1.7.0 on each machine. See [Local inference](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md).
+    - **`/v1` on Bield** takes chat, completions and embeddings from any OpenAI client, with one of Bield's API tokens as the key, and sends each request to a machine that has the model. `model@machine` picks the machine. Bield keeps no prompt or reply.
+    - **Sign-in with OpenID Connect**, if you set it up, with admin and viewer roles by group or subject. Tailscale sign-in stays the default. Thanks to @brianczapiga. See [Configuration](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#openid-connect).
+    - **HTTPS with your own certificate** on Bield's tailnet name, including on Headscale, with `BIELD_TLS_CERT_FILE` and `BIELD_TLS_KEY_FILE`. Thanks to @brianczapiga. See [Use your own certificate](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/tailscale.md#use-your-own-certificate).
+    - **AI usage and threads on Windows** for Claude Code and Codex, with **Watch** on and the profiles to read in `BIELD_SESSION_HOMES`. The Windows agent also no longer holds up its heartbeats while it looks up who owns each process. Thanks to @rm-you. See [AI usage](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/coding.md).
+    - **The network map in another dashboard**, such as Home Assistant, at `/embed/map`, for the sites an admin lists in Settings. No other page can be framed. See [The map in another dashboard](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/pages.md#the-map-in-another-dashboard).
+    - **Fixes** for systemd units on a systemd older than 251, such as Ubuntu 22.04's, for Files on a machine whose home folder is `/`, and for DNS checks in embedded mode. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
 
-    Bield's database is unchanged, as threads are kept in memory only. The macOS and Linux agent goes from 1.5.1 to 1.6.0. The Windows agent only changes its version number to 1.6.0, to stay in step, so Windows machines show **Update agent**; updating changes nothing else there.
+    Bield adds a table and a few columns to its database when it starts, for OpenID Connect, which needs no action from you. The agents go from 1.6.0 to 1.7.0 on every system, so your machines show **Update agent**.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - The 1.6.0 agent's thread tests on the made-up files, with a fake `ps`, `tmux` and `/proc`, under bash 5.3 in CI, and outside CI under a bash 3.2.57 built on Linux, with mawk and busybox awk.
-    - Go tests with `-race` in CI, against a fake tailnet and fake SSH: the hub keeping and dropping threads, `GET /api/threads` for admins, viewers and viewer tokens, the waiting alert with each of its cases, Stop and Open, and `bield threads` and the MCP tools.
-    - Stop's process check against real processes on Linux, and Open's pane selection with a real tmux on its own socket.
-    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone (the Threads page, its search and filters, the Stop dialog, Open, and a viewer seeing no titles, Stop or Open) and a release build that starts the image.
+    - Local inference with a real Ollama 0.40.25 on the Linux machine Bield runs on.
+    - Go tests with `-race` in CI for `/v1`, against fake runners on Bield's own machine, over SSH and on the tailnet: streamed and whole replies, a retry on another machine, the limits, and who may call it.
+    - The Windows agent in Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: finding runners, AI usage, threads and process owners. Its AI usage and thread readers also ran as SYSTEM on Windows 10 and 11, in a development build.
+    - OpenID Connect sign-in with Keycloak on a Headscale tailnet, over HTTPS with a certificate from cert-manager.
+    - The network map in a frame from another site, in Chromium and Firefox, in both themes.
+    - The systemd fix on Ubuntu 22.04 with systemd 249, where Bield listed units and opened and resolved an alert for a failed one.
+    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
-    ### What has not been run
-
-    - Any Mac: the agent's thread reader, its bash 3.2, and Stop's check through `ps`.
-    - Real sessions of Codex, OpenCode or Pi, and a live Claude Code session. The made-up files follow Claude Code's real files and the other tools' source code.
-    - Tools started through Node or Bun, and a real permission prompt raising the alert. The guide lists the rest under [What hasn't been tried](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/threads.md#what-hasnt-been-tried).
-
-    The Windows agent doesn't read AI usage or threads yet, and OIDC sign-in isn't in this version. If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
+    If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
   footer: |
     ## Install
 
