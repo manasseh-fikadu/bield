@@ -43,6 +43,9 @@ func TestPowerShellOwners(t *testing.T) {
 	waitUntil(t, "a blocked owner lookup", func() bool { return count("101") > 0 })
 	start := beats()
 	waitUntil(t, "heartbeats during GetOwner", func() bool { return beats() >= start+2 })
+	if got := owner(beats()-1, 100); got != "alice" {
+		t.Errorf("while PID 101 was blocked, PID 100 user = %q, want alice", got)
+	}
 	if count("101") != 1 {
 		t.Error("another batch started while GetOwner was blocked")
 	}
@@ -63,11 +66,72 @@ func TestPowerShellOwners(t *testing.T) {
 	}
 }
 
+// A failed worker must leave process and group usage intact and retry on a later beat.
+func TestPowerShellOwnersStartFailure(t *testing.T) {
+	t.Parallel()
+	m := newPSMachine(t)
+	hub, url := newInferenceHub(t)
+	fail := filepath.Join(m.root, "fail")
+	if err := os.WriteFile(fail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.loop(t, url, "BIELD_TEST_RUNSPACE_FAIL="+fail, "BIELD_TEST_PROCS=")
+	waitUntil(t, "two heartbeats without a worker", func() bool { n, _ := hub.counts(); return n >= 2 })
+	for i := range 2 {
+		if got := processOwner(t, hub.heartbeat(i), 100); got != "" {
+			t.Errorf("user without a worker = %q", got)
+		}
+	}
+	if err := os.Remove(fail); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "worker recovery", func() bool {
+		n, _ := hub.counts()
+		return n > 2 && processOwner(t, hub.heartbeat(n-1), 100) == "alice"
+	})
+}
+
+// PID 101 never answers. The worker must move on to PID 200 and retry 101 later.
+func TestPowerShellOwnersTimeout(t *testing.T) {
+	t.Parallel()
+	m := newPSMachine(t)
+	hub, url := newInferenceHub(t)
+	stuck := filepath.Join(m.root, "stuck")
+	if err := os.WriteFile(stuck, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.loop(t, url, "BIELD_TEST_STUCK_OWNER="+stuck, "BIELD_TEST_PROCS=")
+	latest := func(pid float64) string {
+		t.Helper()
+		n, _ := hub.counts()
+		if n == 0 {
+			return ""
+		}
+		return processOwner(t, hub.heartbeat(n-1), pid)
+	}
+	waitUntil(t, "owner after a stuck lookup", func() bool { return latest(200) == "alice" })
+	if latest(101) != "" {
+		t.Error("got an owner for the timed out lookup")
+	}
+	if err := os.Remove(stuck); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "retry after timeout", func() bool { return latest(101) == "alice" })
+}
+
 func processOwner(t *testing.T, body []byte, pid float64) string {
 	t.Helper()
-	var b struct{ Usage struct{ Procs [][]any } }
+	var b struct {
+		Usage struct {
+			Groups, Procs [][]any
+			Total         []any
+		}
+	}
 	if err := json.Unmarshal(body, &b); err != nil {
 		t.Fatal(err)
+	}
+	if len(b.Usage.Groups) == 0 || len(b.Usage.Total) != 3 {
+		t.Fatalf("heartbeat lost process usage: %+v", b.Usage)
 	}
 	for _, p := range b.Usage.Procs {
 		if len(p) > 2 && p[0] == pid {

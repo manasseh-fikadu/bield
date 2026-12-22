@@ -22,7 +22,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Fixed
 
-- On Windows a slow process owner lookup no longer holds up the agent's heartbeats. A process can appear without its user until the next heartbeat.
+- On Windows a slow process owner lookup no longer holds up the agent's heartbeats. A process can appear without its user until a later heartbeat.
 - Setup's Docker and Tailscale permission hints now name `bield` (`sudo usermod -aG docker bield` and `sudo tailscale set --operator=bield`) instead of `$USER` ([#222](https://github.com/manasseh-fikadu/bield/issues/222)).
 - DNS checks in embedded mode could time out even when the name server was working. Bield now sends UDP queries without a TCP length prefix.
 - The Agents page shows the version of an agent on the machine Bield runs on, with buttons to update and revoke it, and the install dialog there says when the agent is reporting instead of waiting forever ([#238](https://github.com/manasseh-fikadu/bield/issues/238)).

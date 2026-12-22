@@ -13,6 +13,14 @@
 
 $global:FakeSample = @{}
 
+# Fail while New-AgentRunspace collects the functions to copy into the worker.
+if ($env:BIELD_TEST_RUNSPACE_FAIL) {
+  function Get-ChildItem {
+    if (Test-Path -LiteralPath $env:BIELD_TEST_RUNSPACE_FAIL) { throw 'Cannot enumerate functions' }
+    Microsoft.PowerShell.Management\Get-ChildItem @args
+  }
+}
+
 function Get-CimInstance {
   param([Parameter(Position = 0)][string]$ClassName, [string]$Filter, [string[]]$Property, [string]$Namespace)
   # The agent finds model runners in a runspace of its own, which has these functions but not this variable.
@@ -87,8 +95,15 @@ function Get-NetTCPConnection {
 }
 
 function Invoke-CimMethod {
-  param($InputObject, [string]$MethodName)
+  param($InputObject, [string]$MethodName, [uint32]$OperationTimeoutSec)
   if ($env:BIELD_TEST_SLOW_OWNER -and $InputObject.ProcessId -eq 101) { Start-Sleep -Milliseconds 1200 }
+  if ($env:BIELD_TEST_STUCK_OWNER -and $InputObject.ProcessId -eq 101) {
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $env:BIELD_TEST_STUCK_OWNER) {
+      if ($OperationTimeoutSec -and $elapsed.Elapsed.TotalSeconds -ge $OperationTimeoutSec) { throw 'GetOwner timed out' }
+      Start-Sleep -Milliseconds 50
+    }
+  }
   if ($env:BIELD_TEST_OWNERS) {
     Add-Content -LiteralPath $env:BIELD_TEST_OWNERS -Value $InputObject.ProcessId
     if ($InputObject.ProcessId -eq 101) {

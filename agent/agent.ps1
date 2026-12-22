@@ -97,35 +97,31 @@ function New-AgentRunspace {
     $iss.Commands.Add((New-Object Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList $f.Name, $f.Definition))
   }
   $rs = [runspacefactory]::CreateRunspace($iss)
-  $rs.Open()
+  try { $rs.Open() } catch { $rs.Dispose(); throw }
   $rs
 }
 
 # GetOwner can take seconds for each process. Run one batch at a time, for at most the
 # 24 processes going into the report. The cache belongs to the heartbeat, not the worker.
-$Owners = @{ Names = @{}; Job = $null; Runspace = $null }
+$Owners = @{ Names = @{}; Found = [Collections.Concurrent.ConcurrentQueue[object]]::new(); Job = $null; Runspace = $null }
 
-function Find-Owners($Batch) {
-  $names = @{}
+function Find-Owners($Batch, $Found) {
   foreach ($p in $Batch) {
-    $user = Read-Value { (Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop).User }
-    if ($user) { $names[[int]$p.ProcessId] = @{ Start = $p.CreationDate; User = [string]$user } }
+    $user = Read-Value { (Invoke-CimMethod -InputObject $p -MethodName GetOwner -OperationTimeoutSec 5 -ErrorAction Stop).User }
+    if ($user) { $Found.Enqueue(@{ Id = [int]$p.ProcessId; Start = $p.CreationDate; User = [string]$user }) }
   }
-  $names
 }
 
 function Receive-Owners {
   $j = $Owners.Job
-  if (-not $j -or -not $j.Handle.IsCompleted) { return }
-  try {
-    $found = @($j.PS.EndInvoke($j.Handle))[-1]
-    if ($found) { foreach ($id in $found.Keys) { $Owners.Names[$id] = $found[$id] } }
-  } catch {
-    # A failed lookup leaves the name empty and is tried again on the next sample.
-  } finally {
+  if ($j -and $j.Handle.IsCompleted) {
+    try { [void]$j.PS.EndInvoke($j.Handle) } catch { Write-Log "process owners: $_" }
     $j.PS.Dispose()
     $Owners.Job = $null
   }
+  # Pick up completed lookups even if a later one is still waiting for WMI.
+  $name = $null
+  while ($Owners.Found.TryDequeue([ref]$name)) { $Owners.Names[$name.Id] = $name }
 }
 
 function Update-Owners($Selected, $Info) {
@@ -143,14 +139,22 @@ function Update-Owners($Selected, $Info) {
   if (-not $batch.Count) { return }
   # A one-shot run has no later heartbeat to pick up the batch.
   if ($Mode -ne 'loop') {
-    $Owners.Names = Find-Owners $batch
+    Find-Owners $batch $Owners.Found
+    Receive-Owners
     return
   }
-  if (-not $Owners.Runspace) { $Owners.Runspace = New-AgentRunspace }
-  $ps = [powershell]::Create()
-  $ps.Runspace = $Owners.Runspace
-  [void]$ps.AddCommand('Find-Owners').AddArgument($batch)
-  $Owners.Job = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+  $ps = $null
+  try {
+    if (-not $Owners.Runspace) { $Owners.Runspace = New-AgentRunspace }
+    $ps = [powershell]::Create()
+    $ps.Runspace = $Owners.Runspace
+    [void]$ps.AddCommand('Find-Owners').AddArgument($batch).AddArgument($Owners.Found)
+    $Owners.Job = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+  } catch {
+    if ($ps) { $ps.Dispose() }
+    if ($Owners.Runspace) { $Owners.Runspace.Dispose(); $Owners.Runspace = $null }
+    Write-Log "process owners: $_"
+  }
 }
 
 # The processes, grouped as agent.sh groups them: the heaviest 12 groups and 12 processes by CPU
