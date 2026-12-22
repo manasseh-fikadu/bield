@@ -10,6 +10,7 @@ before:
   hooks:
     # The web app goes into the binary, so it's built first.
     - make web
+    - go run ./agent/openwrt "{{ .Version }}"
 
 builds:
   - id: bield
@@ -36,6 +37,10 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  # Publish and attest the very same two files.
+  extra_files: &openwrt
+    - glob: agent/openwrt/bield-agent.ipk
+    - glob: agent/openwrt/luci-app-bield.ipk
 
 # The release workflow attests the images listed in it.
 docker_digest:
@@ -87,6 +92,7 @@ changelog:
 release:
   # A tag like v0.1.0-rc.1 is a pre-release.
   prerelease: auto
+  extra_files: *openwrt
   # Above the generated changelog. A release candidate gets the short text. The
   # rest is written by hand for each release, since it says what was run for it.
   header: |
@@ -132,5 +138,7 @@ release:
     # In Docker
     docker pull ghcr.io/manasseh-fikadu/bield:{{ .Version }}
     ```
+
+    For OpenWrt with opkg, download `bield-agent.ipk` and optionally `luci-app-bield.ipk`. See [Installing the OpenWrt agent](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/openwrt.md).
 
     Verify a download with `sha256sum --check --ignore-missing checksums.txt`. To check that it was built from this repository, see [Checking where a release came from](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/install.md#checking-where-a-release-came-from). To upgrade or roll back, see [Upgrading](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md).

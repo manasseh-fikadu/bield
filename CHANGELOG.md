@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- OpenWrt routers with opkg can report system metrics to Bield. Install the agent over SSH or use the optional LuCI page to enroll the router, change settings and check heartbeats.
+
 ### Fixed
 
 - The file manager refuses to delete a system folder that is a link, such as `/bin`, `/lib` and `/sbin` on most Linux distributions, where they link to `/usr`, and `/etc`, `/tmp` and `/var` on a Mac. Before, Bield removed the link instead of refusing ([#264](https://github.com/manasseh-fikadu/bield/issues/264)).

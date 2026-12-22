@@ -2,7 +2,9 @@
 
 Tailscale tells Bield which machines exist, whether they're online, and how traffic reaches them. It says nothing about what a machine is doing. For that, a machine either runs Bield, or runs the agent.
 
-The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends a heartbeat to Bield every 15 seconds. It needs only `curl` and the tools every Linux or macOS system has, and it runs on macOS's bash 3.2. It's licensed under the [MIT License](../agent/LICENSE), so you can reuse it.
+On OpenWrt routers with opkg, use the [OpenWrt packages](openwrt.md). They report system metrics and offer an optional LuCI interface. For Windows, see [Windows](#windows).
+
+On Linux and macOS, the agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends a heartbeat to Bield every 15 seconds. It needs only `curl` and the tools every Linux or macOS system has, and it runs on macOS's bash 3.2. It's licensed under the [MIT License](../agent/LICENSE), so you can reuse it.
 
 ![The Agents page, with a reporting agent on most machines](images/agents.png)
 

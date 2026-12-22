@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# rpcd supplies JSON on stdin. Only the core agent handles credentials.
+set -eu
+agent=/usr/sbin/bield-agent
+case "$1" in
+    list)
+        echo '{"status":{},"configure":{"hub":"","interval":"","device":"","enabled":""},"enroll":{"hub":"","code":""},"unenroll":{}}'
+        exit 0;;
+    call) ;;
+    *) exit 1;;
+esac
+
+input=$(cat)
+field() {
+    printf '%s' "$input" | jsonfilter -e "@.$1" 2>/dev/null
+}
+
+change() {
+    case "$2" in
+        configure)
+            "$agent" configure "$(field hub)" "$(field interval)" "$(field device)" "$(field enabled)";;
+        enroll)
+            field code | "$agent" enroll "$(field hub)";;
+        unenroll)
+            "$agent" unenroll;;
+        *) return 1;;
+    esac
+}
+
+if [ "$2" = status ]; then exec "$agent" status; fi
+ok=1
+message=$(change "$@" 2>&1) || ok=0
+set +u
+. /usr/share/libubox/jshn.sh
+json_init
+json_add_boolean ok "$ok"
+json_add_string message "$message"
+json_dump

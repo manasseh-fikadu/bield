@@ -1,6 +1,7 @@
 # Build output (web/.gitignore covers the web app's)
 /bield
 /dist/
+/agent/openwrt/*.ipk
 
 # Local data
 /data/

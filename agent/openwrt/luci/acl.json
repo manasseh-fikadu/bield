@@ -1,0 +1,7 @@
+{
+    "luci-app-bield": {
+        "description": "Read Bield agent status and manage reporting",
+        "read": { "ubus": { "bield": [ "status" ] } },
+        "write": { "ubus": { "bield": [ "configure", "enroll", "unenroll" ] } }
+    }
+}

@@ -1,0 +1,292 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Metrics-only Bield agent for OpenWrt. Never source user settings.
+set -eu
+umask 077
+export LC_ALL=C
+version='@VERSION@'
+dir=/etc/bield-agent
+state=/var/run/bield-agent
+init=/etc/init.d/bield-agent
+cred=$dir/credentials
+
+fail() { echo "$1" >&2; exit 1; }
+get() { uci -q get "bield.main.$1" || :; }
+read_config() {
+    hub=$(get hub)
+    interval=$(get interval)
+    device=$(get device)
+    enabled=$(get enabled)
+}
+
+validate() {
+    case "$enabled" in 0|1) ;; *) fail 'Choose enabled or disabled.';; esac
+    case "$interval" in 1[0-9]|[2-5][0-9]|60) ;; *) fail 'Use a 10 to 60 second interval.';; esac
+    case "$device" in *[!a-zA-Z0-9_.-]*) fail 'Invalid network device.';; esac
+    [ "${#device}" -le 15 ] || fail 'Device name too long.'
+    case "$hub" in *[!A-Za-z0-9.:/-]*|'') fail 'Enter a hub URL without a path.';; esac
+    printf '%s\n' "$hub" | awk -F: '
+        /^https?:\/\/[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$/ &&
+        length($0) <= 260 && (NF == 2 || ($3 > 0 && $3 <= 65535)) { ok = 1 }
+        END { exit !ok }
+    ' || fail 'Use http://host:4700 or https://host without a path.'
+    if [ -e "$cred" ]; then
+        IFS= read -r pinned < "$cred" || fail 'Cannot read the saved enrollment.'
+        [ "$pinned" = "$hub" ] || fail 'Unenroll before changing the hub.'
+    fi
+}
+
+network_device() {
+    if [ -n "$device" ]; then
+        echo "$device"
+    else
+        ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}}'
+    fi
+}
+
+ticks() {
+    awk '/^cpu / {for(i=2;i<=9;i++) total+=$i; printf "%.0f %.0f\n",total,$5+$6; exit}' /proc/stat
+}
+
+sample() {
+    board=$(ubus call system board 2>/dev/null || :)
+    model=$(printf '%s' "$board" | jsonfilter -e '@.model' 2>/dev/null || :)
+    release=$(printf '%s' "$board" | jsonfilter -e '@.release.description' 2>/dev/null || :)
+    disk=/
+    [ ! -d /overlay ] || disk=/overlay
+    before=$(ticks)
+    sleep 1
+    MODEL="$model" RELEASE="${release:-OpenWrt}" HOST_LABEL="$(cat /proc/sys/kernel/hostname)" \
+        awk -v version="$version" -v before="$before" -v nic="$(network_device)" \
+            -v disk="$(df -kP "$disk" | awk 'END{print $3,$2}')" \
+            -v kernel="$(uname -r)" -v arch="$(uname -m)" \
+            -f /usr/share/bield-agent/metrics.awk \
+            /proc/stat /proc/meminfo /proc/loadavg /proc/uptime /proc/net/dev
+}
+
+# The hub is pinned at enrollment. Neither bearer value goes on a command line.
+valid_token() {
+    case "$1" in ''|*[!A-Z2-7]*) return 1;; esac
+    [ "${#1}" -le 128 ]
+}
+
+request() {
+    printf 'header = "Authorization: Bearer %s"\n' "$token" |
+        curl -q -s --noproxy '*' --interface 'if!tailscale0' --connect-timeout 4 -m 8 \
+            -K - -H 'X-Bield: agent' -H 'Content-Type: application/json' \
+            -o "$3" -w '%{http_code}' -X "$1" --data-binary "${4:-}" "$hub/api/agent/$2"
+}
+
+secret() {
+    [ -s "$cred" ] || fail 'Enroll this router first.'
+    { IFS= read -r pinned && IFS= read -r token; } < "$cred" || fail 'Cannot read enrollment.'
+    [ "$hub" = "$pinned" ] || fail 'Hub differs from the saved enrollment.'
+    valid_token "$token" || fail 'Invalid saved enrollment.'
+}
+
+restart() {
+    if ! "$init" enable || ! "$init" restart; then
+        fail 'Saved. Check the service in System → Startup.'
+    fi
+}
+
+configure() {
+    hub=${1%/}
+    interval=${2-15}
+    device=${3:-}
+    enabled=${4-1}
+    validate
+    # All values are restricted to simple characters before passing them to UCI.
+    uci -q batch <<EOF || fail 'Cannot save settings.'
+set bield.main.hub='$hub'
+set bield.main.interval='$interval'
+set bield.main.device='$device'
+set bield.main.enabled='$enabled'
+commit bield
+EOF
+    restart
+    echo 'Settings saved.'
+}
+
+# Read the Linux command as data. Accept the quoted and unquoted URLs
+# produced by Bield. Only a validated origin can reach a confirmation prompt.
+parse_install() {
+    case "$token" in
+        "curl -fsSL "*" | bash")
+            url=${token#"curl -fsSL "}
+            url=${url%" | bash"}
+            case "$url" in
+                \'*\') url=${url#\'}; url=${url%\'};;
+                \"*\") url=${url#\"}; url=${url%\"};;
+            esac
+            case "$url" in
+                */api/agent/install/*) ;;
+                *) fail 'Paste the Linux install command from Bield.';;
+            esac
+            origin=${url%%/api/agent/install/*}
+            token=${url#*/api/agent/install/}
+            if [ -n "$hub" ] && [ "$origin" != "$hub" ]; then
+                fail 'The install command points to a different hub. Check your settings.'
+            fi
+            hub=$origin;;
+    esac
+    valid_token "$token" || fail 'Invalid Linux install command or enrollment code.'
+    [ -n "$hub" ] || fail 'Paste the full Linux install command or configure a hub first.'
+    validate
+}
+
+enroll() {
+    [ ! -e "$cred" ] || fail 'Already enrolled.'
+    [ "$enabled" = 1 ] || fail 'Enable reporting before enrollment.'
+    [ -d /sys/class/net/tailscale0 ] || fail 'Start Tailscale first.'
+    saved=$hub
+    # LuCI passes only the origin the administrator reviewed. The code stays on stdin.
+    hub=${1:-$hub}
+    if [ -t 0 ]; then
+        # BusyBox read -p writes its prompt before disabling echo. Let read -s
+        # start first on minimal images without stty. Scripts should pipe stdin.
+        (sleep 1; printf 'Bield install command or code (hidden): ' >&2) &
+        prompt=$!
+        # shellcheck disable=SC3045
+        IFS= read -rs token || token=''
+        wait "$prompt"
+        [ -n "$token" ] || fail 'No enrollment code.'
+        echo >&2
+    else
+        IFS= read -r token || fail 'No enrollment code.'
+    fi
+    parse_install
+    if [ -t 0 ]; then
+        printf 'Enroll this router with %s? [y/N] ' "$hub" >&2
+        IFS= read -r answer || fail 'Enrollment cancelled.'
+        case "$answer" in y|Y|yes|YES) ;; *) fail 'Enrollment cancelled.';; esac
+    elif [ -z "${1:-$saved}" ]; then
+        fail 'For unattended enrollment, configure the trusted hub first.'
+    fi
+    mkdir -p "$dir" || fail 'Cannot create enrollment directory.'
+    chmod 700 "$dir" || fail 'Cannot protect enrollment directory.'
+    trap 'rm -f "$state/reply" "$dir/credentials.new"' EXIT
+    printf '%s\n' "$hub" > "$dir/credentials.new"
+    code=$(request POST enroll "$state/reply") || fail 'Cannot reach the hub over Tailscale.'
+    [ "$code" = 200 ] || fail "Enrollment rejected (HTTP $code). Check the hub and code."
+    key=$(jsonfilter -i "$state/reply" -e '@.secret' 2>/dev/null || :)
+    valid_token "$key" || fail 'Invalid enrollment reply. Request a new code.'
+    printf '%s\n' "$key" >> "$dir/credentials.new"
+    mv "$dir/credentials.new" "$cred"
+    if [ "$hub" != "$saved" ]; then
+        if ! uci set "bield.main.hub=$hub" || ! uci commit bield; then
+            fail 'Enrolled but settings could not be saved. Run bield-agent configure with this hub.'
+        fi
+    fi
+    rm -f "$state/result" "$state/success"
+    restart
+    echo 'Enrolled. Check status for the first heartbeat.'
+}
+
+unenroll() {
+    secret
+    code=$(request DELETE enrollment /dev/null) || fail 'Hub unreachable. Enrollment kept.'
+    case "$code" in
+        2??|401) ;;
+        *) fail "Unenrollment failed (HTTP $code). Enrollment kept.";;
+    esac
+    "$init" stop || :
+    rm -f "$cred" "$state/result" "$state/success"
+    echo 'Enrollment removed.'
+}
+
+report() {
+    now=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+    printf '%s\n%s\n' "$1" "$now" > "$state/result.$$"
+    mv "$state/result.$$" "$state/result"
+    if [ "$1" = 'Accepted' ]; then
+        printf '%s\n' "$now" > "$state/success.$$"
+        mv "$state/success.$$" "$state/success"
+        return 0
+    fi
+    return 1
+}
+
+beat() {
+    if [ ! -d /sys/class/net/tailscale0 ]; then
+        report 'Waiting for Tailscale'
+    elif ! payload=$(sample); then
+        report 'Metrics unavailable'
+    elif ! code=$(request POST heartbeat /dev/null "$payload"); then
+        report 'Cannot reach hub'
+    else
+        case "$code" in
+            2??) report 'Accepted';;
+            401|403|409) report "Refused (HTTP $code)";;
+            *) report "HTTP $code";;
+        esac
+    fi
+}
+
+status() {
+    enrolled=0
+    [ ! -s "$cred" ] || enrolled=1
+    running=$(ubus call service list '{"name":"bield-agent"}' |
+        jsonfilter -e '@["bield-agent"].instances.*.running' 2>/dev/null || :)
+    result=''
+    attempt=''
+    if [ -s "$state/result" ]; then
+        { IFS= read -r result; IFS= read -r attempt; } < "$state/result" || :
+    fi
+    # Only public fields. Never read the contents of the credential here.
+    set +u
+    . /usr/share/libubox/jshn.sh
+    json_init
+    json_add_string version "$version"
+    json_add_string hub "$hub"
+    json_add_string device "$device"
+    json_add_string network "$(network_device)"
+    json_add_string enabled "$enabled"
+    json_add_string interval "$interval"
+    json_add_string enrolled "$enrolled"
+    json_add_string running "${running:-false}"
+    json_add_string result "$result"
+    json_add_string attempt "$attempt"
+    json_add_string success "$(cat "$state/success" 2>/dev/null || :)"
+    json_dump
+}
+
+mkdir -p "$state"
+case "${1:-}" in
+    configure|enroll|unenroll)
+        exec 9>"$state/change.lock"
+        flock -n 9 || fail 'Another change is in progress.';;
+esac
+read_config
+case "${1:-}" in
+    --print) sample;;
+    status) status;;
+    configure)
+        [ "$#" -ge 2 ] && [ "$#" -le 5 ] || fail 'Usage: bield-agent configure HUB [SECONDS [DEVICE [1|0]]]'
+        shift
+        configure "$@";;
+    enroll) enroll "${2:-}";;
+    unenroll) validate; unenroll;;
+    --once|run)
+        validate
+        secret
+        if [ "$1" = --once ]; then
+            ok=0
+            beat || ok=1
+            head -n 1 "$state/result"
+            exit "$ok"
+        fi
+        while [ "$enabled" = 1 ]; do
+            code=''
+            if beat; then
+                sleep "$((interval-1))"
+            else
+                # Follow agent.sh's backoff for explicit refusals.
+                case "$code" in
+                    401|403|409) sleep 300;;
+                    *) sleep "$interval";;
+                esac
+            fi
+        done;;
+    *) fail 'Usage: bield-agent configure|enroll|status|--print|--once|unenroll';;
+esac

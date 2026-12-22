@@ -1,0 +1,8 @@
+{
+    "admin/services/bield": {
+        "title": "Bield",
+        "order": 90,
+        "action": { "type": "view", "path": "bield" },
+        "depends": { "acl": [ "luci-app-bield" ] }
+    }
+}
