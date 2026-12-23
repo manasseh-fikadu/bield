@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.7.0"
+AGENT_VERSION="1.7.1"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -2728,6 +2728,16 @@ inf_forget() {
   rm -f "$IDIR/beat" "$IDIR/beat.new" "$IDIR/sent" "$IDIR/want" "$IDIR/refused" "$IDIR/report.json" 2>/dev/null
 }
 
+# Whether the round with this process ID is still going. If it isn't, waits for it: bash 5 keeps a
+# finished job in its table until then, and the longer the table, the slower it starts any process,
+# so without this a heartbeat costs several times as much after a few days.
+round_going() {
+  [ -n "$1" ] || return 1
+  kill -0 "$1" 2>/dev/null && return 0
+  wait "$1" 2>/dev/null
+  return 1
+}
+
 CODING=0
 NEXT_SCAN=0
 SCAN_PID=""
@@ -2738,7 +2748,7 @@ start_sessions() {
   [ "$CODING" = 1 ] || return 0
   now=$(date +%s)
   [ "$now" -ge "$NEXT_SCAN" ] || return 0
-  if [ -n "$SCAN_PID" ] && kill -0 "$SCAN_PID" 2>/dev/null; then return 0; fi
+  if round_going "$SCAN_PID"; then return 0; fi
   NEXT_SCAN=$((now + SESSIONS_INTERVAL))
   if command -v nice >/dev/null 2>&1; then
     nice -n 19 "${BASH:-/bin/bash}" "$0" --sessions-once &
@@ -2768,7 +2778,7 @@ start_threads() {
   THR_ON=1
   now=$(date +%s)
   [ "$now" -ge "$NEXT_THR" ] || return 0
-  if [ -n "$THR_PID" ] && kill -0 "$THR_PID" 2>/dev/null; then return 0; fi
+  if round_going "$THR_PID"; then return 0; fi
   NEXT_THR=$((now + THREADS_INTERVAL))
   if command -v nice >/dev/null 2>&1; then
     nice -n 19 "${BASH:-/bin/bash}" "$0" --threads-once &
@@ -2800,7 +2810,7 @@ start_inference() {
   INF_ON=1
   now=$(date +%s)
   [ "$now" -ge "$NEXT_INF" ] || return 0
-  if [ -n "$INF_PID" ] && kill -0 "$INF_PID" 2>/dev/null; then return 0; fi
+  if round_going "$INF_PID"; then return 0; fi
   NEXT_INF=$((now + INFERENCE_INTERVAL))
   if command -v nice >/dev/null 2>&1; then
     nice -n 19 "${BASH:-/bin/bash}" "$0" --inference-once &

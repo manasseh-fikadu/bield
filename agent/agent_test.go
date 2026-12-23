@@ -126,3 +126,42 @@ func TestHeartbeat_hostnameWithControlCharacters(t *testing.T) {
 		t.Errorf("hostname = %q, want %q, with the control characters turned into spaces", beat.Hostname, want)
 	}
 }
+
+// bash 5 keeps a finished background job in its table until something waits for it, and gets slower
+// with each. The agent only ever leaves the last round of each kind there.
+func TestAgent_forgetsFinishedRounds(t *testing.T) {
+	t.Parallel()
+	requireShell(t)
+	raw, err := os.ReadFile("agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, _, ok := strings.Cut(string(raw), "\nwhile true; do\n  delay=")
+	if !ok {
+		t.Fatal("agent.sh has no loop that sends heartbeats")
+	}
+	script := start + `
+nice() { :; } # Stands in for the round.
+CODING=1 INFERENCE=1 last=""
+for start in start_{sessions,threads,inference}{,,,,}; do # Five of each.
+  NEXT_SCAN=0 NEXT_THR=0 NEXT_INF=0
+  "$start"
+  [ "$!" != "$last" ] || echo "$start started no round"
+  last=$!
+  while kill -0 "$last" 2>/dev/null; do sleep 0.05; done # It ended.
+done
+jobs > "$HOME/jobs"
+left=$(wc -l < "$HOME/jobs")
+[ "$left" -le 3 ] || echo "$left of 15 rounds are still in the table, want at most the last of each kind"
+`
+	dir := t.TempDir()
+	file := filepath.Join(dir, "agent.sh")
+	if err := os.WriteFile(file, []byte(script), 0o600); err != nil { //nolint:gosec // G703: in a temp dir.
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "bash", file) //nolint:gosec // G204: a copy of agent.sh.
+	cmd.Env = agentEnv(dir, filepath.Join(dir, "state"), "SERVER_URL=http://127.0.0.1:1")
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Errorf("err = %v, output:\n%s", err, out)
+	}
+}

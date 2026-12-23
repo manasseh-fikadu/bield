@@ -14,6 +14,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Fixed
 
+- On Linux, the agent no longer uses more CPU the longer it runs. While it read AI usage and threads, a heartbeat cost almost four times as much after four days as after a restart. The fix is in agent 1.7.1, so update the agents from the Agents page.
 - The file manager refuses to delete a system folder that is a link, such as `/bin`, `/lib` and `/sbin` on most Linux distributions, where they link to `/usr`, and `/etc`, `/tmp` and `/var` on a Mac. Before, Bield removed the link instead of refusing ([#264](https://github.com/manasseh-fikadu/bield/issues/264)).
 - Moving a file with **Replace** in the file manager no longer replaces a system folder that is a link, such as `/bin` ([#278](https://github.com/manasseh-fikadu/bield/issues/278)).
 - Bield no longer stops at startup with `database is locked` when deleting old history takes longer than 5 seconds, as it could after a reboot of the machine.
