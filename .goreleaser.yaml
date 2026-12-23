@@ -15,7 +15,10 @@ builds:
   - id: bield
     main: ./cmd/bield
     binary: bield
-    tags: [ui]
+    # ui embeds the web app. ts_omit_debugeventbus leaves out a debug page of
+    # Tailscale's that Bield never serves, and html/template with it, which
+    # makes the binary 7 MB bigger.
+    tags: [ui, ts_omit_debugeventbus]
     flags: [-trimpath]
     # The same stamp the Makefile makes, such as v0.1.0.
     ldflags: ["-s -w -X main.version=v{{ .Version }}"]

@@ -1,9 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"fmt"
-	"html/template"
+	"html"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -77,14 +77,8 @@ func Setup(opts SetupOptions) http.Handler {
 			}
 		}
 
-		var buf bytes.Buffer
-		if err := setupTemplate.Execute(&buf, page); err != nil {
-			log.Error("render the setup page", "error", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = buf.WriteTo(w)
+		_, _ = io.WriteString(w, page.html())
 	})
 }
 
@@ -110,9 +104,10 @@ type setupPage struct {
 	// ControlURL is the control server if it isn't Tailscale's, such as a
 	// Headscale server's.
 	ControlURL string
-	QR         template.HTML
-	AppURL     string
-	Error      string
+	// QR is markup, from qrSVG.
+	QR     string
+	AppURL string
+	Error  string
 }
 
 // ControlHost is the control server's address without its scheme.
@@ -127,7 +122,7 @@ func (p setupPage) ControlHost() string {
 func (p setupPage) Running() bool { return p.State == tailnet.StateRunning && p.AppURL != "" }
 
 // qrSVG draws text as a QR code in SVG.
-func qrSVG(text string) (template.HTML, error) {
+func qrSVG(text string) (string, error) {
 	q, err := qrcode.New(text, qrcode.Medium)
 	if err != nil {
 		return "", err
@@ -145,20 +140,10 @@ func qrSVG(text string) (template.HTML, error) {
 		}
 	}
 	b.WriteString(`"/></svg>`)
-	//nolint:gosec // G203: the markup is built from numbers only.
-	return template.HTML(b.String()), nil
+	return b.String(), nil
 }
 
-var setupTemplate = template.Must(template.New("setup").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-{{- if not .Running}}
-<meta http-equiv="refresh" content="3">
-{{- end}}
-<title>Set up Bield</title>
-<style>
+const setupStyle = `
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
 body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
 main { max-width: 26rem; padding: 2rem 1.5rem; }
@@ -170,38 +155,63 @@ p { margin: 0 0 1rem; }
 .qr { width: 12rem; margin: 1.5rem 0; }
 .qr svg { display: block; width: 100%; height: auto; border-radius: .5rem; }
 code { font-size: .875em; }
-</style>
-</head>
-<body>
-<main>
-{{- if .Error}}
-<h1>Bield can't reach Tailscale</h1>
-<p>{{.Error}}</p>
-<p class="muted">This page tries again every few seconds.</p>
-{{- else if .Running}}
-<h1>Bield is on your tailnet</h1>
-<p>Open it from any device on your tailnet.</p>
-<p><a class="button" href="{{.AppURL}}">Open Bield</a></p>
-<p class="muted">{{.AppURL}}</p>
-{{- else if .LoginURL}}
-<h1>Add Bield to your tailnet</h1>
-{{- if .ControlURL}}
-<p>Log in to your control server, <code>{{.ControlHost}}</code>, to add Bield to your tailnet as a new machine. A Headscale server shows the <code>headscale</code> command that approves it.</p>
-<p><a class="button" href="{{.LoginURL}}" target="_blank" rel="noopener noreferrer">Log in</a></p>
-{{- else}}
-<p>Log in to Tailscale to add Bield to your tailnet as a new machine.</p>
-<p><a class="button" href="{{.LoginURL}}" target="_blank" rel="noopener noreferrer">Log in to Tailscale</a></p>
-{{- end}}
-{{- if .QR}}
-<div class="qr">{{.QR}}</div>
-<p class="muted">Or scan the code to log in on your phone.</p>
-{{- end}}
-<p class="muted">To skip this step, restart Bield with <code>TS_AUTHKEY</code> set to an auth key{{if .ControlURL}}, which <code>headscale preauthkeys create</code> makes{{end}}.</p>
-{{- else}}
-<h1>Connecting to Tailscale…</h1>
-<p class="muted">{{with .State}}Tailscale is {{.}}. {{end}}This page updates by itself.</p>
-{{- end}}
-</main>
-</body>
-</html>
-`))
+`
+
+// html returns the page. It's put together by hand, because html/template
+// makes the binary 7 MB bigger: it can call any method by its name, so the
+// linker has to keep them all.
+func (p setupPage) html() string {
+	esc := html.EscapeString
+	var b strings.Builder
+	b.WriteString(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+`)
+	if !p.Running() {
+		b.WriteString(`<meta http-equiv="refresh" content="3">` + "\n")
+	}
+	b.WriteString("<title>Set up Bield</title>\n<style>" + setupStyle + "</style>\n</head>\n<body>\n<main>\n")
+	switch {
+	case p.Error != "":
+		b.WriteString("<h1>Bield can't reach Tailscale</h1>\n<p>" + esc(p.Error) + "</p>\n" +
+			`<p class="muted">This page tries again every few seconds.</p>`)
+	case p.Running():
+		b.WriteString("<h1>Bield is on your tailnet</h1>\n<p>Open it from any device on your tailnet.</p>\n" +
+			`<p><a class="button" href="` + href(p.AppURL) + `">Open Bield</a></p>` + "\n" +
+			`<p class="muted">` + esc(p.AppURL) + "</p>")
+	case p.LoginURL != "":
+		intro, button, keys := "Log in to Tailscale to add Bield to your tailnet as a new machine.", "Log in to Tailscale", ""
+		if p.ControlURL != "" {
+			intro = "Log in to your control server, <code>" + esc(p.ControlHost()) + "</code>, to add Bield to your tailnet as a new machine. " +
+				"A Headscale server shows the <code>headscale</code> command that approves it."
+			button, keys = "Log in", ", which <code>headscale preauthkeys create</code> makes"
+		}
+		b.WriteString("<h1>Add Bield to your tailnet</h1>\n<p>" + intro + "</p>\n" +
+			`<p><a class="button" href="` + href(p.LoginURL) + `" target="_blank" rel="noopener noreferrer">` + button + "</a></p>\n")
+		if p.QR != "" {
+			b.WriteString(`<div class="qr">` + p.QR + "</div>\n" +
+				`<p class="muted">Or scan the code to log in on your phone.</p>` + "\n")
+		}
+		b.WriteString(`<p class="muted">To skip this step, restart Bield with <code>TS_AUTHKEY</code> set to an auth key` + keys + ".</p>")
+	default:
+		b.WriteString("<h1>Connecting to Tailscale…</h1>\n" + `<p class="muted">`)
+		if p.State != "" {
+			b.WriteString("Tailscale is " + esc(p.State) + ". ")
+		}
+		b.WriteString("This page updates by itself.</p>")
+	}
+	b.WriteString("\n</main>\n</body>\n</html>\n")
+	return b.String()
+}
+
+// href returns address as the value of an href attribute, or "#" if it isn't a
+// web address, such as javascript:, which would run on Bield's page.
+func href(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "#"
+	}
+	return html.EscapeString(address)
+}

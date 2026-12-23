@@ -11,6 +11,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Changed
 
 - A check's history opens faster, most of all over 7 days. Bield rebuilds an index in its database when it starts, which needs no action from you.
+- The `bield` binary is 7 MB smaller: 46 MB on Linux, down from 54.
 
 ### Fixed
 

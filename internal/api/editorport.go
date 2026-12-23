@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"html/template"
 	"io"
 	"log/slog"
 	"net"
@@ -434,19 +433,31 @@ const (
 		`b.disabled=false});`
 )
 
-var (
-	editorTemplate = template.Must(template.New("editor").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}}</title><style>` + editorStyle + `</style></head>
-<body><main><h1>{{.Title}}</h1><p>{{.Message}}</p>
-{{if .Start}}<button id="start" type="button">Start VS Code</button>{{end}}
-<p id="msg" role="status"></p>
-{{if .DeviceURL}}<p><a href="{{.DeviceURL}}">{{if .Device}}{{.Device}} in Bield{{else}}Back to Bield{{end}}</a></p>{{end}}
-</main><script>` + editorScript + `</script></body></html>`))
+var editorPagePolicy = "default-src 'none'; script-src " + cspHash(editorScript) + "; style-src " + cspHash(editorStyle) +
+	"; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-	editorPagePolicy = "default-src 'none'; script-src " + cspHash(editorScript) + "; style-src " + cspHash(editorStyle) +
-		"; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
+// html returns the page, put together by hand as setupPage's is.
+func (d editorPageData) html() string {
+	esc := html.EscapeString
+	var b strings.Builder
+	b.WriteString(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>` + esc(d.Title) + `</title><style>` + editorStyle + `</style></head>
+<body><main><h1>` + esc(d.Title) + `</h1><p>` + esc(d.Message) + "</p>\n")
+	if d.Start {
+		b.WriteString(`<button id="start" type="button">Start VS Code</button>`)
+	}
+	b.WriteString("\n" + `<p id="msg" role="status"></p>` + "\n")
+	if d.DeviceURL != "" {
+		back := "Back to Bield"
+		if d.Device != "" {
+			back = esc(d.Device) + " in Bield"
+		}
+		b.WriteString(`<p><a href="` + href(d.DeviceURL) + `">` + back + "</a></p>")
+	}
+	b.WriteString("\n</main><script>" + editorScript + "</script></body></html>")
+	return b.String()
+}
 
 func cspHash(s string) string {
 	sum := sha256.Sum256([]byte(s))
@@ -470,7 +481,7 @@ func (h *handler) editorPage(w http.ResponseWriter, r *http.Request, status int,
 	hd.Set("Cache-Control", "no-store")
 	hd.Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := editorTemplate.Execute(w, data); err != nil {
+	if _, err := io.WriteString(w, data.html()); err != nil {
 		h.log.Debug("write an editor's page", "error", err)
 	}
 }

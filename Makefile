@@ -6,13 +6,15 @@ BUN     ?= bun
 VITE_PORT ?= 5173
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
+# The same as in .goreleaser.yaml, which says what they're for.
+TAGS    := ui,ts_omit_debugeventbus
 
 .DEFAULT_GOAL := help
 .PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load perf lint types prices code-server ironrdp guacamole clean
 
 ## build: build ./bield with the web UI embedded
 build: web
-	$(GO) build -tags ui -trimpath -ldflags '$(LDFLAGS)' -o bield ./cmd/bield
+	$(GO) build -tags $(TAGS) -trimpath -ldflags '$(LDFLAGS)' -o bield ./cmd/bield
 
 ## web: build the web UI into web/build
 web: web/node_modules
