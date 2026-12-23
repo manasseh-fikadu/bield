@@ -132,7 +132,7 @@ The **Running now** list on a machine's page and the full list behind it have a 
 
 Bield runs as a user of its own with no capabilities, so this goes over SSH even on the machine Bield runs on, as [Terminal and Files](#the-machine-bield-runs-on) do. On a machine without SSH access, the actions show disabled, with a link to set it up.
 
-Bield refuses to stop or restart itself, `tailscaled`, `sshd` and a container that runs Bield or Tailscale unless you confirm that too, since any of them can cut Bield off from the machine. It never stops PID 1. Everything it does is in the activity log, with the machine, what it stopped and who did it. `bield services stop`, `bield services restart` and `bield processes stop` do the same [from the command line](cli.md), with `--allow-protected` for the second yes.
+Bield refuses to stop or restart itself, `tailscaled`, `sshd` and a container that runs Bield or Tailscale unless you confirm that too, since any of them can cut Bield off from the machine. For a process, it goes by the name the machine gives it when you stop it, not only the one the agent reported. It never stops PID 1. Everything it does is in the activity log, with the machine, what it stopped and who did it. `bield services stop`, `bield services restart` and `bield processes stop` do the same [from the command line](cli.md), with `--allow-protected` for the second yes.
 
 ## VS Code
 

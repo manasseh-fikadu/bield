@@ -136,11 +136,13 @@ func TestStopProcess(t *testing.T) {
 	e, m := controlEnv(t)
 	m.procs["4242"] = "600\nnode\n/usr/bin/node server.js\n"
 	m.procs["77"] = "600\nsshd\n/usr/sbin/sshd -D\n"
+	m.procs["78"] = "600\nsshd\nsshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n"
 	e.opts.Usage.Record(t.Context(), "laptop", usage.Sample{
 		At: time.Now(), Source: usage.SourceAgent,
 		Procs: []usage.Proc{
 			{PID: 4242, Name: "node", Group: "service:web"},
 			{PID: 77, Name: "sshd", Group: "service:ssh"},
+			{PID: 78, Name: "sshd:", Group: "other:web"},
 			{PID: 1, Name: "systemd", Group: "service:systemd"},
 			{PID: 500, Name: "gone", Group: "other:gone"},
 		},
@@ -178,6 +180,7 @@ func TestStopProcess(t *testing.T) {
 		{name: "gone", pid: "500", want: http.StatusNotFound},
 		{name: "PID 1", pid: "1", body: `{"allowProtected":true}`, want: http.StatusConflict},
 		{name: "sshd", pid: "77", want: http.StatusConflict},
+		{name: "sshd, which the agent calls something else", pid: "78", want: http.StatusConflict},
 		{name: "not a PID", pid: "x", want: http.StatusBadRequest},
 	} {
 		rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/processes/"+tt.pid+"/stop", laptopIP, tt.body)
