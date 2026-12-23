@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Security
+
+- **Stop** on the Threads page only stops Claude Code, Codex, OpenCode and Pi. Before, someone running the agent on a machine could report any process there as a thread, such as `sshd`, and an admin's Stop ended it with the rights of Bield's SSH user. This affects 0.11.0 to 0.12.1. The fix is in Bield itself, so agents need no update. Thanks to Adam Palmer of CWA Security for reporting it.
+
 ### Added
 
 - Bield can read traffic by path, packet drops and health warnings from selected Tailscale clients ([#311](https://github.com/manasseh-fikadu/bield/issues/311)).

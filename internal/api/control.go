@@ -58,6 +58,8 @@ func (h *handler) controlError(w http.ResponseWriter, r *http.Request, device st
 		status, msg = http.StatusNotFound, "The process isn't running anymore"
 	case errors.Is(err, control.ErrChanged):
 		msg = "The PID belongs to another process now, so Bield didn't signal it"
+	case errors.Is(err, control.ErrNotThread):
+		msg = "Bield only stops threads of Claude Code, Codex, OpenCode and Pi"
 	case errors.As(err, &f):
 		status, msg = http.StatusBadGateway, f.Error()
 	default:

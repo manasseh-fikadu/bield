@@ -40,6 +40,9 @@ var (
 	// ErrChanged is a PID that belongs to another process than the one
 	// Bield saw.
 	ErrChanged = errors.New("the PID belongs to another process now")
+	// ErrNotThread is a thread of a program that isn't a coding tool Bield
+	// stops the threads of.
+	ErrNotThread = errors.New("the program isn't a coding tool")
 	// ErrStillRunning is a process that got the signal and hadn't ended
 	// when Bield stopped waiting.
 	ErrStillRunning = errors.New("the process is still running")
@@ -279,6 +282,17 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 	return failure("kill -"+string(sig)+" "+pid, res)
 }
 
+// threadTools are the programs whose threads Bield stops, the ones agents
+// report threads of.
+var threadTools = []string{"claude", "codex", "opencode", "pi"}
+
+// stopsThreadsOf reports whether Bield stops threads of tool. The agent says
+// which tool a thread is of, and which process, so without this it could
+// name any process on the machine and have Bield signal it as root.
+func stopsThreadsOf(tool string) bool {
+	return slices.Contains(threadTools, tool) && !Protected(tool)
+}
+
 // A ThreadProcess is the process of a coding tool's thread, as the agent
 // reported it.
 type ThreadProcess struct {
@@ -332,11 +346,15 @@ exit 94
 // StopThread sends a signal to the process of a thread on a device, once it
 // has checked that the PID is still that process: that it started when the
 // agent said and runs the tool. Then it waits up to wait for it to end. It
-// returns ErrGone or ErrChanged if the PID isn't the thread's anymore, and
-// ErrStillRunning if it hadn't ended in time.
+// returns ErrGone or ErrChanged if the PID isn't the thread's anymore,
+// ErrNotThread if the tool isn't one of threadTools, and ErrStillRunning if
+// it hadn't ended in time.
 func StopThread(ctx context.Context, r Remote, deviceID string, p ThreadProcess, sig Signal, wait time.Duration) error {
 	if p.PID <= 1 || p.Start == "" || p.Tool == "" {
 		return ErrChanged
+	}
+	if !stopsThreadsOf(p.Tool) {
+		return ErrNotThread
 	}
 	if sig != Term && sig != Kill {
 		return fmt.Errorf("control: no signal %q", sig)

@@ -81,9 +81,12 @@ export function tmuxPane(t: Pick<Thread, 'tmux'>): { session: string; pane: stri
 	return m ? { session: m[1], pane: m[2] } : null;
 }
 
+/** The tools whose threads the hub stops: threadTools in internal/control. */
+const stoppable = ['claude', 'codex', 'opencode', 'pi'];
+
 /** Stop sends a Unix signal over SSH. Windows reports the PID too. */
 export function canStopThread(t: Thread, machine: ThreadDevice): boolean {
-	return !!t.pid && machine.os !== 'windows';
+	return !!t.pid && machine.os !== 'windows' && stoppable.includes(t.tool);
 }
 
 function stateRank(state: string): number {

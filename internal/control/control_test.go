@@ -379,7 +379,7 @@ func TestStopThread_refuses(t *testing.T) {
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "true"}, Term, time.Second); !errors.Is(err, ErrGone) {
+	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "claude"}, Term, time.Second); !errors.Is(err, ErrGone) {
 		t.Errorf("StopThread on a process that ended = %v, want ErrGone", err)
 	}
 }
@@ -398,6 +398,23 @@ func TestStopThread_noPID(t *testing.T) {
 		p := ThreadProcess{PID: pid, Start: "1", Tool: "claude"}
 		if err := StopThread(t.Context(), noRemote{t}, "box", p, Kill, time.Second); !errors.Is(err, ErrChanged) {
 			t.Errorf("StopThread on PID %d = %v, want ErrChanged", pid, err)
+		}
+	}
+}
+
+// TestStopThread_otherPrograms checks that an agent can't have Bield signal
+// any process it likes by reporting it as a thread of the program it runs.
+func TestStopThread_otherPrograms(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"crond", "sshd", "tailscaled", "bield", "systemd", "sleep", "Claude", "claude-code"} {
+		p := ThreadProcess{PID: 4242, Start: "1", Tool: tool}
+		if err := StopThread(t.Context(), noRemote{t}, "box", p, Term, time.Second); !errors.Is(err, ErrNotThread) {
+			t.Errorf("StopThread on a thread of %s = %v, want ErrNotThread", tool, err)
+		}
+	}
+	for _, tool := range threadTools {
+		if !stopsThreadsOf(tool) {
+			t.Errorf("stopsThreadsOf(%q) = false, want true", tool)
 		}
 	}
 }

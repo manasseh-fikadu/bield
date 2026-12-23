@@ -79,12 +79,13 @@ describe('quietMinutes', () => {
 	});
 });
 
-test('Stop needs a process ID and a machine that accepts Unix signals', () => {
+test('Stop needs a process ID, a coding tool and a machine that accepts Unix signals', () => {
 	const t = thread({ pid: 123 });
 	expect(canStopThread(t, device('pc', { os: 'windows' }))).toBe(false);
 	expect(canStopThread(t, device('mac', { os: 'macos' }))).toBe(true);
 	expect(canStopThread(t, device('linux'))).toBe(true);
 	expect(canStopThread(thread({}), device('linux'))).toBe(false);
+	expect(canStopThread(thread({ pid: 123, tool: 'crond' }), device('linux'))).toBe(false);
 });
 
 describe('tmuxPane', () => {
