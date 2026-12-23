@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Command openwrt builds the two script-only opkg packages from the repository root.
-// GoReleaser passes the release version. The heartbeat uses the hub's agent version.
+// The release job passes the version without the v prefix. The heartbeat uses the hub's agent version.
 package main
 
 import (

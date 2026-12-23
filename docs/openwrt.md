@@ -19,7 +19,7 @@ gh attestation verify bield-agent.ipk --repo manasseh-fikadu/bield
 gh attestation verify luci-app-bield.ipk --repo manasseh-fikadu/bield
 ```
 
-Check the release workflow and tag match the version you chose. Install only verified packages. These are individual downloads. No new package feed or signing key is needed.
+Check the release workflow and tag match the version you chose. The IPKs and their separate `openwrt-checksums.txt` appear after the main downloads. Install only verified packages. No new package feed or signing key is needed.
 
 ## Install with LuCI
 
@@ -74,6 +74,8 @@ Over SSH, `bield-agent configure HUB [SECONDS [DEVICE [1|0]]]` replaces the sett
 
 ## Update or remove the agent
 
-To update, download and verify the new packages and repeat the package installation steps. Check that heartbeats resume. Your settings and enrollment survive the update. Use the IPKs for updates even if Bield offers a Linux install command.
+Updates are manual. Download and verify the newer IPKs and install them over the existing packages, agent first, then LuCI if installed. Use **System → Software → Upload Package** or copy the files to `/tmp` and repeat the `opkg install` commands. Leave the router enrolled. Its settings and credential survive the update.
+
+Run `opkg list-installed | grep bield` to check the package versions and `bield-agent status` to check that heartbeats resume. The package version follows the Bield release tag. The agent version shown in Bield can stay the same. Use the IPKs for updates even if Bield offers a Linux install command.
 
 To remove the agent, choose **Unenroll** in LuCI or run `bield-agent unenroll`. Remove `luci-app-bield` first if installed, then `bield-agent`, using **System → Software** or `opkg remove PACKAGE`. If the hub is unreachable, revoke the router's agent in Bield before removing the package.

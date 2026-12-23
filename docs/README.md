@@ -18,7 +18,6 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | --- | --- |
 | [A tour of Bield](pages.md) | What each page does |
 | [The agent](agent.md) | Per-machine metrics: what it sends, how to install, update, revoke and remove it |
-| [OpenWrt routers](openwrt.md) | Install the metrics agent with SSH or LuCI and check its status |
 | [AI usage](coding.md) | Tokens, estimated cost and limits of Claude Code, Codex, OpenCode, Pi and other AI tools, per machine |
 | [Threads](threads.md) | The live sessions of those tools, which ones wait on you, opening and stopping them |
 | [Local inference](inference.md) | The model runners on your machines, such as Ollama and vLLM, and using their models through Bield's OpenAI-compatible `/v1` |
@@ -29,6 +28,7 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [MCP server](mcp.md) | `bield mcp`: typed tools for Claude Code, Codex and Cursor, read-only by default |
 | [Notifications](notifications.md) | ntfy, Telegram, email, Discord, Slack and webhooks, and when they fire |
 | [Settings](settings.md) | Every setting on the Settings page, with defaults and limits |
+| [OpenWrt routers](openwrt.md) | Install the metrics agent with SSH or LuCI and check its status |
 
 ## Run it
 

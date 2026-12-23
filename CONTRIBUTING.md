@@ -87,7 +87,9 @@ A release with new features, such as 0.13.0, is a candidate first. Aim for one a
 
 Only admins of the repository can push a `v*` tag.
 
-The [Release workflow](.github/workflows/release.yml) then runs GoReleaser (`.goreleaser.yaml`), which builds the web app and the binary for Linux and macOS on amd64 and arm64, builds the OpenWrt packages with `go run ./agent/openwrt VERSION`, publishes the archives, both IPKs, `checksums.txt` and a changelog as a GitHub release, and pushes the Docker image to `ghcr.io/manasseh-fikadu/bield`. A tag with a suffix, such as `v0.13.0-rc.1`, is a pre-release: it gets short notes of its own, it doesn't move the image's `latest` tag, and Bield doesn't offer it as an update.
+The [Release workflow](.github/workflows/release.yml) then runs GoReleaser (`.goreleaser.yaml`), which builds the web app and the binary for Linux and macOS on amd64 and arm64, publishes the archives, `checksums.txt` and a changelog as a GitHub release, and pushes the Docker image to `ghcr.io/manasseh-fikadu/bield`. A tag with a suffix, such as `v0.13.0-rc.1`, is a pre-release: it gets short notes of its own, it doesn't move the image's `latest` tag, and Bield doesn't offer it as an update.
+
+After the release succeeds, the OpenWrt job builds and attests the two IPKs and adds them and `openwrt-checksums.txt` to that release. If this job fails, the main release is already available. To build the packages locally on Linux, run `.github/scripts/build-openwrt.sh 0.13.0` from the repository root. The files land in `agent/openwrt/`.
 
 The changelog is made from the commit subjects since the last release that isn't a candidate, grouped as features (`feat:`), fixes (`fix:`) and performance (`perf:`), then the rest. `docs:`, `test:`, `chore:`, `ci:` and `style:` commits are left out, so write a subject that makes sense to someone who only reads the changelog.
 
