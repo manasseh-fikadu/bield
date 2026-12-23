@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -136,11 +137,28 @@ func run(ctx context.Context) error {
 
 func progress(s string) { fmt.Fprintln(os.Stderr, "perf:", s) }
 
+// releaseTags returns the build tags in .goreleaser.yaml, for go build -tags.
+func releaseTags(config string) (string, error) {
+	m := regexp.MustCompile(`(?m)^    tags: \[(.+)\]$`).FindStringSubmatch(config)
+	if m == nil {
+		return "", errors.New(".goreleaser.yaml has no line with the build's tags")
+	}
+	return strings.ReplaceAll(m[1], " ", ""), nil
+}
+
 // build makes the binary with the flags of a release (.goreleaser.yaml). The
 // web app has to be in web/build already.
 func build(ctx context.Context, out, version string) error {
+	config, err := os.ReadFile(".goreleaser.yaml")
+	if err != nil {
+		return err
+	}
+	tags, err := releaseTags(string(config))
+	if err != nil {
+		return err
+	}
 	//nolint:gosec // G204: the go command, on this repository.
-	cmd := exec.CommandContext(ctx, "go", "build", "-tags", "ui", "-trimpath",
+	cmd := exec.CommandContext(ctx, "go", "build", "-tags", tags, "-trimpath",
 		"-ldflags", "-s -w -X main.version="+version, "-o", out, "./cmd/bield")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {

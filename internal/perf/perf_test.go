@@ -176,3 +176,17 @@ func TestNoteOthers(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseTags(t *testing.T) {
+	t.Parallel()
+	if got, err := releaseTags("builds:\n  - id: x\n    tags: [ui, other]\n"); err != nil || got != "ui,other" {
+		t.Errorf("releaseTags() = %q, %v, want ui,other", got, err)
+	}
+	config, err := os.ReadFile("../../.goreleaser.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := releaseTags(string(config)); err != nil || !strings.HasPrefix(got, "ui") {
+		t.Errorf("releaseTags(.goreleaser.yaml) = %q, %v, want ui first", got, err)
+	}
+}
