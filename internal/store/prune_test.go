@@ -83,8 +83,14 @@ func TestRetention_usesIndexes(t *testing.T) {
 			if err := s.DB().QueryRowContext(t.Context(), "EXPLAIN QUERY PLAN "+query, 0).Scan(&id, &parent, &unused, &plan); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.HasPrefix(plan, "SEARCH "+table) {
-				t.Errorf("%s\nplan = %q, want a search of an index", query, plan)
+			want := "SEARCH " + table
+			if strings.Contains(query, "detail IS NOT NULL") {
+				// The index on every sample would find the ones that lost
+				// their detail long ago too, each time.
+				want += " USING INDEX usage_samples_detail_ts"
+			}
+			if !strings.HasPrefix(plan, want) {
+				t.Errorf("%s\nplan = %q, want %q", query, plan, want)
 			}
 		})
 	}
