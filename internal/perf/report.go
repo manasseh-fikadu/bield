@@ -68,12 +68,28 @@ var metrics = []metric{
 	{"agent.heartbeat", "Agent, on one machine", "Heartbeat", "KB", 0, 0.1},
 }
 
-func metricByKey(key string) (metric, bool) {
-	i := slices.IndexFunc(metrics, func(m metric) bool { return m.key == key })
-	if i < 0 {
-		return metric{}, false
+// limits are the most CI accepts, with -check. They're for numbers that come
+// out the same on every machine, and leave some room above the goal or what
+// was last measured.
+var limits = map[string]float64{
+	"size.binary":  42,
+	"page.home.kb": 250,
+}
+
+// overLimits says which results are over their limit.
+func overLimits(results map[string]float64) error {
+	var errs []error
+	for _, m := range metrics {
+		limit, ok := limits[m.key]
+		if v := results[m.key]; ok && v > limit {
+			errs = append(errs, fmt.Errorf("%s: %s takes %.1f %s, and the limit is %g", m.group, m.name, v, m.unit, limit))
+		}
 	}
-	return metrics[i], true
+	return errors.Join(errs...)
+}
+
+func isMetric(key string) bool {
+	return slices.ContainsFunc(metrics, func(m metric) bool { return m.key == key })
 }
 
 // A record is one run, as history.jsonl keeps it.

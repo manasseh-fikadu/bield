@@ -238,6 +238,9 @@ jobs:
       - name: Run the smoke test against the demo
         working-directory: web
         run: bun run e2e
+      # docs/benchmark.md says what to do when this fails.
+      - name: Check the size of the binary and the home page
+        run: go run ./internal/perf -only size,pages -check
       - name: Keep the traces of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

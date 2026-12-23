@@ -37,7 +37,7 @@ type bench struct {
 }
 
 func (b *bench) set(key string, value float64) {
-	if _, ok := metricByKey(key); !ok {
+	if !isMetric(key) {
 		panic("perf: no metric " + key)
 	}
 	b.results[key] = value
@@ -68,6 +68,7 @@ func main() {
 func run(ctx context.Context) error {
 	only := flag.String("only", "", "measure only these `parts`, separated by commas: size, pages, hub, agent")
 	save := flag.Bool("save", false, "add the run to "+historyFile+", for later runs to compare with")
+	check := flag.Bool("check", false, "fail if the binary or the home page is over its limit, as CI does")
 	flag.Parse()
 
 	var wanted []string
@@ -124,6 +125,11 @@ func run(ctx context.Context) error {
 	}
 	for _, w := range b.warnings {
 		fmt.Printf("\nWarning: %s\n", w)
+	}
+	if *check {
+		if err := overLimits(b.results); err != nil {
+			return err
+		}
 	}
 	if !*save {
 		return nil
