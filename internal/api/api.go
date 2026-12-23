@@ -2,6 +2,7 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -475,10 +476,36 @@ func (h *handler) writeJSON(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	body = append(body, '\n')
+	w.Header().Add("Vary", "Accept-Encoding")
+	if len(body) >= gzipFrom && acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(status)
+		zw := gzipWriters.Get().(*gzip.Writer) //nolint:errcheck // It only holds these.
+		zw.Reset(w)
+		_, _ = zw.Write(body)
+		_ = zw.Close()
+		gzipWriters.Put(zw)
+		return
+	}
 	w.WriteHeader(status)
 	// A failed write means the client went away, and there's no one left to tell.
-	_, _ = w.Write(append(body, '\n'))
+	_, _ = w.Write(body)
 }
+
+// gzipFrom is the size in bytes from which JSON is compressed. Less fits in a
+// packet or two either way.
+const gzipFrom = 2048
+
+// gzipWriters are reused, since each takes hundreds of kilobytes. The fastest
+// level makes JSON about a fifth of its size already.
+var gzipWriters = sync.Pool{New: func() any {
+	zw, err := gzip.NewWriterLevel(nil, gzip.BestSpeed)
+	if err != nil {
+		panic(err) // The level is a valid one.
+	}
+	return zw
+}}
 
 // readJSON decodes r's JSON body into v. If it can't, it answers with an
 // error and returns false.

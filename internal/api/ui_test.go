@@ -1,6 +1,8 @@
 package api_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -226,5 +228,109 @@ func TestUI_devProxyDown(t *testing.T) {
 
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "make dev") {
 		t.Errorf("status %d, body %q; want 502 and a hint to run make dev", rec.Code, rec.Body)
+	}
+}
+
+// packed compresses s the way the web build does.
+func packed(t *testing.T, s string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	if _, err := io.WriteString(zw, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// The build holds only the compressed files. A browser gets them as they are,
+// under their own names and types, and a client that doesn't take gzip gets
+// what's in them.
+func TestUI_compressed(t *testing.T) {
+	t.Parallel()
+	const app, script = "<!doctype html><script>go()</script>", "start()"
+	files := map[string][]byte{"200.html.gz": packed(t, app), "_app/immutable/start.abc123.js.gz": packed(t, script)}
+	ui := fstest.MapFS{"logo.png": {Data: []byte("png")}}
+	for name, data := range files {
+		ui[name] = &fstest.MapFile{Data: data}
+	}
+	h := api.New(withTailnet(t, testTailnet(), api.Options{UI: ui}))
+	plainPolicy := serve(api.New(withTailnet(t, testTailnet(), api.Options{UI: fstest.MapFS{"200.html": {Data: []byte(app)}}})),
+		newRequest(t, http.MethodGet, "/", laptopIP)).Header().Get("Content-Security-Policy")
+
+	for _, tt := range []struct {
+		name, method, target, accept string
+		wantCode                     int
+		wantBody, wantType           string
+		wantEncoding                 string
+	}{
+		{"a page", http.MethodGet, "/devices", "gzip, br", 200, string(files["200.html.gz"]), "text/html; charset=utf-8", "gzip"},
+		{"a page without gzip", http.MethodGet, "/devices", "", 200, app, "text/html; charset=utf-8", ""},
+		{"a page that turns gzip down", http.MethodGet, "/devices", "gzip;q=0", 200, app, "text/html; charset=utf-8", ""},
+		{"a script", http.MethodGet, "/_app/immutable/start.abc123.js", "gzip", 200, string(files["_app/immutable/start.abc123.js.gz"]), "text/javascript; charset=utf-8", "gzip"},
+		{"a script without gzip", http.MethodGet, "/_app/immutable/start.abc123.js", "", 200, script, "text/javascript; charset=utf-8", ""},
+		{"HEAD", http.MethodHead, "/_app/immutable/start.abc123.js", "gzip", 200, "", "text/javascript; charset=utf-8", "gzip"},
+		{"a file that isn't compressed", http.MethodGet, "/logo.png", "gzip", 200, "png", "image/png", ""},
+		{"a build file that's gone", http.MethodGet, "/_app/immutable/gone.js", "gzip", 404, "404 page not found\n", "text/plain; charset=utf-8", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := newRequest(t, tt.method, tt.target, laptopIP)
+			if tt.accept != "" {
+				req.Header.Set("Accept-Encoding", tt.accept)
+			}
+			rec := serve(h, req)
+			if rec.Code != tt.wantCode || rec.Body.String() != tt.wantBody {
+				t.Errorf("%d %q, want %d %q", rec.Code, rec.Body, tt.wantCode, tt.wantBody)
+			}
+			hd := rec.Header()
+			if hd.Get("Content-Type") != tt.wantType || hd.Get("Content-Encoding") != tt.wantEncoding {
+				t.Errorf("Content-Type %q, Content-Encoding %q, want %q and %q", hd.Get("Content-Type"), hd.Get("Content-Encoding"), tt.wantType, tt.wantEncoding)
+			}
+			if strings.HasPrefix(tt.wantType, "text/html") {
+				// It allows the page's scripts by their hashes, which come from what's in the file.
+				if got := hd.Get("Content-Security-Policy"); got != plainPolicy || !strings.Contains(got, "'sha256-") {
+					t.Errorf("Content-Security-Policy = %q, want %q", got, plainPolicy)
+				}
+			}
+			if strings.HasSuffix(tt.target, ".js") && tt.wantCode == 200 && !strings.Contains(strings.Join(hd.Values("Vary"), ","), "Accept-Encoding") {
+				t.Errorf("Vary = %q, want it to have Accept-Encoding", hd.Values("Vary"))
+			}
+		})
+	}
+}
+
+// A long JSON answer is compressed for a client that takes gzip, and says the same.
+func TestJSON_compressed(t *testing.T) {
+	t.Parallel()
+	h := api.New(withTailnet(t, testTailnet(), api.Options{}))
+	ask := func(target, accept string) *httptest.ResponseRecorder {
+		req := newRequest(t, http.MethodGet, target, laptopIP)
+		req.Header.Set("Accept-Encoding", accept)
+		return serve(h, req)
+	}
+	plain, short := ask("/api/snapshot", "identity"), ask("/api/health", "gzip")
+	if plain.Code != http.StatusOK || plain.Header().Get("Content-Encoding") != "" || plain.Body.Len() < 2048 {
+		t.Fatalf("GET /api/snapshot = %d, %d bytes, encoding %q, want 200, over 2048 and none", plain.Code, plain.Body.Len(), plain.Header().Get("Content-Encoding"))
+	}
+	if got := short.Header().Get("Content-Encoding"); short.Code != http.StatusOK || got != "" {
+		t.Errorf("GET /api/health = %d with encoding %q, want 200 and none for a short answer", short.Code, got)
+	}
+	// Twice, since the writer is reused.
+	for range 2 {
+		rec := ask("/api/snapshot", "gzip")
+		if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+			t.Fatalf("Content-Encoding = %q, want gzip", got)
+		}
+		size := rec.Body.Len()
+		zr, err := gzip.NewReader(rec.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := io.ReadAll(zr); err != nil || string(got) != plain.Body.String() || size >= len(got) {
+			t.Errorf("%d bytes hold %q, %v, want fewer that hold %q", size, got, err, plain.Body)
+		}
 	}
 }

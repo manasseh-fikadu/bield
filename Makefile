@@ -18,7 +18,7 @@ build: web
 
 ## web: build the web UI into web/build
 web: web/node_modules
-	cd web && $(BUN) run build
+	cd web && $(BUN) run build && $(BUN) scripts/compress.ts build
 
 ## dev: run the Go server and the Vite dev server together
 dev: web/node_modules

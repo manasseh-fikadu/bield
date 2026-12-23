@@ -62,7 +62,7 @@ var hasSrc = regexp.MustCompile(`(?i)(^|\s)src\s*=`)
 // admin opened it.
 func uiPolicy(fsys fs.FS) *policy {
 	var hashes []string
-	if b, err := fs.ReadFile(fsys, fallbackPage); err == nil {
+	if b, err := readUI(fsys, fallbackPage); err == nil {
 		for _, m := range inlineScript.FindAllStringSubmatch(string(b), -1) {
 			if hasSrc.MatchString(m[1]) {
 				continue
