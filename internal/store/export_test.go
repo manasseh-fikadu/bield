@@ -10,7 +10,10 @@ import (
 
 // Hooks for the store_test package.
 
-const PruneInterval = pruneInterval
+const (
+	PruneInterval = pruneInterval
+	CheckHistory  = checkHistory
+)
 
 // OpenWith is Open with its migrations read from files instead of the embedded ones.
 func OpenWith(ctx context.Context, path string, opts Options, files fs.FS) (*Store, error) {

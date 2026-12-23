@@ -322,6 +322,13 @@ type CheckBucket struct {
 	Latency time.Duration
 }
 
+// checkHistory reads only what the index check_results_check_ts holds, so a
+// column added here goes there too.
+const checkHistory = `
+	SELECT ts / ?1 * ?1 AS bucket, COUNT(*), SUM(ok), AVG(latency_ms)
+	FROM check_results WHERE check_id = ?2 AND ts >= ?3
+	GROUP BY bucket ORDER BY bucket`
+
 // CheckHistory sums up a check's results since a time, in buckets of the
 // given size, oldest first. Buckets with no results are left out. Each
 // bucket starts at a multiple of size since the Unix epoch.
@@ -330,11 +337,7 @@ func (s *Store) CheckHistory(ctx context.Context, checkID string, since time.Tim
 	if step <= 0 {
 		return nil, fmt.Errorf("bucket size %v is under a millisecond", size)
 	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT ts / ?1 * ?1 AS bucket, COUNT(*), SUM(ok), AVG(latency_ms)
-		FROM check_results WHERE check_id = ?2 AND ts >= ?3
-		GROUP BY bucket ORDER BY bucket`,
-		step, checkID, since.UnixMilli())
+	rows, err := s.db.QueryContext(ctx, checkHistory, step, checkID, since.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("read a check's history: %w", err)
 	}

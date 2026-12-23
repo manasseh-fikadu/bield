@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -164,6 +165,21 @@ func TestStore_checkResults(t *testing.T) {
 	}
 	if got := firstColumn(t, s.DB(), "SELECT detail FROM check_results"); !slices.Equal(got, []string{"connection refused"}) {
 		t.Errorf("results after deleting a check = %q, want only the other check's", got)
+	}
+}
+
+// A week of a check is up to 20,000 results, and looking each up in the table
+// takes as long again as reading the index.
+func TestCheckHistory_readsOnlyIndex(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+	var id, parent, unused int
+	var plan string
+	if err := s.DB().QueryRowContext(t.Context(), "EXPLAIN QUERY PLAN "+store.CheckHistory, 1, "", 0).Scan(&id, &parent, &unused, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if want := "SEARCH check_results USING COVERING INDEX check_results_check_ts"; !strings.HasPrefix(plan, want) {
+		t.Errorf("plan = %q, want %q", plan, want)
 	}
 }
 
