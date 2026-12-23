@@ -8,6 +8,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - MCP clients can connect to `/mcp` over Streamable HTTP when you enable it with OIDC. Tools are read-only by default ([#303](https://github.com/manasseh-fikadu/bield/issues/303)).
 
+### Fixed
+
+- The file editor has its colours, highlighting and Ctrl/Cmd+S back. In 0.12.1, a dependency update left the web app with several copies of the editor's code, which ignored each other's settings.
+
 ## 0.12.1 - 2026-12-23
 
 This release makes Bield lighter. On Linux the agent no longer uses more CPU the longer it runs, the pages load faster, and the binary is a quarter smaller. It also fixes a `database is locked` error that could stop Bield at startup, and adds `bield inference` to the command line. Bield adds a few indexes to its database when it starts, which needs no action from you.
