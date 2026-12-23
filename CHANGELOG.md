@@ -13,6 +13,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - The file manager refuses to delete a system folder that is a link, such as `/bin`, `/lib` and `/sbin` on most Linux distributions, where they link to `/usr`, and `/etc`, `/tmp` and `/var` on a Mac. Before, Bield removed the link instead of refusing ([#264](https://github.com/manasseh-fikadu/bield/issues/264)).
 - Moving a file with **Replace** in the file manager no longer replaces a system folder that is a link, such as `/bin` ([#278](https://github.com/manasseh-fikadu/bield/issues/278)).
 - Bield no longer stops at startup with `database is locked` when deleting old history takes longer than 5 seconds, as it could after a reboot of the machine.
+- Deleting old history, once an hour, no longer reads whole tables, which could keep Bield from saving a check's result, a health score or a minute of metrics on a busy disk. Bield adds four indexes to its database when it starts, which needs no action from you.
 
 ## 0.12.0 - 2026-12-22
 

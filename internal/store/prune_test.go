@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -58,6 +59,33 @@ func TestStore_retention(t *testing.T) {
 					t.Errorf("container metrics left = %q, want %q", got, tt.want)
 				}
 			})
+		})
+	}
+}
+
+// Deleting expired history keeps other writes waiting, so it mustn't read the
+// whole of a table that grows by the minute.
+func TestRetention_usesIndexes(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+	grows := []string{
+		"check_results", "container_metrics", "events", "health", "metrics", "metrics_rollup", "pings", "pings_rollup", "usage_samples",
+	}
+	for name, query := range store.RetentionQueries() {
+		table, _, _ := strings.Cut(name, " ")
+		if !slices.Contains(grows, table) {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var id, parent, unused int
+			var plan string
+			if err := s.DB().QueryRowContext(t.Context(), "EXPLAIN QUERY PLAN "+query, 0).Scan(&id, &parent, &unused, &plan); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(plan, "SEARCH "+table) {
+				t.Errorf("%s\nplan = %q, want a search of an index", query, plan)
+			}
 		})
 	}
 }
