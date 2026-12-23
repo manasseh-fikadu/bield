@@ -99,29 +99,26 @@ release:
     {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your tailnet is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release adds local inference ([#176](https://github.com/manasseh-fikadu/bield/issues/176)): Bield finds the model runners on your machines, such as Ollama, vLLM and llama.cpp's server, and serves their models at one OpenAI-compatible address. It also adds sign-in with OpenID Connect, AI usage and threads on Windows, HTTPS with your own certificate, and the network map in another dashboard.
+    This release makes Bield and its agent lighter, and fixes a `database is locked` error that could stop Bield at startup.
 
-    - **The Inference page** lists the runners and models on every machine, with whether each model is loaded, its type and size, how Bield reaches it, and how many requests Bield sent it in the last hour. It's off until an admin turns on **Find local model runners** in Settings, and needs agent 1.7.0 on each machine. See [Local inference](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md).
-    - **`/v1` on Bield** takes chat, completions and embeddings from any OpenAI client, with one of Bield's API tokens as the key, and sends each request to a machine that has the model. `model@machine` picks the machine. Bield keeps no prompt or reply.
-    - **Sign-in with OpenID Connect**, if you set it up, with admin and viewer roles by group or subject. Tailscale sign-in stays the default. Thanks to @brianczapiga. See [Configuration](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#openid-connect).
-    - **HTTPS with your own certificate** on Bield's tailnet name, including on Headscale, with `BIELD_TLS_CERT_FILE` and `BIELD_TLS_KEY_FILE`. Thanks to @brianczapiga. See [Use your own certificate](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/tailscale.md#use-your-own-certificate).
-    - **AI usage and threads on Windows** for Claude Code and Codex, with **Watch** on and the profiles to read in `BIELD_SESSION_HOMES`. The Windows agent also no longer holds up its heartbeats while it looks up who owns each process. Thanks to @rm-you. See [AI usage](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/coding.md).
-    - **The network map in another dashboard**, such as Home Assistant, at `/embed/map`, for the sites an admin lists in Settings. No other page can be framed. See [The map in another dashboard](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/pages.md#the-map-in-another-dashboard).
-    - **Fixes** for systemd units on a systemd older than 251, such as Ubuntu 22.04's, for Files on a machine whose home folder is `/`, and for DNS checks in embedded mode. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
+    - **The agent on Linux** no longer uses more CPU the longer it runs. With AI usage and threads on, it went from 1.7% to 4.7% of a core in four days, and now stays at 1.7%. This is in agent 1.7.1, so update your agents.
+    - **Pages load faster**, since Bield now sends its web app and longer API answers compressed. A first visit to the home page downloads 240 KB instead of 616, and starts to show in 1.9 seconds instead of 3.3 on a slow connection (2 Mbit).
+    - **A smaller binary**, 40 MB on Linux instead of 54.
+    - **Less CPU with nobody watching**: 2.1% of a core instead of 3.8 with 200 devices, because Bield prepares live updates only while someone has the dashboard open. A check's history over 7 days also opens in half the time.
+    - **No more `database is locked`** when Bield starts after a reboot, or while it deletes old history once an hour.
+    - **`bield inference`** lists the model runners and models on every machine, and the MCP server has it as a tool. Thanks to @Epic-Drytu. See [The command line](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/cli.md).
+    - **System folders that are links**, such as `/bin`, can no longer be deleted or replaced in the file manager. Thanks to @lschiaffino and @jeevanparajuli856.
 
-    Bield adds a table and a few columns to its database when it starts, for OpenID Connect, which needs no action from you. The agents go from 1.6.0 to 1.7.0 on every system, so your machines show **Update agent**.
+    Bield adds four indexes to its database when it starts and rebuilds one, which needs no action from you. The agents go from 1.7.0 to 1.7.1 on every system, so your machines show **Update agent**.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - Local inference with a real Ollama 0.40.25 on the Linux machine Bield runs on.
-    - Go tests with `-race` in CI for `/v1`, against fake runners on Bield's own machine, over SSH and on the tailnet: streamed and whole replies, a retry on another machine, the limits, and who may call it.
-    - The Windows agent in Windows PowerShell 5.1 on Windows Server 2022 and 2025, in CI: finding runners, AI usage, threads and process owners. Its AI usage and thread readers also ran as SYSTEM on Windows 10 and 11, in a development build.
-    - OpenID Connect sign-in with Keycloak on a Headscale tailnet, over HTTPS with a certificate from cert-manager.
-    - The network map in a frame from another site, in Chromium and Firefox, in both themes.
-    - The systemd fix on Ubuntu 22.04 with systemd 249, where Bield listed units and opened and resolved an alert for a failed one.
-    - The web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
+    - The numbers above, on a Linux server with 4 cores: the hub in demo mode with 200 made-up devices, the pages in Chromium, and the agent on that server with four days of running simulated.
+    - The new indexes for deleting old history, on a copy of a real 177 MB database.
+    - code-server's certificate on Windows, which now has a post-quantum key, with Node.js 24 and on Windows Server 2022 and 2025 in CI.
+    - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
     {{- end }}
