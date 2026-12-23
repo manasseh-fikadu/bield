@@ -239,6 +239,22 @@ func TestStore_AddFirstAdmins(t *testing.T) {
 }
 
 // Version 3 turned the admins table into roles.
+func TestStore_AddFirstAdmins_whileLocked(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+	setRole(t, s, "alice@example.com", store.Admin)
+	// Transactions take the write lock when they begin.
+	tx, err := s.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback() })
+
+	if added, err := s.AddFirstAdmins(t.Context(), []string{"alice@example.com"}); err != nil || added {
+		t.Errorf("AddFirstAdmins() during another write = %v, %v; want false, with no wait", added, err)
+	}
+}
+
 func TestOpen_adminsBecomeRoles(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "bield.db")

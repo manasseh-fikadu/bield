@@ -188,9 +188,17 @@ func (s *Store) AddFirstAdmins(ctx context.Context, logins []string) (added bool
 			return false, err
 		}
 	}
+	// A transaction waits for other writers, and Bield doesn't start if this
+	// fails, so there's only one if there's something to write.
+	has, err := hasAdmin(ctx, s.db)
+	if err != nil {
+		return false, fmt.Errorf("add the first admins: %w", err)
+	}
+	if has {
+		return false, nil
+	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM roles WHERE role = 'admin'").Scan(&n); err != nil || n > 0 {
+		if has, err := hasAdmin(ctx, tx); err != nil || has {
 			return err
 		}
 		for _, login := range clean {
@@ -272,6 +280,12 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func hasAdmin(ctx context.Context, q querier) (bool, error) {
+	var has bool
+	err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM roles WHERE role = 'admin')").Scan(&has)
+	return has, err
 }
 
 // usersIn returns the logins that have a role, in order.
