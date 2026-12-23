@@ -2,6 +2,7 @@
 /bield
 /dist/
 /agent/openwrt/*.ipk
+/agent/openwrt/*.apk
 /agent/openwrt/openwrt-checksums.txt
 
 # Local data

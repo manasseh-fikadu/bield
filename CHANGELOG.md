@@ -6,7 +6,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
-- OpenWrt routers with opkg can report system metrics to Bield. Install the agent over SSH or use the optional LuCI page to enroll the router, change settings and check heartbeats.
+- OpenWrt routers with opkg or apk can report system metrics to Bield. Install the agent over SSH or use the optional LuCI page to enroll the router, change settings and check heartbeats.
 
 ### Fixed
 

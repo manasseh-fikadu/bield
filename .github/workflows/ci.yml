@@ -109,7 +109,7 @@ jobs:
         run: |
           shellcheck --version
           shellcheck agent/*.sh install.sh .github/scripts/*.sh
-          shellcheck -s busybox -e SC1091 agent/openwrt/files/{agent,init} agent/openwrt/luci/rpc
+          shellcheck -s busybox -e SC1091 agent/openwrt/files/{agent,init} agent/openwrt/luci/rpc agent/openwrt/apk.sh
 
   vuln:
     name: govulncheck
@@ -300,6 +300,7 @@ jobs:
           name: openwrt
           path: |
             agent/openwrt/*.ipk
+            agent/openwrt/*.apk
             agent/openwrt/openwrt-checksums.txt
           if-no-files-found: error
           retention-days: 7

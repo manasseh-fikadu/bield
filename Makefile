@@ -89,7 +89,7 @@ load:
 lint: web/node_modules site/node_modules site/docs-site/node_modules
 	golangci-lint run ./...
 	shellcheck agent/*.sh install.sh .github/scripts/*.sh web/scripts/*.sh
-	shellcheck -s busybox -e SC1091 agent/openwrt/files/agent agent/openwrt/files/init agent/openwrt/luci/rpc
+	shellcheck -s busybox -e SC1091 agent/openwrt/files/agent agent/openwrt/files/init agent/openwrt/luci/rpc agent/openwrt/apk.sh
 	cd web && $(BUN) run lint
 	cd site && $(BUN) run lint
 	cd site/docs-site && $(BUN) run lint

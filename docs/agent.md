@@ -121,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 
 ## OpenWrt routers
 
-On routers with `opkg`, [install the OpenWrt agent](openwrt.md) over SSH or through LuCI. It reports system metrics only.
+On routers with `opkg` or `apk`, [install the OpenWrt agent](openwrt.md) over SSH or through LuCI. It reports system metrics only.
 
 ## The Agents page
 

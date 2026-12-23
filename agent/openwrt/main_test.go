@@ -112,6 +112,8 @@ func TestEnrollment(t *testing.T) {
 		{"code only", hub, "ABC234", true},
 		{"unconfirmed", "", "curl -fsSL " + url + " | bash", false},
 		{"wrong hub", "https://other.example", "curl -fsSL " + url + " | bash", false},
+		{"user info", "https://user@hub.example.ts.net", "ABC234", false},
+		{"path", hub + "/other", "ABC234", false},
 		{"extra command", hub, "curl -fsSL " + url + " | bash; true", false},
 		{"bad code", hub, "ABC234!", false},
 	} {
@@ -129,8 +131,8 @@ device=''
 restart() { :; }
 jsonfilter() { echo SECRET234; }
 request() {
-  [ "$token" = ABC234 ] && [ "$hub" = https://hub.example.ts.net ] || exit 1
   touch contacted
+  [ "$token" = ABC234 ] && [ "$hub" = https://hub.example.ts.net ] || exit 1
   echo 200
 }
 enroll
@@ -144,11 +146,20 @@ enroll
 				bytes.Contains(output, []byte("ABC234")) || bytes.Contains(output, []byte("SECRET234")) {
 				t.Fatalf("enroll: %v, contact: %v, output %s", err, contacted, output)
 			}
-			if tt.want {
-				body, err := os.ReadFile(filepath.Join(dir, "credentials")) //nolint:gosec // G304: the fake enrollment in the test directory.
-				if err != nil || string(body) != hub+"\nSECRET234\n" {
-					t.Fatalf("credentials missing or wrong: %v", err)
+			credentials := filepath.Join(dir, "credentials")
+			info, err := os.Stat(credentials)
+			if !tt.want {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Error("rejected enrollment left a credential")
 				}
+				return
+			}
+			if err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatal("credentials must be private")
+			}
+			body, err := os.ReadFile(credentials) //nolint:gosec // G304: the fake enrollment in the test directory.
+			if err != nil || string(body) != hub+"\nSECRET234\n" {
+				t.Fatalf("credentials missing or wrong: %v", err)
 			}
 		})
 	}

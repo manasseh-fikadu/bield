@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # to attach the IPKs to the existing release
+      contents: write # to attach the packages to the existing release
       id-token: write
       attestations: write
       artifact-metadata: write
@@ -90,7 +90,7 @@ jobs:
           check-latest: true
       - name: Build the OpenWrt packages
         run: .github/scripts/build-openwrt.sh "${GITHUB_REF_NAME#v}"
-      - name: Attest both IPKs
+      - name: Attest the IPKs and APKs
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: agent/openwrt/openwrt-checksums.txt
@@ -98,4 +98,4 @@ jobs:
         working-directory: agent/openwrt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" bield-agent.ipk luci-app-bield.ipk openwrt-checksums.txt
+        run: gh release upload "$GITHUB_REF_NAME" {bield-agent,luci-app-bield}.{ipk,apk} openwrt-checksums.txt

@@ -64,17 +64,26 @@ sample() {
             /proc/stat /proc/meminfo /proc/loadavg /proc/uptime /proc/net/dev
 }
 
-# The hub is pinned at enrollment. Neither bearer value goes on a command line.
+# Tokens are unpadded base32 and must fit on one line in curl's config.
 valid_token() {
     case "$1" in ''|*[!A-Z2-7]*) return 1;; esac
     [ "${#1}" -le 128 ]
 }
 
 request() {
+    # Ignore curlrc and proxies. Read the bearer header from stdin so it
+    # stays out of the process list. Never follow a redirect to another hub.
     printf 'header = "Authorization: Bearer %s"\n' "$token" |
         curl -q -s --noproxy '*' --interface 'if!tailscale0' --connect-timeout 4 -m 8 \
             -K - -H 'X-Bield: agent' -H 'Content-Type: application/json' \
             -o "$3" -w '%{http_code}' -X "$1" --data-binary "${4:-}" "$hub/api/agent/$2"
+}
+
+enrollment_reply() {
+    # /var/run lives in RAM. Older curl versions cannot bound a chunked
+    # response with --max-filesize. Limit file writes in this subshell only.
+    ulimit -f 8 || return 1
+    request POST enroll "$state/reply"
 }
 
 secret() {
@@ -167,10 +176,11 @@ enroll() {
     chmod 700 "$dir" || fail 'Cannot protect enrollment directory.'
     trap 'rm -f "$state/reply" "$dir/credentials.new"' EXIT
     printf '%s\n' "$hub" > "$dir/credentials.new"
-    code=$(request POST enroll "$state/reply") || fail 'Cannot reach the hub over Tailscale.'
+    code=$(enrollment_reply) || fail 'Cannot read the enrollment reply over Tailscale.'
     [ "$code" = 200 ] || fail "Enrollment rejected (HTTP $code). Check the hub and code."
     key=$(jsonfilter -i "$state/reply" -e '@.secret' 2>/dev/null || :)
     valid_token "$key" || fail 'Invalid enrollment reply. Request a new code.'
+    # Publish the hub and secret together so the service never reads half a pair.
     printf '%s\n' "$key" >> "$dir/credentials.new"
     mv "$dir/credentials.new" "$cred"
     if [ "$hub" != "$saved" ]; then
@@ -254,6 +264,7 @@ status() {
 mkdir -p "$state"
 case "${1:-}" in
     configure|enroll|unenroll)
+        # Serialize CLI and LuCI changes, including the one-time code exchange.
         exec 9>"$state/change.lock"
         flock -n 9 || fail 'Another change is in progress.';;
 esac
@@ -279,6 +290,7 @@ case "${1:-}" in
         while [ "$enabled" = 1 ]; do
             code=''
             if beat; then
+                # Sampling CPU usage already took one second.
                 sleep "$((interval-1))"
             else
                 # Follow agent.sh's backoff for explicit refusals.
