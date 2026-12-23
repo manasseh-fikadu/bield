@@ -34,9 +34,13 @@ type Server struct {
 	// others are more host keys, which the server also offers.
 	others     []gossh.Signer
 	authorized [][]byte
-	handler    Handler
-	sockets    map[string]func(net.Conn)
-	ports      map[string]func(net.Conn)
+	// kex are the key exchanges the server takes, or nil for Go's defaults,
+	// and kexUsed the one each login used.
+	kex     []string
+	kexUsed []string
+	handler Handler
+	sockets map[string]func(net.Conn)
+	ports   map[string]func(net.Conn)
 	// sftp is the folder SFTP starts in, or "" while the server offers none.
 	sftp   string
 	refuse bool
@@ -144,6 +148,21 @@ func (s *Server) AddHostKey(key crypto.Signer) gossh.PublicKey {
 	defer s.mu.Unlock()
 	s.others = append(s.others, signer)
 	return signer.PublicKey()
+}
+
+// SetKeyExchanges makes the server take only these key exchanges from now on,
+// as an older sshd does.
+func (s *Server) SetKeyExchanges(algos ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kex = algos
+}
+
+// KeyExchanges returns the key exchange that each login used, in order.
+func (s *Server) KeyExchanges() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.kexUsed)
 }
 
 // Authorize lets clients log in with the key in an authorized_keys line,
@@ -378,6 +397,7 @@ func (s *Server) serve(conn net.Conn) {
 	}()
 	s.mu.Lock()
 	config := &gossh.ServerConfig{
+		KeyExchanges: s.kex,
 		PublicKeyCallback: func(_ gossh.ConnMetadata, key gossh.PublicKey) (*gossh.Permissions, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -403,6 +423,9 @@ func (s *Server) serve(conn net.Conn) {
 	}
 	s.mu.Lock()
 	s.logins = append(s.logins, sconn.User())
+	if c, ok := sconn.Conn.(gossh.AlgorithmsConnMetadata); ok {
+		s.kexUsed = append(s.kexUsed, c.Algorithms().KeyExchange)
+	}
 	s.mu.Unlock()
 	defer func() { _ = sconn.Close() }()
 	go gossh.DiscardRequests(reqs)

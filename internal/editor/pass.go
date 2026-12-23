@@ -2,8 +2,8 @@ package editor
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -50,11 +50,21 @@ type pass struct{ token, cert, key, hash string }
 func newPass(now time.Time) (pass, error) {
 	token := make([]byte, 32)
 	_, _ = rand.Read(token)
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	// The Node.js in code-server takes an ML-DSA key since it has OpenSSL 3.5,
+	// which is from Node.js 24 on.
+	key, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return pass{}, err
 	}
-	// Bield goes by the hash, so the dates and the name don't matter.
+	// OpenSSL doesn't use a certificate signed with ML-DSA, since Go's client
+	// says it takes none (go.dev/issue/82536), so a key that's thrown away
+	// signs it.
+	_, signer, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return pass{}, err
+	}
+	// Bield goes by the hash, so the signature, the dates and the name don't
+	// matter.
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(now.UnixNano()),
 		Subject:      pkix.Name{CommonName: "code-server"},
@@ -63,7 +73,7 @@ func newPass(now time.Time) (pass, error) {
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), signer)
 	if err != nil {
 		return pass{}, err
 	}

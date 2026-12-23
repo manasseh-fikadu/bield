@@ -519,6 +519,38 @@ func TestManager_pinsEd25519(t *testing.T) {
 	})
 }
 
+func TestManager_keyExchange(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		server []string
+		want   string
+	}{
+		{"post-quantum", nil, gossh.KeyExchangeMLKEM768X25519},
+		{
+			"post-quantum, though the server prefers another",
+			[]string{gossh.KeyExchangeCurve25519, gossh.KeyExchangeMLKEM768X25519},
+			gossh.KeyExchangeMLKEM768X25519,
+		},
+		{"an sshd from before OpenSSH 9.9", []string{gossh.KeyExchangeCurve25519}, gossh.KeyExchangeCurve25519},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := newEnv(t, envOptions{noRun: true})
+				ok(e.laptop)
+				e.laptop.SetKeyExchanges(tt.server...)
+				e.setUp(t, "laptop", "alice")
+				if _, err := e.m.Exec(t.Context(), "laptop", "true"); err != nil {
+					t.Fatal(err)
+				}
+				got := e.laptop.KeyExchanges()
+				if len(got) == 0 || slices.ContainsFunc(got, func(k string) bool { return k != tt.want }) {
+					t.Errorf("logged in with the key exchanges %q, want %s", got, tt.want)
+				}
+			})
+		})
+	}
+}
+
 func TestManager_connectErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name string

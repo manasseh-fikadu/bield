@@ -148,6 +148,12 @@ If a machine has SSH access, the dialog for adding its agent can run the install
 - Don't hand out SSH to your tailnet just because Bield has it. The `from=` option makes the key useless anywhere but Bield.
 - Back up the data directory, since `ssh/id_ed25519` is in it. Without the key, you set access up again.
 
+## Quantum computers
+
+Someone who records an SSH connection today could decrypt it once they have a large enough quantum computer. Bield asks for a key exchange that prevents that, `mlkem768x25519-sha256`, on every connection, and sshd has it since OpenSSH 9.9. With an older sshd, Bield uses the best key exchange both have, which doesn't prevent it. Update OpenSSH on those machines. To see whether a machine's sshd has it, run `sudo sshd -T | grep -i kexalgorithms` there.
+
+Bield's own key is still Ed25519. A quantum computer could forge a login with it, but only once one exists, so nothing recorded today is at risk from it. The post-quantum replacement, `ssh-mldsa44-ed25519`, only works with OpenSSH 10.6 or later, which most systems don't have yet.
+
 ## Tried, and not tried
 
 Tried: Bield's key against OpenSSH on Linux, tmux, the Docker socket through the SSH forward, and a Tailscale SSH policy that holds the login for a `check`, on a real tailnet.

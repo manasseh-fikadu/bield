@@ -57,7 +57,9 @@ func LoadKey(dir, comment string) (*Key, error) {
 	return &Key{signer: signer, public: strings.TrimSpace(string(pub))}, nil
 }
 
-// newKey makes a key in dir and saves it.
+// newKey makes a key in dir and saves it. It's an Ed25519 key, which a quantum
+// computer could forge, because sshd only takes the post-quantum
+// ssh-mldsa44-ed25519 from OpenSSH 10.6 on.
 func newKey(dir, comment string) (*Key, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
