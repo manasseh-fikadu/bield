@@ -7,8 +7,10 @@
 		"src",
 		"e2e",
 		"screenshots",
+		"perf",
 		"vite.config.ts",
 		"playwright.config.ts",
-		"screenshots.config.ts"
+		"screenshots.config.ts",
+		"perf.config.ts"
 	]
 }

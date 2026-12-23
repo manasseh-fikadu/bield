@@ -8,7 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .DEFAULT_GOAL := help
-.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load lint types prices code-server ironrdp guacamole clean
+.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load perf lint types prices code-server ironrdp guacamole clean
 
 ## build: build ./bield with the web UI embedded
 build: web
@@ -84,6 +84,10 @@ bench:
 ## load: run Bield against a demo of 200 devices and say what it costs (takes minutes)
 load:
 	BIELD_LOAD_DAYS=$${BIELD_LOAD_DAYS:-7} $(GO) test -tags load -run TestLoad -v -count=1 -timeout 40m ./cmd/bield
+
+## perf: measure the binary, pages, hub and agent, and compare them with the last saved run (SAVE=1 saves this one, ONLY=size,pages,hub,agent picks parts)
+perf: web
+	$(GO) run ./internal/perf $(if $(SAVE),-save) $(if $(ONLY),-only $(ONLY))
 
 ## lint: run golangci-lint, shellcheck and prettier
 lint: web/node_modules site/node_modules site/docs-site/node_modules

@@ -15,9 +15,38 @@ Every 30 seconds Bield records each device's CPU, memory, disk, load, network, t
 
 A device's history of 24 hours or less reads the raw samples, or the buckets of 5 minutes. A week, a month and a quarter read the buckets of an hour, so a chart costs the same however far back it goes.
 
-## How to measure
+## Tracking it over time
 
-Two commands, both on a demo with made-up devices (see [Demo mode](demo.md)):
+`make perf` measures the whole of Bield from the outside, and shows each number next to the last saved run and its goal. It takes about 12 minutes on a slow VPS, half of it for the agent. Run it before a release, and before and after a change that should make something faster or smaller.
+
+```sh
+make perf                  # measure, and compare with the last saved run
+make perf SAVE=1           # the same, and save this run
+make perf ONLY=size,agent  # some of the parts: size, pages, hub, agent
+```
+
+Saved runs are lines in [internal/perf/history.jsonl](../internal/perf/history.jsonl). Commit the file to keep them. A run is only compared with runs from the same kind of machine (its system, processor and number of cores), since times from two machines don't compare. The first run on a new one has nothing to compare with. Save runs of committed code, so the version next to the numbers says what was measured.
+
+A change is called better or worse only if it's more than two runs of the same code differ by. A goal that isn't met doesn't fail the command.
+
+| Part | What it measures |
+| --- | --- |
+| `size` | The binary, built the way a release is, its size after gzip, which is close to what people download, and the web app inside it |
+| `pages` | What a first visit downloads for five pages, and how long the home page takes to paint and to show live data. It uses a real browser with an empty cache, over HTTP/2, as on a tailnet. The connections are 10 Mbit with 40 ms of delay, and 2 Mbit with 150 ms, which is like a Tailscale relay |
+| `hub` | Bield with 12 and with 200 devices and 7 days of history: CPU for 30 seconds with nobody looking and with 10 browsers open, memory after all of the requests, how fast 35 of the API's reads answer, one at a time and with 10 people asking at once, the database, and `bield status` from start to end |
+| `agent` | Two copies of `agent.sh` for 8 heartbeats, with coding sessions on: one that just started, and one with four days behind it. bash remembers the background jobs a script has run, and the more it remembers, the more everything the script starts costs. The four days are simulated by having the agent's own code start as many jobs as it would in them, which takes a few minutes |
+
+What to know when reading them:
+
+- "Slowest 5%" is the time that 95% of the answers come in under. It covers all the endpoints together, so adding a slow one to the list in `internal/perf/hub.go` raises it with no code getting slower.
+- The agents read 200 made-up Claude Code sessions, not the ones on the machine. They still list the machine's real processes, so a busier machine makes a heartbeat cost more. Neither model runners nor live threads are part of it.
+- Everything but the sizes depends on what else the machine is doing. On Linux, the run warns if other programs used more than 5% of the CPU while it measured the hub. Run it again when the machine is quiet, and don't save that one.
+
+It needs Playwright's Chromium, which `cd web && bun x playwright install chromium` gets.
+
+## Finding out why
+
+When a number goes up, two more commands look closer, both on a demo with made-up devices (see [Demo mode](demo.md)):
 
 ```sh
 make bench   # the store's queries and the usage recorder, one at a time

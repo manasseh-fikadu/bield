@@ -37,6 +37,6 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [Upgrading, backups and rolling back](upgrading.md) | Upgrading, `bield backup`, restoring, going back a version |
 | [Uninstalling](uninstalling.md) | Removing Bield, its node, its key and the agents |
 | [FAQ](faq.md) | Common questions and what to check when something doesn't work |
-| [Benchmarks](benchmark.md) | What Bield costs with 200 devices and 90 days of history |
+| [Benchmarks](benchmark.md) | What Bield costs with 200 devices and 90 days of history, and how to track it with `make perf` |
 
 What changed in each release is in the [changelog](../CHANGELOG.md). The threat model and how to report a vulnerability are in [SECURITY.md](../SECURITY.md). To work on Bield, see [CONTRIBUTING.md](../CONTRIBUTING.md).

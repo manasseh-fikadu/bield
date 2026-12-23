@@ -34,6 +34,7 @@ The Go server doesn't reload on changes, so restart `make dev` after editing Go 
 | `make social` | Redraws the picture shown when the site is shared, `site/public/social.png`, from `site/social/card.html` |
 | `make screenshots` | Retakes the screenshots in `docs/images` from the demo, which needs `make build` first |
 | `make recording` | Films the demo into `docs/images/demo.webp`, the clip at the top of the README, and `demo.mp4`, which needs `make build` and ffmpeg |
+| `make perf` | Measures the binary, the pages, the hub and the agent, and compares them with the last saved run. Takes about 12 minutes on a slow VPS (see [docs/benchmark.md](docs/benchmark.md)) |
 | `make bench`, `make load` | Measure the store's queries, and Bield with 200 devices and 90 days of history (see [docs/benchmark.md](docs/benchmark.md)) |
 | `make types` | Regenerates the web app's API types from `internal/api/types.go` |
 | `make help` | Lists every target |
