@@ -7,9 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/store"
+	"github.com/manasseh-fikadu/bield/internal/tailnet"
 )
 
 // deadlineRecorder is a ResponseWriter that records the write deadlines set
@@ -29,10 +33,9 @@ func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 // flushed, to the events it was sent.
 func TestEventWriter(t *testing.T) {
 	t.Parallel()
-	f := &Feed{}
 	var events []*event
 	for _, data := range []any{map[string]int{"n": 1}, strings.Repeat("bield ", 2000), map[string]int{"n": 3}} {
-		ev, err := f.newEvent("snapshot", data)
+		ev, err := newEvent("snapshot", data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,5 +133,31 @@ func TestAcceptsGzip(t *testing.T) {
 		if got := acceptsGzip(r); got != tt.want {
 			t.Errorf("acceptsGzip(%q) = %v, want %v", tt.header, got, tt.want)
 		}
+	}
+}
+
+// A snapshot is encoded when a client needs it, once for admins and once for
+// everyone else, and not at all with nobody watching.
+func TestFeed_encodesOnDemand(t *testing.T) {
+	t.Parallel()
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "bield.db"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	f := NewFeed(FeedOptions{Tailnet: func() tailnet.Snapshot { return tailnet.Snapshot{} }, Store: st})
+	p := f.publish(t.Context())
+	if p.admin.ev != nil || p.viewer.ev != nil {
+		t.Error("the snapshot was encoded before anyone needed it")
+	}
+	first := f.event(p, true)
+	if first == nil || p.viewer.ev != nil {
+		t.Fatalf("an admin's event = %v, and the viewers' = %v, want only the admin's", first, p.viewer.ev)
+	}
+	if again := f.event(p, true); again != first {
+		t.Error("the snapshot was encoded again for the second admin")
+	}
+	if viewer := f.event(p, false); viewer == nil || viewer == first {
+		t.Errorf("a viewer's event = %v, want its own", viewer)
 	}
 }

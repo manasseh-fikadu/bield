@@ -107,7 +107,7 @@ func (h *handler) listInference(w http.ResponseWriter, r *http.Request) {
 func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 	out := InferenceList{Find: h.findRunners(r), BaseURL: h.appURL(r) + "/v1", LeftOut: []InferenceLeftOut{}, Runners: []InferenceRunner{}}
 	p := h.opts.Feed.fresh(r.Context())
-	if !out.Find || p == nil {
+	if !out.Find {
 		return out
 	}
 	access, now := h.opts.SSH.Access(), time.Now()

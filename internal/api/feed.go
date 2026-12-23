@@ -103,9 +103,10 @@ type FeedOptions struct {
 }
 
 // Feed builds the snapshots that GET /api/stream sends: one each time what
-// Bield knows changes, rather than one for each client. Each is encoded and
-// compressed once, for admins and once for everyone else, and every client
-// gets the same bytes.
+// Bield knows changes, rather than one for each client. The first admin who
+// needs one has it encoded and compressed, and so does the first of everyone
+// else, and every client gets the same bytes. With nobody watching, that's
+// never done.
 //
 // It also records each ping of a peer, the devices' metrics every
 // metricsEvery and the health score every healthEvery, for their history.
@@ -117,7 +118,6 @@ type Feed struct {
 	// buildMu is held while a snapshot is built, and guards the fields up
 	// to mu.
 	buildMu     sync.Mutex
-	zw          *flate.Writer
 	settings    map[string]store.DeviceSettings
 	settingsErr error
 	enrolled    map[string]store.Enrollment
@@ -156,10 +156,16 @@ type published struct {
 	// snap is the snapshot as admins see it.
 	snap Snapshot
 	// admin and viewer are the "snapshot" event for admins and for everyone
-	// else.
-	admin, viewer *event
+	// else. Feed.event encodes them.
+	admin, viewer lazyEvent
 	// next is closed when a newer snapshot is published.
 	next chan struct{}
+}
+
+// A lazyEvent is an event that's encoded once, by whoever needs it first.
+type lazyEvent struct {
+	once sync.Once
+	ev   *event
 }
 
 // NewFeed returns a Feed. It builds a snapshot the first time one is asked
@@ -207,7 +213,7 @@ func (f *Feed) Run(ctx context.Context) {
 		} else {
 			p = f.publish(ctx)
 		}
-		if sampleHealth && p != nil {
+		if sampleHealth {
 			f.recordHealth(ctx, p.snap)
 			sampleHealth = false
 		}
@@ -286,9 +292,7 @@ func (f *Feed) Poke() {
 // the next snapshot, which is up to a second away.
 func (f *Feed) fresh(ctx context.Context) *published {
 	if f.dirty.Load() {
-		if p := f.publish(ctx); p != nil {
-			return p
-		}
+		return f.publish(ctx)
 	}
 	return f.latest(ctx)
 }
@@ -302,7 +306,7 @@ func (f *Feed) current() *published {
 }
 
 // latest returns the latest snapshot, building the first one if there's
-// none yet. It returns nil if the first can't be encoded.
+// none yet.
 func (f *Feed) latest(ctx context.Context) *published {
 	if p := f.current(); p != nil {
 		return p
@@ -317,8 +321,7 @@ func (f *Feed) latest(ctx context.Context) *published {
 	return f.build(ctx)
 }
 
-// publish builds a snapshot and makes it the latest, and returns it. If it
-// can't encode the snapshot, it keeps the previous one and returns that.
+// publish builds a snapshot and makes it the latest, and returns it.
 func (f *Feed) publish(ctx context.Context) *published {
 	f.buildMu.Lock()
 	defer f.buildMu.Unlock()
@@ -379,18 +382,9 @@ func (f *Feed) build(ctx context.Context) *published {
 	f.logActivity(ctx, f.activity.observe(snap, src, now))
 	snap.LastEventID = f.loadLastEventID(ctx)
 	p := &published{snap: snap, next: make(chan struct{})}
-	admin, err := f.newEvent("snapshot", snap)
-	if err == nil {
-		p.admin = admin
-		p.viewer, err = f.newEvent("snapshot", redact(snap))
-	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err != nil {
-		f.log.Error("encode a snapshot", "error", err)
-		return f.cur
-	}
 	if f.cur != nil {
 		close(f.cur.next)
 	}
@@ -408,8 +402,37 @@ type event struct {
 	deflated []byte
 }
 
+// event returns the "snapshot" event of p for admins or for everyone else,
+// or nil if it can't be encoded.
+func (f *Feed) event(p *published, admin bool) *event {
+	l := &p.viewer
+	if admin {
+		l = &p.admin
+	}
+	l.once.Do(func() {
+		snap := p.snap
+		if !admin {
+			snap = redact(snap)
+		}
+		var err error
+		if l.ev, err = newEvent("snapshot", snap); err != nil {
+			f.log.Error("encode a snapshot", "error", err)
+		}
+	})
+	return l.ev
+}
+
+// flateWriters are reused, since each takes hundreds of kilobytes.
+var flateWriters = sync.Pool{New: func() any {
+	zw, err := flate.NewWriter(nil, flate.DefaultCompression)
+	if err != nil {
+		panic(err) // The level is a valid one.
+	}
+	return zw
+}}
+
 // newEvent encodes v as the data of an event called name.
-func (f *Feed) newEvent(name string, v any) (*event, error) {
+func newEvent(name string, v any) (*event, error) {
 	// JSON escapes every newline inside strings, so data fits on one line.
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -417,19 +440,15 @@ func (f *Feed) newEvent(name string, v any) (*event, error) {
 	}
 	raw := fmt.Appendf(nil, "event: %s\ndata: %s\n\n", name, data)
 	var buf bytes.Buffer
+	zw := flateWriters.Get().(*flate.Writer) //nolint:errcheck // It only holds these.
+	defer flateWriters.Put(zw)
 	// Reset forgets everything written before, so the event stands alone.
-	if f.zw == nil {
-		if f.zw, err = flate.NewWriter(&buf, flate.DefaultCompression); err != nil {
-			return nil, err
-		}
-	} else {
-		f.zw.Reset(&buf)
-	}
-	if _, err := f.zw.Write(raw); err != nil {
+	zw.Reset(&buf)
+	if _, err := zw.Write(raw); err != nil {
 		return nil, err
 	}
 	// Flush, unlike Close, doesn't end the stream with a final block.
-	if err := f.zw.Flush(); err != nil {
+	if err := zw.Flush(); err != nil {
 		return nil, err
 	}
 	return &event{raw: raw, deflated: buf.Bytes()}, nil

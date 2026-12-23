@@ -147,10 +147,6 @@ func (h *handler) listThreads(w http.ResponseWriter, r *http.Request) {
 	admin := callerOf(r).level >= admins
 	out := ThreadList{Devices: []ThreadDevice{}, Threads: []Thread{}}
 	p := h.opts.Feed.fresh(r.Context())
-	if p == nil {
-		h.writeJSON(w, r, http.StatusOK, out)
-		return
-	}
 	watched, err := h.opts.Store.CodingDevices(r.Context())
 	if err != nil {
 		h.fail(w, r, "read the devices that coding tools are watched on", err)

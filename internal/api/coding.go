@@ -263,11 +263,7 @@ func (h *handler) logWatchAll(r *http.Request, on bool, n int) {
 // runs on, which can be two nodes, is there once.
 func (h *handler) agentMachines(ctx context.Context) map[string]string {
 	out := map[string]string{}
-	p := h.opts.Feed.fresh(ctx)
-	if p == nil {
-		return out
-	}
-	for _, d := range p.snap.Devices {
+	for _, d := range h.opts.Feed.fresh(ctx).snap.Devices {
 		if d.Agent == nil {
 			continue
 		}

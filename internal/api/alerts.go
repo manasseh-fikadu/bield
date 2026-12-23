@@ -269,11 +269,9 @@ func (h *handler) addEvent(ctx context.Context, e store.Event) {
 // deviceName returns the name the app shows for the device with an ID, or
 // the ID if it's not on the tailnet.
 func (h *handler) deviceName(r *http.Request, id string) string {
-	if p := h.opts.Feed.latest(r.Context()); p != nil {
-		for _, d := range p.snap.Devices {
-			if d.ID == id {
-				return d.Name
-			}
+	for _, d := range h.opts.Feed.latest(r.Context()).snap.Devices {
+		if d.ID == id {
+			return d.Name
 		}
 	}
 	return id

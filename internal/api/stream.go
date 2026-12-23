@@ -27,12 +27,7 @@ const (
 // open, such as the command line. It includes what was changed a moment ago.
 // Viewers get it without what only admins see.
 func (h *handler) snapshot(w http.ResponseWriter, r *http.Request) {
-	p := h.opts.Feed.fresh(r.Context())
-	if p == nil {
-		h.fail(w, r, "build a snapshot", errors.New("the first snapshot couldn't be encoded"))
-		return
-	}
-	h.writeJSON(w, r, http.StatusOK, p.snap)
+	h.writeJSON(w, r, http.StatusOK, h.opts.Feed.fresh(r.Context()).snap)
 }
 
 // stream answers GET /api/stream with server-sent events: a "snapshot" event
@@ -44,10 +39,6 @@ func (h *handler) snapshot(w http.ResponseWriter, r *http.Request) {
 func (h *handler) stream(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	p := h.opts.Feed.fresh(r.Context())
-	if p == nil {
-		h.fail(w, r, "build a snapshot", errors.New("the first snapshot couldn't be encoded"))
-		return
-	}
 	ew := &eventWriter{w: w, rc: http.NewResponseController(w), gzip: acceptsGzip(r)}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -63,13 +54,12 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request) {
 	roleCheck := time.NewTicker(roleCheckInterval)
 	defer roleCheck.Stop()
 	for {
-		ev := p.viewer
-		if c.level >= admins {
-			ev = p.admin
-		}
-		if err := ew.send(ev); err != nil {
-			h.log.Debug("send an event", "path", r.URL.Path, "error", err)
-			return
+		// One that can't be encoded is left out, and the client keeps the last.
+		if ev := h.opts.Feed.event(p, c.level >= admins); ev != nil {
+			if err := ew.send(ev); err != nil {
+				h.log.Debug("send an event", "path", r.URL.Path, "error", err)
+				return
+			}
 		}
 	wait:
 		for {

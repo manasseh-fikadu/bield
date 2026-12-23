@@ -716,11 +716,9 @@ func (h *handler) logEditorSession(k editorKey, actorName string, opened bool) {
 func (h *handler) deviceNameNow(id string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
 	defer cancel()
-	if p := h.opts.Feed.latest(ctx); p != nil {
-		for _, d := range p.snap.Devices {
-			if d.ID == id {
-				return d.Name
-			}
+	for _, d := range h.opts.Feed.latest(ctx).snap.Devices {
+		if d.ID == id {
+			return d.Name
 		}
 	}
 	return id
