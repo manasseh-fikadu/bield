@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 // measurePages opens pages of a small demo in a browser with an empty cache.
@@ -65,8 +69,49 @@ func measurePages(ctx context.Context, b *bench) error {
 	if err := json.Unmarshal(raw, &results); err != nil {
 		return err
 	}
+	live, err := h.firstSnapshot(ctx)
+	if err != nil {
+		return err
+	}
 	for k, v := range results {
+		// The browser doesn't say what came on the live stream, which every
+		// page opens and which never finishes.
+		if strings.HasSuffix(k, ".kb") {
+			v += live
+		}
 		b.set(k, v)
 	}
 	return nil
+}
+
+// firstSnapshot returns how many kilobytes the live stream's first snapshot
+// takes, compressed the way a browser gets it.
+func (h *hub) firstSnapshot(ctx context.Context) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.url+"/api/stream", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept-Encoding", "gzip")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	// The next snapshot comes a second later, so nothing of it is read yet.
+	var packed counter
+	zr, err := gzip.NewReader(io.TeeReader(res.Body, &packed))
+	if err != nil {
+		return 0, fmt.Errorf("GET /api/stream: %s: %w", res.Status, err)
+	}
+	for r := bufio.NewReader(zr); ; {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return 0, fmt.Errorf("GET /api/stream: %w", err)
+		}
+		if line == "\n" {
+			return float64(packed) / 1000, nil
+		}
+	}
 }

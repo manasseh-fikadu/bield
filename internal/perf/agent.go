@@ -188,8 +188,12 @@ func runAgent(ctx context.Context, b *bench, script, home, url, ca string, round
 	var logs strings.Builder
 	command := func(args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, "/bin/bash", append([]string{script}, args...)...) //nolint:gosec // G204: a copy of agent.sh.
-		cmd.Env = cleanEnv("HOME="+home, "CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "BIELD_AGENT_CONF="+conf, "BIELD_AGENT_STATE="+filepath.Join(dir, "state"),
-			"CURL_CA_BUNDLE="+ca, "BIELD_PERF_NOTES="+notes, "BIELD_PERF_ROUNDS="+strconv.Itoa(rounds))
+		// Nothing else of this environment: several variables, such as CODEX_HOME
+		// and XDG_DATA_HOME, would have it read a person's own sessions.
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"), "HOME=" + home, "BIELD_AGENT_CONF=" + conf, "BIELD_AGENT_STATE=" + filepath.Join(dir, "state"),
+			"CURL_CA_BUNDLE=" + ca, "BIELD_PERF_NOTES=" + notes, "BIELD_PERF_ROUNDS=" + strconv.Itoa(rounds),
+		}
 		cmd.Stderr = &logs
 		// Its own process group, to stop what it runs with it.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

@@ -32,7 +32,7 @@ A change is called better or worse only if it's more than two runs of the same c
 | Part | What it measures |
 | --- | --- |
 | `size` | The binary, built the way a release is, its size after gzip, which is close to what people download, and the web app inside it |
-| `pages` | What a first visit downloads for five pages, and how long the home page takes to paint and to show live data. It uses a real browser with an empty cache, over HTTP/2, as on a tailnet. The connections are 10 Mbit with 40 ms of delay, and 2 Mbit with 150 ms, which is like a Tailscale relay |
+| `pages` | What a first visit downloads for five pages, including the first snapshot of the live stream, and how long the home page takes to paint and to show live data. It uses a real browser with an empty cache, over HTTP/2, as on a tailnet. The connections are 10 Mbit with 40 ms of delay, and 2 Mbit with 150 ms, which is like a Tailscale relay |
 | `hub` | Bield with 12 and with 200 devices and 7 days of history: CPU for 30 seconds with nobody looking and with 10 browsers open, memory after all of the requests, how fast 35 of the API's reads answer, one at a time and with 10 people asking at once, the database, and `bield status` from start to end |
 | `agent` | Two copies of `agent.sh` for 8 heartbeats, with coding sessions on: one that just started, and one with four days behind it. bash remembers the background jobs a script has run, and the more it remembers, the more everything the script starts costs. The four days are simulated by having the agent's own code start as many jobs as it would in them, which takes a few minutes |
 
