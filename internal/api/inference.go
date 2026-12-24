@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/manasseh-fikadu/bield/internal/control"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/inference"
@@ -173,6 +175,9 @@ func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 			}
 			ir.Served, ir.ServedReason = served(run, key, access)
 			ir.Control, ir.ControlReason = h.runnerControl(run, d.OS, key, access)
+			if run.Unit == "" && run.Container == "" && missesOwners(d) {
+				ir.ControlReason = "the agent can't see which service or container it is, so update the agent to 1.8.0 or newer"
+			}
 			for _, m := range run.Models {
 				im := InferenceModel{ID: m.ID, State: m.State, Type: m.Type, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant}
 				im.Requests1h, im.Errors1h = h.opts.Inference.Requests(key, run.Port, m.ID, now)
@@ -200,6 +205,13 @@ func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 		out.Runners = append(out.Runners, runners...)
 	}
 	return out
+}
+
+// missesOwners reports whether a device's agent is a Linux one before 1.8.0,
+// which can't name the service or container of a runner that another user runs,
+// or Docker, unless it runs as root.
+func missesOwners(d Device) bool {
+	return strings.EqualFold(d.OS, "linux") && d.Agent != nil && d.Agent.Version != "" && semver.Compare("v"+d.Agent.Version, "v1.8.0") < 0
 }
 
 // notRunning is why Bield doesn't serve a runner that stopped or went away.

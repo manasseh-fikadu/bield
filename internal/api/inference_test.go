@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/agent"
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
@@ -697,6 +698,42 @@ func TestRunnerAction_container(t *testing.T) {
 	}
 	if r := runnerOn(t, e.h, "laptop", 8081); r.Status == "stopped" {
 		t.Errorf("a removed container is still listed: %+v", r)
+	}
+}
+
+// A Linux agent before 1.8.0 can't name the service or container of a runner
+// that another user runs, so the page says to update it.
+func TestInference_oldAgent(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, os, version, runner string
+		wantUpdate                bool
+	}{
+		{"an old agent", "linux", "1.7.1", `"process":""`, true},
+		{"an old agent that names the service", "linux", "1.7.1", `"unit":"ollama.service"`, false},
+		{"a new agent", "linux", "1.8.0", `"process":""`, false},
+		{"an old agent on a Mac", "macOS", "1.7.1", `"process":""`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			st := testStore(t)
+			tn := testTailnet()
+			status, _ := tn.Status(t.Context())
+			status.Peers[0].OS = tt.os
+			tn.SetStatus(*status)
+			opts := withStore(t, tn, st, api.Options{Inference: inference.NewStore()})
+			h := api.New(opts)
+			findRunners(t, opts, true)
+			beat := strings.Replace(laptopBeat, `"agentVersion":"`+agent.Version+`"`, `"agentVersion":"`+tt.version+`"`, 1)
+			if rec := sendBeat(t, h, laptopIP, enrolled(t, st, "laptop"), beat); rec.Code != http.StatusOK {
+				t.Fatalf("heartbeat = %d %s", rec.Code, rec.Body)
+			}
+			reportRunners(t, opts, "laptop", runsAs(11434, tt.runner))
+			r := runnerOn(t, h, "laptop", 11434)
+			if got := strings.Contains(r.ControlReason, "update the agent to 1.8.0"); r.Control != "" || got != tt.wantUpdate {
+				t.Errorf("control = %q for %q, want none, and to update the agent = %v", r.Control, r.ControlReason, tt.wantUpdate)
+			}
+		})
 	}
 }
 
