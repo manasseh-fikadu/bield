@@ -255,4 +255,14 @@ func TestClient_inference(t *testing.T) {
 			t.Errorf("Inference(%q) = %+v, %v, want %d runners on port %d", tt.device, l, err, tt.want, tt.wantPort)
 		}
 	}
+	if _, err := admin.InferenceAction(ctx, "laptop", 11434, "restart", api.InferenceAction{}); err == nil {
+		t.Error("InferenceAction(restart) = nil, want an error")
+	}
+	// The laptop's Ollama is neither a service nor a container.
+	if _, err := admin.InferenceAction(ctx, "laptop", 11434, "stop", api.InferenceAction{}); err == nil || !strings.Contains(err.Error(), "isn't a systemd service") {
+		t.Errorf("InferenceAction(stop) = %v, want why Bield can't", err)
+	}
+	if _, err := admin.InferenceAction(ctx, "laptop", 11434, "stop", api.InferenceAction{Unit: "ollama.service"}); err == nil || !strings.Contains(err.Error(), "Another runner") {
+		t.Errorf("InferenceAction(stop) of another service = %v, want it refused", err)
+	}
 }

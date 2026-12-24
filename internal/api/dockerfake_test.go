@@ -211,6 +211,16 @@ func (e *engine) container(w http.ResponseWriter, r *http.Request, id, rest stri
 		}
 		w.WriteHeader(http.StatusNotModified)
 		return
+	case "ollama":
+		if rest == "json" {
+			reply(w, map[string]any{
+				"Id": "ollama", "Name": "/ollama", "State": map[string]any{"Status": "running", "Running": true},
+				"Config": map[string]any{"Image": "ollama/ollama:0.40.23", "Entrypoint": []string{"/bin/ollama"}, "Cmd": []string{"serve"}},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	default:
 		notFound(w, id)
 		return

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,6 +254,48 @@ func TestSend_refuses(t *testing.T) {
 	}
 }
 
+// looks answers every script with what it prints of a process, and counts
+// the signals.
+type looks struct {
+	out     string
+	signals int
+}
+
+func (l *looks) Exec(_ context.Context, _, _ string, args ...string) (ssh.Result, error) {
+	if args[1] != "" {
+		l.signals++
+	}
+	return ssh.Result{Stdout: []byte(l.out)}, nil
+}
+
+func TestSend_protected(t *testing.T) {
+	t.Parallel()
+	const sshd = "600\nsshd\nsshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n"
+	for _, tt := range []struct {
+		name, as, out string
+		allow         bool
+		want          string // the name it's refused by, or "" if it's signaled
+	}{
+		{name: "sshd", as: "sshd", out: sshd, want: "sshd"},
+		{name: "sshd by its title", as: "sshd:", out: sshd, want: "sshd"},
+		{name: "sshd by its title, confirmed", as: "sshd:", out: sshd, allow: true},
+		{name: "a path for comm, as on macOS", as: "tailscaled:", out: "600\n/usr/local/bin/tailscaled\ntailscaled: up\n", want: "tailscaled"},
+		{name: "not protected", as: "nginx", out: "600\nnginx\nnginx: master process\n"},
+	} {
+		l := &looks{out: tt.out}
+		err := Send(t.Context(), l, "box", Process{PID: 77, Name: tt.as, AllowProtected: tt.allow}, Term)
+		if tt.want == "" {
+			if err != nil || l.signals != 1 {
+				t.Errorf("%s: Send = %v with %d signals, want one signal", tt.name, err, l.signals)
+			}
+			continue
+		}
+		if p, ok := errors.AsType[*ProtectedError](err); !ok || p.Name != tt.want || l.signals != 0 {
+			t.Errorf("%s: Send = %v with %d signals, want it refused as %s", tt.name, err, l.signals, tt.want)
+		}
+	}
+}
+
 func TestSend_sudo(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {
@@ -261,13 +305,14 @@ func TestSend_sudo(t *testing.T) {
 	if err != nil {
 		t.Skip("can't read PID 1")
 	}
+	pid1 := Process{PID: 1, Name: strings.TrimSpace(string(comm)), AllowProtected: true}
 	// PID 1 belongs to another user, so kill fails and the script asks sudo.
 	m := newMachine(t, map[string]string{"id": fakeID, "sudo": fakeSudoAsks})
-	if err := Send(t.Context(), m, "box", Process{PID: 1, Name: strings.TrimSpace(string(comm))}, Term); !errors.Is(err, ErrSudoPassword) {
+	if err := Send(t.Context(), m, "box", pid1, Term); !errors.Is(err, ErrSudoPassword) {
 		t.Errorf("Send to PID 1 = %v, want ErrSudoPassword", err)
 	}
 	m = newMachine(t, map[string]string{"id": fakeID})
-	if err := Send(t.Context(), m, "box", Process{PID: 1, Name: strings.TrimSpace(string(comm))}, Term); !errors.Is(err, ErrNoSudo) {
+	if err := Send(t.Context(), m, "box", pid1, Term); !errors.Is(err, ErrNoSudo) {
 		t.Errorf("Send to PID 1 without sudo = %v, want ErrNoSudo", err)
 	}
 }
@@ -379,7 +424,7 @@ func TestStopThread_refuses(t *testing.T) {
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "true"}, Term, time.Second); !errors.Is(err, ErrGone) {
+	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "claude"}, Term, time.Second); !errors.Is(err, ErrGone) {
 		t.Errorf("StopThread on a process that ended = %v, want ErrGone", err)
 	}
 }
@@ -398,6 +443,23 @@ func TestStopThread_noPID(t *testing.T) {
 		p := ThreadProcess{PID: pid, Start: "1", Tool: "claude"}
 		if err := StopThread(t.Context(), noRemote{t}, "box", p, Kill, time.Second); !errors.Is(err, ErrChanged) {
 			t.Errorf("StopThread on PID %d = %v, want ErrChanged", pid, err)
+		}
+	}
+}
+
+// TestStopThread_otherPrograms checks that an agent can't have Bield signal
+// any process it likes by reporting it as a thread of the program it runs.
+func TestStopThread_otherPrograms(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"crond", "sshd", "tailscaled", "bield", "systemd", "sleep", "Claude", "claude-code"} {
+		p := ThreadProcess{PID: 4242, Start: "1", Tool: tool}
+		if err := StopThread(t.Context(), noRemote{t}, "box", p, Term, time.Second); !errors.Is(err, ErrNotThread) {
+			t.Errorf("StopThread on a thread of %s = %v, want ErrNotThread", tool, err)
+		}
+	}
+	for _, tool := range threadTools {
+		if !stopsThreadsOf(tool) {
+			t.Errorf("stopsThreadsOf(%q) = false, want true", tool)
 		}
 	}
 }
@@ -474,5 +536,104 @@ func TestParseLook(t *testing.T) {
 		if _, _, _, ok := parseLook(out); ok {
 			t.Errorf("parseLook(%q) is ok, want not", out)
 		}
+	}
+}
+
+func TestIsRunner(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		want bool
+	}{
+		{"ollama.service", true},
+		{"/usr/local/bin/llama-server -m /models/a.gguf", true},
+		{"vllm/vllm-openai:v0.35.0", true},
+		{"ghcr.io/ggml-org/llama.cpp:server", true},
+		{"ghcr.io/huggingface/text-generation-inference:3", true},
+		{"localai/localai:latest-cpu", true},
+		{"python3 -m mlx_lm.server", true},
+		{"nvcr.io/nim/meta/llama-3.1-8b-instruct:latest", true},
+		{"postgresql.service", false},
+		{"/usr/sbin/sshd -D", false},
+		{"/usr/local/bin/aide --check", false},
+		{"nginx:1.27", false},
+		{"animation.service", false},
+		{"", false},
+	} {
+		if got := IsRunner("x", tt.name); got != tt.want {
+			t.Errorf("IsRunner(%q) = %t, want %t", tt.name, got, tt.want)
+		}
+	}
+}
+
+// RunnerUnit asks the machine what a unit runs before it starts or stops it,
+// since the unit's name comes from the machine's agent.
+func TestRunnerUnit(t *testing.T) {
+	t.Parallel()
+	show := func(execStart string) string {
+		return `echo "systemctl $*" >>"$FAKE/log"
+case "$*" in *show*) echo "ExecStart=` + execStart + `"; echo MainPID=0 ;; esac`
+	}
+	for _, tt := range []struct {
+		name       string
+		unit, user string
+		systemctl  string
+		want       []string
+		wantErr    error
+	}{
+		{
+			name: "by its name", unit: "ollama.service", systemctl: show("{ path=/opt/run.sh }"),
+			want: []string{"systemctl show -p ExecStart -p MainPID -- ollama.service", "systemctl --no-ask-password start -- ollama.service"},
+		},
+		{
+			name: "by what it runs", unit: "models.service", systemctl: show("{ path=/usr/bin/llama-server ; argv[]=/usr/bin/llama-server -m a.gguf }"),
+			want: []string{"systemctl show -p ExecStart -p MainPID -- models.service", "systemctl --no-ask-password start -- models.service"},
+		},
+		{
+			name: "own user service", unit: "ollama.service", user: "root", systemctl: show(""),
+			want: []string{"systemctl --user show -p ExecStart -p MainPID -- ollama.service", "systemctl --user --no-ask-password start -- ollama.service"},
+		},
+		{
+			name: "something else", unit: "postgresql.service", systemctl: show("{ path=/usr/bin/postgres }"),
+			want: []string{"systemctl show -p ExecStart -p MainPID -- postgresql.service"}, wantErr: ErrNotRunner,
+		},
+		{name: "protected, whatever it runs", unit: "sshd.service", systemctl: show("ollama"), want: []string{""}, wantErr: ErrNotRunner},
+		{name: "no systemd", unit: "ollama.service", want: []string{""}, wantErr: ErrNoSystemd},
+		{name: "bad unit", unit: "a b", systemctl: show(""), want: []string{""}, wantErr: ErrBadUnit},
+		{name: "bad user", unit: "ollama", user: "bob; reboot", systemctl: show(""), want: []string{""}, wantErr: ErrBadUser},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fakes := map[string]string{"id": fakeID}
+			if tt.systemctl != "" {
+				fakes["systemctl"] = tt.systemctl
+			}
+			m := newMachine(t, fakes, "FAKE_UID=0", "FAKE_USER=root")
+			if err := RunnerUnit(t.Context(), m, "box", tt.unit, tt.user, Start); !errors.Is(err, tt.wantErr) {
+				t.Errorf("RunnerUnit = %v, want %v", err, tt.wantErr)
+			}
+			if got := m.log(); !slices.Equal(got, tt.want) {
+				t.Errorf("ran %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A unit that starts its runner through a script is known by its main
+// process.
+func TestRunnerUnit_mainProcess(t *testing.T) {
+	t.Parallel()
+	cmd := exec.CommandContext(t.Context(), "sleep", "60")
+	cmd.Args[0] = "koboldcpp"
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	m := newMachine(t, map[string]string{"id": fakeID, "systemctl": fmt.Sprintf(`case "$*" in *show*) echo ExecStart=/opt/run.sh; echo MainPID=%d ;; *) echo "$*" >>"$FAKE/log" ;; esac`, cmd.Process.Pid)}, "FAKE_UID=0")
+	if err := RunnerUnit(t.Context(), m, "box", "models", "", Stop); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.log(); !slices.Equal(got, []string{"--no-ask-password stop -- models.service"}) {
+		t.Errorf("ran %q, want the stop", got)
 	}
 }

@@ -9,6 +9,7 @@
 	import type { InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import { ago, bytes, timeOfDay } from '#lib/format.js';
+	import RunnerDialog from '#lib/inference/RunnerDialog.svelte';
 	import {
 		choices,
 		clientNames,
@@ -17,8 +18,10 @@
 		modelState,
 		parseFilter,
 		requestsText,
+		runnerAction,
 		runnerNames,
-		states
+		states,
+		type PendingRunner
 	} from '#lib/inference/inference.js';
 	import { live } from '#lib/live.svelte.js';
 	import type { Tone } from '#lib/status.js';
@@ -105,11 +108,13 @@
 	const picks = $derived(list ? choices(list) : { machines: [], kinds: [] });
 	const hub = $derived(live.snapshot?.devices.find((d) => d.measuredBy === 'hub'));
 	let installing = $state(false);
+	let pending = $state.raw<PendingRunner | null>(null);
 
 	const tones: Record<string, Tone> = {
 		up: 'green',
 		loaded: 'green',
 		available: 'blue',
+		starting: 'blue',
 		'needs-key': 'amber',
 		'not-served': 'amber',
 		error: 'red'
@@ -269,6 +274,7 @@
 					>
 						<ul class="divide-y divide-line" data-machine={g.name}>
 							{#each g.runners as { runner: r, models } (`${r.kind}:${r.name}`)}
+								{@const action = isAdmin(page.data.me) ? runnerAction(r) : null}
 								<li
 									class={['px-4 py-2.5', r.status === 'gone' && 'opacity-55']}
 									data-status={r.status}
@@ -289,18 +295,34 @@
 										{#if r.status !== 'up' && r.status !== 'gone'}
 											<Badge tone={tones[r.status] ?? 'gray'}>{stateLabel(r.status)}</Badge>
 										{/if}
-										<span class="ml-auto text-[12px] text-fg-faint">
-											{#if r.status === 'gone'}
-												went away {timeOfDay(r.lastEvent.at)}
-											{:else}
-												{r.served === 'no'
-													? `not served: ${r.servedReason}`
-													: servedLabels[r.served]}
-												· {r.lastEvent.text}
-												{timeOfDay(r.lastEvent.at)}
+										<div class="ml-auto flex items-center gap-2">
+											<span class="text-[12px] text-fg-faint">
+												{#if r.status === 'gone'}
+													went away {timeOfDay(r.lastEvent.at)}
+												{:else}
+													{r.served === 'no'
+														? `not served: ${r.servedReason}`
+														: servedLabels[r.served]}
+													· {r.lastEvent.text}
+													{timeOfDay(r.lastEvent.at)}
+												{/if}
+											</span>
+											{#if action}
+												<Button
+													size="xs"
+													aria-label={`${action === 'start' ? 'Start' : 'Stop'} ${r.name} on ${r.deviceName}`}
+													onclick={() => (pending = { runner: r, action })}
+												>
+													{action === 'start' ? 'Start' : 'Stop'}
+												</Button>
 											{/if}
-										</span>
+										</div>
 									</div>
+									{#if r.controlReason && r.status !== 'gone' && !r.stale}
+										<p class="mt-1 text-[12px] text-fg-faint">
+											Bield can't start or stop it: {r.controlReason}.
+										</p>
+									{/if}
 									{#if r.status === 'needs-key'}
 										<p class="mt-1 text-[12px] text-fg-subtle">
 											Needs its own API key; Bield can't use it yet.
@@ -349,3 +371,5 @@
 		{/if}
 	{/if}
 {/if}
+
+<RunnerDialog bind:pending ondone={load} />

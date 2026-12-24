@@ -39,6 +39,7 @@ func (h *handler) readOptionalJSON(w http.ResponseWriter, r *http.Request, v any
 // stopping something, and reports whether there was one.
 func (h *handler) controlError(w http.ResponseWriter, r *http.Request, device string, err error) bool {
 	var f *control.CommandError
+	var prot *control.ProtectedError
 	var msg string
 	status := http.StatusConflict
 	switch {
@@ -58,6 +59,10 @@ func (h *handler) controlError(w http.ResponseWriter, r *http.Request, device st
 		status, msg = http.StatusNotFound, "The process isn't running anymore"
 	case errors.Is(err, control.ErrChanged):
 		msg = "The PID belongs to another process now, so Bield didn't signal it"
+	case errors.Is(err, control.ErrNotThread):
+		msg = "Bield only stops threads of Claude Code, Codex, OpenCode and Pi"
+	case errors.As(err, &prot):
+		msg = prot.Name + protectedWhy
 	case errors.As(err, &f):
 		status, msg = http.StatusBadGateway, f.Error()
 	default:
@@ -155,7 +160,9 @@ func (h *handler) stopProcess(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), controlTimeout)
 	defer cancel()
-	err = control.Send(ctx, h.opts.SSH, d.ID, control.Process{PID: pid, Name: p.Name, Seen: seen}, sig)
+	err = control.Send(ctx, h.opts.SSH, d.ID, control.Process{
+		PID: pid, Name: p.Name, Seen: seen, AllowProtected: body.AllowProtected,
+	}, sig)
 	if h.controlError(w, r, device, err) {
 		return
 	}

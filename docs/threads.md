@@ -54,7 +54,7 @@ The **Thread waiting on you** [alert](settings.md#alerts) opens when a thread ha
 
 Bield can't stop threads on Windows, including from the command line or MCP. The Windows agent still reports the process ID to admins.
 
-**Stop** shows for admins on Linux and macOS when Bield knows the thread's process. It sends the process SIGTERM over SSH, once it has checked that the process ID still belongs to that thread: it started when the agent said, and runs the tool. A process of another user takes root or `sudo -n`, as in [Stopping what runs](ssh.md#stopping-what-runs). Bield waits 5 seconds. A thread still running then says so, and the button becomes **Force stop**, which sends SIGKILL. That lasts 10 minutes: a Stop after that sends SIGTERM again. Each Stop is in the [activity log](pages.md#activity).
+**Stop** shows for admins on Linux and macOS when Bield knows the thread's process. It only stops threads of Claude Code, Codex, OpenCode and Pi, whatever else an agent reports. It sends the process SIGTERM over SSH, once it has checked that the process ID still belongs to that thread: it started when the agent said, and runs the tool. A process of another user takes root or `sudo -n`, as in [Stopping what runs](ssh.md#stopping-what-runs). Bield waits 5 seconds. A thread still running then says so, and the button becomes **Force stop**, which sends SIGKILL. That lasts 10 minutes: a Stop after that sends SIGTERM again. Each Stop is in the [activity log](pages.md#activity).
 
 ## The command line and MCP
 

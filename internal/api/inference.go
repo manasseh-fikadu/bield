@@ -2,7 +2,9 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/internal/control"
+	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -93,6 +97,7 @@ func (h *handler) agentInference(w http.ResponseWriter, r *http.Request) {
 // eventTexts say what happened to a runner last.
 var eventTexts = map[string]string{
 	inference.EventFound: "found", inference.EventNeedsKey: "needs its own key", inference.EventWentAway: "went away",
+	inference.EventStarted: "started", inference.EventStopped: "stopped",
 }
 
 // listInference answers GET /api/inference with the runners of every machine.
@@ -147,6 +152,7 @@ func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 				LastEvent: InferenceEvent{Text: eventTexts[run.Last.What], At: run.Last.At}, unknownKind: run.UnknownKind,
 			}
 			ir.Served, ir.ServedReason = served(run, key, access)
+			ir.Control, ir.ControlReason = h.runnerControl(run, d.OS, key, access)
 			for _, m := range run.Models {
 				im := InferenceModel{ID: m.ID, State: m.State, Type: m.Type, Ctx: m.Ctx, Size: m.Size, Quant: m.Quant}
 				im.Requests1h, im.Errors1h = h.opts.Inference.Requests(key, run.Port, m.ID, now)
@@ -179,6 +185,149 @@ func (h *handler) inferenceList(r *http.Request, device string) InferenceList {
 // notRunning is why Bield doesn't serve a runner that stopped or went away.
 const notRunning = "it isn't running"
 
+// runnerControl says how Bield can start and stop a runner of the device with
+// os whose history is kept under key, or why it can't.
+func (h *handler) runnerControl(run inference.Runner, os, key string, access map[string]ssh.Access) (InferenceControl, string) {
+	a, hasSSH := access[key]
+	switch {
+	case strings.EqualFold(os, "windows"):
+		return "", "Bield can't start or stop runners on Windows yet"
+	case run.Unit == "" && run.Container == "":
+		return "", "it isn't a systemd service or Docker container that the agent can see"
+	case run.Kind == inference.OpenAI && !control.IsRunner(run.Unit, run.Container, run.Process):
+		return "", "Bield doesn't know this kind of runner"
+	case run.Container != "":
+		if key == store.HubID {
+			if _, err := h.opts.Docker.Host(key); err != nil {
+				return "", "Bield finds no Docker on this machine"
+			}
+		} else if !hasSSH || a.DockerSocket == "" {
+			return "", "Bield can't reach Docker on this machine"
+		}
+		return InferenceControlContainer, ""
+	case !hasSSH:
+		return "", "set up SSH for this machine"
+	case a.State == ssh.StateFailing || a.State == ssh.StateHostKeyChanged:
+		return "", "Bield's SSH login to this machine is failing"
+	}
+	return InferenceControlService, ""
+}
+
+// runnerAction answers POST /api/devices/{id}/inference/{port}/start and stop,
+// for the runner that listens on port, or did. The agent says which service or
+// container it is, so Bield only acts on one that the machine says is a model
+// runner.
+func (h *handler) runnerAction(start bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		d, key, ok := h.device(r)
+		if !ok {
+			h.notFound(w, r)
+			return
+		}
+		device := h.deviceName(r, d.ID)
+		refuse := func(status int, msg string) { h.writeJSON(w, r, status, ErrorBody{Error: msg}) }
+		port, err := strconv.Atoi(r.PathValue("port"))
+		if err != nil || port < 1 || port > 65535 {
+			refuse(http.StatusBadRequest, "a port is 1-65535")
+			return
+		}
+		var body InferenceAction
+		if !h.readJSON(w, r, &body) {
+			return
+		}
+		var run *inference.Runner
+		if h.findRunners(r) {
+			if v, ok := h.opts.Inference.Device(key, time.Now()); ok && !v.Stale {
+				if i := slices.IndexFunc(v.Runners, func(o inference.Runner) bool { return o.Port == port }); i >= 0 {
+					run = &v.Runners[i]
+				}
+			}
+		}
+		if run == nil {
+			refuse(http.StatusNotFound, "The agent on "+device+" reports no model runner on port "+strconv.Itoa(port))
+			return
+		}
+		label := inference.Labels[run.Kind]
+		if body != (InferenceAction{Unit: run.Unit, UnitUser: run.UnitUser, Container: run.Container}) {
+			refuse(http.StatusConflict, "Another runner is on port "+strconv.Itoa(port)+" of "+device+" now, so Bield didn't touch it")
+			return
+		}
+		if stopped := run.Status == inference.Stopped; start != stopped {
+			refuse(http.StatusConflict, label+" on "+device+map[bool]string{true: " is stopped already", false: " is running already"}[stopped])
+			return
+		}
+		how, why := h.runnerControl(*run, d.OS, key, h.opts.SSH.Access())
+		if how == "" {
+			refuse(http.StatusConflict, "Bield can't start or stop "+label+" on "+device+": "+why)
+			return
+		}
+		res := InferenceActionResult{Runner: label, Control: how, Name: run.Container}
+		kind := EventKindContainer
+		if how == InferenceControlService {
+			res.Name, kind = run.Unit, EventKindProcess
+		}
+		// It goes on if the admin leaves, as a service can take its time.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), controlTimeout)
+		defer cancel()
+		if how == InferenceControlService {
+			action := control.Stop
+			if start {
+				action = control.Start
+			}
+			err = control.RunnerUnit(ctx, h.opts.SSH, d.ID, run.Unit, run.UnitUser, action)
+		} else {
+			err = h.runnerContainer(ctx, key, run.Container, start)
+		}
+		if errors.Is(err, control.ErrNotRunner) {
+			refuse(http.StatusConflict, printable(res.Name)+" on "+device+" doesn't look like a model runner, so Bield won't start or stop it from the Inference page")
+			return
+		}
+		if how == InferenceControlContainer {
+			if de, ok := errors.AsType[*docker.Error](err); ok && de.Status == http.StatusNotFound {
+				h.opts.Inference.Drop(key, port)
+			}
+			if h.dockerError(w, r, err) {
+				return
+			}
+		} else if h.controlError(w, r, device, err) {
+			return
+		}
+		done := "Stopped "
+		if start {
+			done = "Started "
+			h.opts.Inference.Started(key, *run, time.Now())
+		} else {
+			h.opts.Inference.Stopped(key, *run, time.Now())
+		}
+		h.opts.Feed.Poke()
+		h.logAction(r, kind, d.ID, done+label+" ("+printable(res.Name)+") on "+device)
+		h.writeJSON(w, r, http.StatusOK, res)
+	}
+}
+
+// runnerContainer starts or stops the container called name on the machine
+// whose history is kept under key, if Docker says it's a model runner's.
+func (h *handler) runnerContainer(ctx context.Context, key, name string, start bool) error {
+	host, err := h.opts.Docker.Host(key)
+	if err != nil {
+		return err
+	}
+	in, err := host.Client().Inspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	if containerProtected(strings.TrimPrefix(in.Name, "/"), in.Config.Image) ||
+		!control.IsRunner(in.Name, in.Config.Image, strings.Join(append(slices.Clone(in.Config.Entrypoint), in.Config.Cmd...), " ")) {
+		return control.ErrNotRunner
+	}
+	action := docker.Stop
+	if start {
+		action = docker.Start
+	}
+	_, err = host.Do(ctx, name, action)
+	return err
+}
+
 // served says how Bield reaches a runner of the device whose history is kept
 // under key, by the plan's rule: on the machine it runs on, directly; else
 // over SSH to 127.0.0.1, or at the machine's tailnet address if it has no
@@ -191,6 +340,8 @@ func served(run inference.Runner, key string, access map[string]ssh.Access) (Inf
 		return InferenceServedNo, "it needs its own key"
 	case run.Status == inference.Stopped:
 		return InferenceServedNo, notRunning
+	case run.Status == inference.Starting:
+		return InferenceServedNo, "it's starting"
 	case run.Status != inference.Up:
 		return InferenceServedNo, "it answers with an error"
 	case key == store.HubID:

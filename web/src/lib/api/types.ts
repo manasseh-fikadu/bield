@@ -4899,6 +4899,38 @@ export const InferenceServedNo = "no";
  */
 export type InferenceServed = typeof InferenceServedSSH | typeof InferenceServedTailnet | typeof InferenceServedLocal | typeof InferenceServedNo;
 /**
+ * InferenceControl is what a runner runs as, which Bield can start and stop.
+ */
+export const InferenceControlService = "service";
+export const InferenceControlContainer = "container";
+/**
+ * The values of InferenceControl.
+ */
+export type InferenceControl = typeof InferenceControlService | typeof InferenceControlContainer;
+/**
+ * InferenceAction is the body of POST /api/devices/{id}/inference/{port}/start
+ * and /stop: what the runner on the port runs as, as in its InferenceRunner.
+ * Bield refuses if something else is there by then.
+ */
+export interface InferenceAction {
+  unit?: string;
+  unitUser?: string;
+  container?: string;
+}
+/**
+ * InferenceActionResult is the response to POST
+ * /api/devices/{id}/inference/{port}/start and /stop.
+ */
+export interface InferenceActionResult {
+  /**
+   * Runner is the runner's kind for people, such as "Ollama", and Name the
+   * service or container that Bield started or stopped.
+   */
+  runner: string;
+  control: InferenceControl;
+  name: string;
+}
+/**
  * InferenceLeftOut is how many runners or models a machine's agent left out
  * of its report.
  */
@@ -4925,7 +4957,8 @@ export interface InferenceRunner {
   version?: string;
   /**
    * Status is up, needs-key (it answers 401, so Bield can't list its
-   * models), stopped, error, or gone.
+   * models), stopped, starting (Bield started it, and it doesn't answer
+   * yet), error, or gone.
    */
   status: string;
   error?: string;
@@ -4952,10 +4985,16 @@ export interface InferenceRunner {
   unit?: string;
   unitUser?: string;
   container?: string;
+  /**
+   * Control is how Bield can start and stop it, or "" if it can't, for the
+   * ControlReason.
+   */
+  control?: InferenceControl;
+  controlReason?: string;
 }
 /**
  * InferenceEvent is what happened to a runner last: found, needs its own
- * key, or went away.
+ * key, went away, or started or stopped by Bield.
  */
 export interface InferenceEvent {
   text: string;

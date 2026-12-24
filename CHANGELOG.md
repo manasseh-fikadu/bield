@@ -6,7 +6,25 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Codex and Claude Code can use the models on your machines through Bield. Its `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. [The guide](https://manasseh-fikadu.github.io/bield/docs/inference/#codex-and-claude-code) has the settings for both.
+- Admins can start and stop a model runner on the Inference page, if it's a systemd service or a Docker container. For any other runner, the page says why it can't ([#225](https://github.com/manasseh-fikadu/bield/issues/225)).
 - Admins can hide the features they don't use, such as Docker, Terminal, VS Code or the stats on a device's page, in Settings under [Features](https://manasseh-fikadu.github.io/bield/docs/settings/#features). A hidden feature leaves the sidebar, the search and the device pages for everyone. Everything stays on until you turn it off ([#305](https://github.com/manasseh-fikadu/bield/issues/305)).
+
+### Fixed
+
+- [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) for the network map in Home Assistant says how to let its links open. Clicking a machine opened a blocked tab ([#321](https://github.com/manasseh-fikadu/bield/issues/321)).
+
+## 0.12.2 - 2026-12-24
+
+This release fixes a security problem in **Stop** on the Threads page, which is in 0.11.0 to 0.12.1, so upgrade if you run one of those. It also brings back the file editor's colours and Ctrl/Cmd+S, and adds Prometheus metrics, a separate HTTP port for a reverse proxy, MCP over HTTP and Pushover alerts. The new features are off until you set them up. The agent and the database are unchanged.
+
+### Security
+
+- **Stop** on the Threads page only stops Claude Code, Codex, OpenCode and Pi. Before, someone running the agent on a machine could report any process there as a thread, such as `sshd`, and an admin's Stop ended it with the rights of Bield's SSH user. This affects 0.11.0 to 0.12.1. The fix is in Bield itself, so agents need no update. Thanks to Adam Palmer of CWA Security for reporting it.
+- Stopping a process asks for the second yes when the machine says it's `sshd`, `tailscaled` or another one that Bield protects, even if the agent reported it by another name.
+
+### Added
+
 - Bield can read traffic by path, packet drops and health warnings from selected Tailscale clients ([#311](https://github.com/manasseh-fikadu/bield/issues/311)).
 - Prometheus can scrape node status, subnet routes, pings and check results, with optional Tailscale client metrics. Enable scraping in [configuration](https://manasseh-fikadu.github.io/bield/docs/configuration/#prometheus) ([#309](https://github.com/manasseh-fikadu/bield/issues/309)).
 - If your reverse proxy isn't on the tailnet, you can now [give it a separate HTTP port](https://manasseh-fikadu.github.io/bield/docs/configuration/#a-reverse-proxy-outside-the-tailnet) with `BIELD_HTTP_LISTEN`. It requires OpenID Connect and is off by default.

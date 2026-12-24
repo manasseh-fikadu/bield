@@ -324,7 +324,7 @@ func TestForward(t *testing.T) {
 		runners[machine] = newFakeRunner(t, answerJSON)
 		e.place(t, machine, "vllm", 8000, runners[machine], "chat-"+machine)
 	}
-	paths := []string{"/v1/chat/completions", "/v1/completions", "/v1/embeddings"}
+	paths := []string{"/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/responses", "/v1/messages"}
 	for machine, f := range runners {
 		for _, path := range paths {
 			body := chatBody("chat-"+machine+"@"+machine, false)
@@ -453,6 +453,122 @@ func TestForward_streamsEachKind(t *testing.T) {
 		}
 		if reqs := f.requests(); len(reqs) != 1 || reqs[0].path != want {
 			t.Errorf("%s on %s got %+v, want one request for %s", kind, machine, reqs, want)
+		}
+	}
+}
+
+// The Responses API and Anthropic's go where Docker Model Runner has them, and
+// where every other runner does.
+func TestForward_paths(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	for i, tt := range []struct{ kind, path, want string }{
+		{"ollama", "/v1/responses", "/v1/responses"},
+		{"ollama", "/v1/messages", "/v1/messages"},
+		{"ollama", "/v1/messages/count_tokens", "/v1/messages/count_tokens"},
+		{"docker-model-runner", "/v1/responses", "/engines/v1/responses"},
+		{"docker-model-runner", "/v1/messages", "/anthropic/v1/messages"},
+		{"docker-model-runner", "/v1/messages/count_tokens", "/anthropic/v1/messages/count_tokens"},
+	} {
+		f := newFakeRunner(t, answerJSON)
+		model := fmt.Sprintf("path-%d", i)
+		e.place(t, "laptop", tt.kind, 21000+i, f, model)
+		resp, got := e.postRead(t, tt.path, chatBody(model, false))
+		if reqs := f.requests(); resp.StatusCode != http.StatusOK || len(reqs) != 1 || reqs[0].path != tt.want {
+			t.Errorf("%s on %s = %d %s and reached it as %+v, want one request for %s", tt.path, tt.kind, resp.StatusCode, got, reqs, tt.want)
+		}
+	}
+}
+
+// A runner gets the version and beta headers of a request to Anthropic's API,
+// and none of the caller's other headers. It gets neither on OpenAI's routes.
+func TestForward_anthropicHeaders(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	f := newFakeRunner(t, answerJSON)
+	e.place(t, "bield", "ollama", 0, f, "claude")
+	for _, path := range []string{"/v1/messages?beta=true", "/v1/messages/count_tokens?beta=true", "/v1/responses"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(chatBody("claude", false)))
+		req.Host, req.RemoteAddr = bieldHost, phoneIP.String()+":40000"
+		req.Header.Set("Authorization", "Bearer "+e.token)
+		req.Header.Set("X-Api-Key", e.token)
+		req.Header.Set("Anthropic-Version", "2023-06-01")
+		req.Header.Set("Anthropic-Beta", "one,two")
+		if rec := serve(e.g, req); rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s, want 200", path, rec.Code, rec.Body)
+		}
+		reqs := f.requests()
+		got := reqs[len(reqs)-1].header
+		version, beta := "2023-06-01", "one,two"
+		if path == "/v1/responses" {
+			version, beta = "", ""
+		}
+		if v, b := got.Get("Anthropic-Version"), got.Get("Anthropic-Beta"); v != version || b != beta {
+			t.Errorf("%s: the runner got version %q and beta %q, want %q and %q", path, v, b, version, beta)
+		}
+		if got.Get("Authorization") != "" || got.Get("X-Api-Key") != "" {
+			t.Errorf("%s: the runner got the caller's token: %v", path, got)
+		}
+	}
+}
+
+// A runner that can't count tokens says so to the caller, and it doesn't show
+// as a failed request on the Inference page.
+func TestForward_countTokens(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	f := newFakeRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/count_tokens") {
+			http.NotFound(w, r)
+			return
+		}
+		answerJSON(w, r)
+	})
+	e.place(t, "bield", "ollama", 0, f, "count")
+	for path, want := range map[string]int{"/v1/messages/count_tokens": http.StatusNotFound, "/v1/messages": http.StatusOK} {
+		if resp, got := e.postRead(t, path, chatBody("count", false)); resp.StatusCode != want {
+			t.Errorf("%s = %d %s, want %d", path, resp.StatusCode, got, want)
+		}
+	}
+	if n, errs := e.counts(t, "bield", "count"); n != 1 || errs != 0 {
+		t.Errorf("count has %d requests and %d errors, want 1 and 0", n, errs)
+	}
+}
+
+// Bield's own errors on Anthropic's routes have the shape Anthropic's clients
+// read.
+func TestForward_anthropicErrors(t *testing.T) {
+	t.Parallel()
+	e := newForwardEnv(t, false)
+	e.place(t, "laptop", "ollama", 11434, nil, "gone")
+	e.place(t, "tablet", "ollama", 11434, nil, "unserved")
+	for _, tt := range []struct {
+		name, path, token, body string
+		status                  int
+		typ                     string
+	}{
+		{"no token", "/v1/messages", "", chatBody("gone", false), http.StatusUnauthorized, "authentication_error"},
+		{"no body", "/v1/messages", e.token, "", http.StatusBadRequest, "invalid_request_error"},
+		{"no such model", "/v1/messages", e.token, chatBody("nope", false), http.StatusNotFound, "not_found_error"},
+		{"no such path", "/v1/messages/batches", e.token, chatBody("gone", false), http.StatusNotFound, "not_found_error"},
+		{"a model Bield can't serve", "/v1/messages/count_tokens", e.token, chatBody("unserved", false), http.StatusServiceUnavailable, "api_error"},
+		{"a runner that's gone", "/v1/messages", e.token, chatBody("gone", false), http.StatusBadGateway, "api_error"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, strings.NewReader(tt.body))
+		req.Host, req.RemoteAddr = bieldHost, phoneIP.String()+":40000"
+		if tt.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tt.token)
+		}
+		rec := serve(e.g, req)
+		var got struct {
+			Type  string
+			Error struct{ Type, Message string }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: %s: %v", tt.name, rec.Body, err)
+		}
+		if rec.Code != tt.status || got.Type != "error" || got.Error.Type != tt.typ || got.Error.Message == "" {
+			t.Errorf("%s = %d %s, want %d with a %s", tt.name, rec.Code, rec.Body, tt.status, tt.typ)
 		}
 	}
 }
@@ -758,8 +874,8 @@ func TestForward_auth(t *testing.T) {
 		{"a stranger with it", http.MethodPost, "/v1/chat/completions", "stranger", "", true, http.StatusUnauthorized},
 		{"another API's key", http.MethodPost, "/v1/chat/completions", "phone", "sk-not-bields", false, http.StatusUnauthorized},
 		{"a revoked token", http.MethodPost, "/v1/chat/completions", "phone", revoked, false, http.StatusUnauthorized},
-		{"a viewer token to a path /v1 doesn't have", http.MethodPost, "/v1/responses", "stranger", e.token, false, http.StatusNotFound},
-		{"bob to a path /v1 doesn't have", http.MethodPost, "/v1/responses", "phone", "", true, http.StatusNotFound},
+		{"a viewer token to a path /v1 doesn't have", http.MethodPost, "/v1/images/generations", "stranger", e.token, false, http.StatusNotFound},
+		{"bob to a path /v1 doesn't have", http.MethodPost, "/v1/images/generations", "phone", "", true, http.StatusNotFound},
 		{"bob's PUT to a path /v1 doesn't have", http.MethodPut, "/v1/responses", "phone", "", true, http.StatusNotFound},
 		{"a token's PUT without the header", http.MethodPut, "/v1/chat/completions", "stranger", e.token, false, http.StatusForbidden},
 		{"a token's POST to /api without the header", http.MethodPost, "/api/nope", "stranger", e.token, false, http.StatusForbidden},
@@ -832,8 +948,10 @@ func TestForward_demo(t *testing.T) {
 			t.Errorf("%s streamed in a demo = %d %s, want events that say it's a demo", path, resp.StatusCode, got)
 		}
 	}
-	if resp, got := e.postRead(t, "/v1/embeddings", chatBody("demo-model", false)); resp.StatusCode != http.StatusBadRequest || !strings.Contains(got, "demo") {
-		t.Errorf("embeddings in a demo = %d %s, want 400 saying it's a demo", resp.StatusCode, got)
+	for _, path := range []string{"/v1/embeddings", "/v1/responses", "/v1/messages", "/v1/messages/count_tokens"} {
+		if resp, got := e.postRead(t, path, chatBody("demo-model", false)); resp.StatusCode != http.StatusBadRequest || !strings.Contains(got, "demo") {
+			t.Errorf("%s in a demo = %d %s, want 400 saying it's a demo", path, resp.StatusCode, got)
+		}
 	}
 	if dialed := e.sshd.Dialed(); len(dialed) > 0 {
 		t.Errorf("a demo dialed %v", dialed)

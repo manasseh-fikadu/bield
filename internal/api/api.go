@@ -207,6 +207,8 @@ func (h *handler) routes(rt *router) {
 	// its own on any machine, and the activity log keeps it.
 	rt.write("POST /api/devices/{id}/services/stop", h.serviceAction(control.Stop, "Stopped"))
 	rt.write("POST /api/devices/{id}/services/restart", h.serviceAction(control.Restart, "Restarted"))
+	rt.write("POST /api/devices/{id}/inference/{port}/start", h.runnerAction(true))
+	rt.write("POST /api/devices/{id}/inference/{port}/stop", h.runnerAction(false))
 	rt.write("POST /api/devices/{id}/processes/{pid}/stop", h.stopProcess)
 	// The file systems are for everyone, as Docker's overview is, and the
 	// folders in them for admins, as Files are. Both go over SSH.
@@ -363,7 +365,7 @@ func (h *handler) routes(rt *router) {
 
 	rt.read("GET /api/debug/tailnet", admins, h.debugTailnet)
 
-	// The OpenAI-compatible address, for everyone who can view Bield, since
+	// The address for OpenAI's and Anthropic's clients, for everyone who can view Bield, since
 	// using a model changes nothing in the fleet.
 	rt.read("GET /v1/models", viewers, h.listModels)
 	rt.read("GET /v1/models/{model...}", viewers, h.getModel)
@@ -371,7 +373,7 @@ func (h *handler) routes(rt *router) {
 		rt.openAI(http.MethodPost+" "+path, http.HandlerFunc(h.forward))
 	}
 	rt.openAI("/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		openAIError(w, http.StatusNotFound, "", "Bield's /v1 has no "+r.Method+" "+r.URL.Path)
+		gatewayError(w, r, http.StatusNotFound, "", "Bield's /v1 has no "+r.Method+" "+r.URL.Path)
 	}))
 
 	rt.anyMethod("/api/", anyone, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

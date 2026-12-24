@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -367,7 +368,7 @@ func TestListInference(t *testing.T) {
 		// A viewer, a viewer token and an admin token made by someone who is
 		// a viewer now get the same runners, in the same order, without the
 		// admin-only fields. An admin token gets them.
-		secrets := []string{`"port"`, `"bind"`, `"pid"`, `"process"`, `"unit"`, `"unitUser"`, `"container"`, "ollama.service", "ollama-box", "4242", "11434"}
+		secrets := []string{`"port"`, `"bind"`, `"pid"`, `"process"`, `"unit"`, `"unitUser"`, `"container"`, `"controlReason"`, "ollama.service", "ollama-box", "4242", "11434"}
 		viewerWant := make([]string, len(want))
 		for i, w := range want {
 			viewerWant[i] = w[:strings.LastIndexByte(w, ' ')] + " 0"
@@ -503,4 +504,198 @@ func TestInference_live(t *testing.T) {
 		synctest.Wait()
 		nextSnapshot(t, events)
 	})
+}
+
+// runsAs returns a report's Ollama on port, which is up and runs as fields
+// say.
+func runsAs(port int, fields string) string {
+	return fmt.Sprintf(`{"port":%d,"bind":"loopback","kind":"ollama","status":"up","pid":4242,"models":[{"id":"a","state":"loaded","type":"text"}],%s}`, port, fields)
+}
+
+// runnerOn returns the runner of a device on port, as an admin gets it.
+func runnerOn(t *testing.T, h http.Handler, device string, port int) api.InferenceRunner {
+	t.Helper()
+	var l api.InferenceList
+	get(t, h, "/api/inference?device="+device, laptopIP, &l)
+	for _, r := range l.Runners {
+		if r.Port == port {
+			return r
+		}
+	}
+	return api.InferenceRunner{}
+}
+
+// An admin stops and starts a runner that is a systemd service. The page
+// shows it at once, and the activity log keeps it.
+func TestRunnerAction_service(t *testing.T) {
+	t.Parallel()
+	e, m := controlEnv(t)
+	e.opts.Inference = inference.NewStore()
+	e.h = api.New(e.opts)
+	findRunners(t, e.opts, true)
+	reportRunners(t, e.opts, "laptop", runsAs(11434, `"unit":"ollama.service"`), runsAs(11500, `"unit":"postgresql.service"`),
+		runsAs(11501, `"process":"ollama"`), runsAs(11502, `"container":"ollama"`))
+	reportRunners(t, e.opts, "server", runsAs(11434, `"unit":"ollama.service"`))
+
+	if r := runnerOn(t, e.h, "laptop", 11434); r.Control != api.InferenceControlService || r.ControlReason != "" {
+		t.Errorf("a service = %+v, want it controlled as one", r)
+	}
+	units := map[int]string{
+		11434: `{"unit":"ollama.service"}`, 11500: `{"unit":"postgresql.service"}`, 11502: `{"container":"ollama"}`,
+		11600: `{"unit":"ollama.service","unitUser":"alice"}`,
+	}
+	act := func(device string, port int, action string, from netip.Addr) *httptest.ResponseRecorder {
+		t.Helper()
+		return send(t, e.h, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/%s", device, port, action), from, cmp.Or(units[port], "{}"))
+	}
+	for _, tt := range []struct {
+		action, status, served, event string
+	}{
+		{"stop", "stopped", "it isn't running", "stopped"},
+		{"start", "starting", "it's starting", "started"},
+	} {
+		var res api.InferenceActionResult
+		rec := act("laptop", 11434, tt.action, laptopIP)
+		if want := (api.InferenceActionResult{Runner: "Ollama", Control: "service", Name: "ollama.service"}); rec.Code != http.StatusOK ||
+			json.Unmarshal(rec.Body.Bytes(), &res) != nil || res != want {
+			t.Fatalf("%s = %d %s, want 200 with %+v", tt.action, rec.Code, rec.Body, want)
+		}
+		if r := runnerOn(t, e.h, "laptop", 11434); r.Status != tt.status || r.ServedReason != tt.served || r.LastEvent.Text != tt.event ||
+			len(r.Models) != 0 || r.Control != api.InferenceControlService {
+			t.Errorf("right after the %s = %+v, want it %s", tt.action, r, tt.status)
+		}
+		if rec := act("laptop", 11434, tt.action, laptopIP); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "already") {
+			t.Errorf("a second %s = %d %s, want 409", tt.action, rec.Code, rec.Body)
+		}
+	}
+	// Bield asks what the unit runs each time, and then acts on it.
+	want := []string{"systemctl 'ollama.service' ''", "systemctl 'ollama.service' 'stop' ''", "systemctl 'ollama.service' ''", "systemctl 'ollama.service' 'start' ''"}
+	if got := m.commands(); !slices.Equal(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		device string
+		port   int
+		from   netip.Addr
+		want   int
+		says   string
+		// ran is how many commands Bield runs on the machine.
+		ran int
+	}{
+		{"a service that isn't a runner", "laptop", 11500, laptopIP, http.StatusConflict, "doesn't look like a model runner", 1},
+		{"a program someone started", "laptop", 11501, laptopIP, http.StatusConflict, "isn't a systemd service or Docker container", 0},
+		{"a container without Docker access", "laptop", 11502, laptopIP, http.StatusConflict, "can't reach Docker", 0},
+		{"no SSH access", "server", 11434, laptopIP, http.StatusConflict, "set up SSH", 0},
+		{"no runner on the port", "laptop", 1, laptopIP, http.StatusNotFound, "port 1", 0},
+		{"no such port", "laptop", 70000, laptopIP, http.StatusBadRequest, "1-65535", 0},
+		{"no such device", "nope", 11434, laptopIP, http.StatusNotFound, "", 0},
+		{"a viewer", "laptop", 11434, phoneIP, http.StatusForbidden, "", 0},
+	} {
+		before := len(m.commands())
+		rec := act(tt.device, tt.port, "stop", tt.from)
+		if rec.Code != tt.want || !strings.Contains(rec.Body.String(), tt.says) {
+			t.Errorf("%s: stop = %d %s, want %d saying %q", tt.name, rec.Code, rec.Body, tt.want, tt.says)
+		}
+		if ran := len(m.commands()) - before; ran != tt.ran {
+			t.Errorf("%s: ran %d commands, want %d", tt.name, ran, tt.ran)
+		}
+		if tt.want == http.StatusConflict && tt.ran == 0 {
+			if r := runnerOn(t, e.h, tt.device, tt.port); r.Control != "" || !strings.Contains(r.ControlReason, tt.says) {
+				t.Errorf("%s: the page gets %q for %q, want no control, for %q", tt.name, r.Control, r.ControlReason, tt.says)
+			}
+		}
+	}
+
+	// Another runner took the port while the admin was asked.
+	for _, body := range []string{`{"unit":"vllm.service"}`, `{"unit":"ollama.service","unitUser":"bob"}`, `{"container":"ollama"}`, `{}`} {
+		before := len(m.commands())
+		rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/inference/11434/stop", laptopIP, body)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another runner is on port 11434") || len(m.commands()) != before {
+			t.Errorf("stop of %s = %d %s, want 409 and nothing run", body, rec.Code, rec.Body)
+		}
+	}
+
+	// A stop that fails leaves the runner as it was.
+	reportRunners(t, e.opts, "laptop", runsAs(11600, `"unit":"ollama.service","unitUser":"alice"`))
+	m.mu.Lock()
+	m.password = true
+	m.mu.Unlock()
+	if rec := act("laptop", 11600, "stop", laptopIP); rec.Code == http.StatusOK || runnerOn(t, e.h, "laptop", 11600).Status != "up" {
+		t.Errorf("a stop sudo refuses = %d %s, want an error and the runner up", rec.Code, rec.Body)
+	}
+
+	var msgs []string
+	for _, ev := range e.events(t, api.EventKindProcess) {
+		if ev.Actor != alice || ev.DeviceID != "laptop" {
+			t.Errorf("event %+v, want one by alice about the laptop", ev)
+		}
+		msgs = append(msgs, ev.Message)
+	}
+	if want := []string{"Started Ollama (ollama.service) on laptop", "Stopped Ollama (ollama.service) on laptop"}; !slices.Equal(msgs, want) {
+		t.Errorf("events = %q, want %q", msgs, want)
+	}
+
+	findRunners(t, e.opts, false)
+	if rec := act("laptop", 11434, "stop", laptopIP); rec.Code != http.StatusNotFound {
+		t.Errorf("stop with finding off = %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+// Containers go through Docker, on another machine and on Bield's own. The
+// agent can't point Bield at one that isn't a runner's.
+func TestRunnerAction_container(t *testing.T) {
+	t.Parallel()
+	e := newDockerEnv(t, testStore(t), false)
+	e.opts.Inference = inference.NewStore()
+	e.h = api.New(e.opts)
+	findRunners(t, e.opts, true)
+	for device, engine := range map[string]*engine{"laptop": e.laptop, "bield": e.hub} {
+		key := map[string]string{"laptop": "laptop", "bield": store.HubID}[device]
+		reportRunners(t, e.opts, key, runsAs(11434, `"container":"ollama"`), runsAs(8080, `"container":"web"`),
+			runsAs(8081, `"container":"ghost"`), runsAs(8082, `"container":"../info"`))
+		if r := runnerOn(t, e.h, device, 11434); r.Control != api.InferenceControlContainer {
+			t.Errorf("%s: a container = %+v, want it controlled as one", device, r)
+		}
+		for _, tt := range []struct{ action, status string }{{"stop", "stopped"}, {"start", "starting"}} {
+			rec := send(t, e.h, http.MethodPost, "/api/devices/"+device+"/inference/11434/"+tt.action, laptopIP, `{"container":"ollama"}`)
+			if rec.Code != http.StatusOK || engine.hit("POST /containers/ollama/"+tt.action) != 1 {
+				t.Fatalf("%s: %s = %d %s, want 200 from Docker", device, tt.action, rec.Code, rec.Body)
+			}
+			if r := runnerOn(t, e.h, device, 11434); r.Status != tt.status {
+				t.Errorf("%s: right after the %s = %+v, want it %s", device, tt.action, r, tt.status)
+			}
+		}
+		for _, tt := range []struct {
+			port, want int
+			name, says string
+		}{
+			{8080, http.StatusConflict, "web", "web on " + device + " doesn't look like a model runner"},
+			{8081, http.StatusNotFound, "ghost", "No such container"},
+			{8082, http.StatusBadRequest, "../info", ""},
+		} {
+			rec := send(t, e.h, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/stop", device, tt.port), laptopIP, fmt.Sprintf(`{"container":%q}`, tt.name))
+			if rec.Code != tt.want || !strings.Contains(errorOf(t, rec), tt.says) {
+				t.Errorf("%s: stop on port %d = %d %s, want %d saying %q", device, tt.port, rec.Code, rec.Body, tt.want, tt.says)
+			}
+		}
+		if engine.hit("POST /containers/web/stop") != 0 {
+			t.Errorf("%s: Bield stopped a container that isn't a runner's", device)
+		}
+	}
+	if n := len(e.events(t, api.EventKindContainer)); n != 4 {
+		t.Errorf("%d container events, want 4", n)
+	}
+
+	// One that was removed after Bield stopped it leaves the page.
+	r := inference.Runner{Port: 8081, Kind: "ollama", Status: inference.Up, Container: "ghost"}
+	reportRunners(t, e.opts, "laptop")
+	e.opts.Inference.Stopped("laptop", r, time.Now())
+	if rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/inference/8081/start", laptopIP, `{"container":"ghost"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("start of a removed container = %d %s, want 404", rec.Code, rec.Body)
+	}
+	if r := runnerOn(t, e.h, "laptop", 8081); r.Status == "stopped" {
+		t.Errorf("a removed container is still listed: %+v", r)
+	}
 }

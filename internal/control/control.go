@@ -40,6 +40,11 @@ var (
 	// ErrChanged is a PID that belongs to another process than the one
 	// Bield saw.
 	ErrChanged = errors.New("the PID belongs to another process now")
+	// ErrNotThread is a thread of a program that isn't a coding tool Bield
+	// stops the threads of.
+	ErrNotThread = errors.New("the program isn't a coding tool")
+	// ErrNotRunner is a service or container that isn't a model runner.
+	ErrNotRunner = errors.New("it isn't a model runner")
 	// ErrStillRunning is a process that got the signal and hadn't ended
 	// when Bield stopped waiting.
 	ErrStillRunning = errors.New("the process is still running")
@@ -57,11 +62,21 @@ type CommandError struct {
 
 func (f *CommandError) Error() string { return f.What + ": " + f.Msg }
 
+// A ProtectedError is a process that Protected names, and that no one
+// confirmed stopping.
+type ProtectedError struct {
+	// Name is what the machine calls it, whatever the agent said.
+	Name string
+}
+
+func (p *ProtectedError) Error() string { return p.Name + " is protected" }
+
 // UnitAction is what to do to a unit.
 type UnitAction string
 
 // The actions on units.
 const (
+	Start   UnitAction = "start"
 	Stop    UnitAction = "stop"
 	Restart UnitAction = "restart"
 )
@@ -153,8 +168,8 @@ command -v sudo >/dev/null 2>&1 || exit 92
 exec sudo -n "$@"
 `
 
-// Unit stops or restarts a systemd unit on a device: a system unit, or if
-// user isn't "", one of that user's.
+// Unit starts, stops or restarts a systemd unit on a device: a system unit,
+// or if user isn't "", one of that user's.
 func Unit(ctx context.Context, r Remote, deviceID, unit, user string, action UnitAction) error {
 	unit, err := UnitName(unit)
 	if err != nil {
@@ -165,7 +180,7 @@ func Unit(ctx context.Context, r Remote, deviceID, unit, user string, action Uni
 			return err
 		}
 	}
-	if action != Stop && action != Restart {
+	if action != Start && action != Stop && action != Restart {
 		return fmt.Errorf("control: no action %q", action)
 	}
 	res, err := r.Exec(ctx, deviceID, unitScript, unit, string(action), user)
@@ -183,6 +198,74 @@ func Unit(ctx context.Context, r Remote, deviceID, unit, user string, action Uni
 	return failure("systemctl "+string(action)+" "+unit, res)
 }
 
+// runners matches the names, programs and images of the model runners Bield
+// starts and stops, in lowercase. The agent finds them by names like these.
+var runners = regexp.MustCompile(`ollama|lm-?studio|llmster|vllm|sglang|llama[-_.]?(server|cpp|swap|file)|local-?ai|text-generation-|(^|[/_-])tgi\b|koboldcpp|xinference|mlx[-_]lm|tabbyapi|aphrodite|sonar serve|lmdeploy|model-runner|mlc[-_]llm|lemond|lemonade|/nim/`)
+
+// IsRunner reports whether any of names, such as a container's name, image
+// and command, is a model runner's. The agent says which service or container
+// a runner is, so without this it could name any on the machine and have
+// Bield stop it as root.
+func IsRunner(names ...string) bool {
+	return slices.ContainsFunc(names, func(s string) bool { return runners.MatchString(strings.ToLower(s)) })
+}
+
+// runnerScript prints what unit $1 runs: its ExecStart, and its main process's
+// command line if it's running. $2 is as $3 is in unitScript.
+const runnerScript = `unit=$1 user=$2
+command -v systemctl >/dev/null 2>&1 || exit 93
+uid=$(id -u)
+if [ -z "$user" ]; then
+	set -- systemctl
+elif [ "$user" = "$(id -un)" ]; then
+	export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+	set -- systemctl --user
+else
+	set -- systemctl --user --machine="$user@"
+	[ "$uid" = 0 ] || { command -v sudo >/dev/null 2>&1 || exit 92; set -- sudo -n "$@"; }
+fi
+out=$("$@" show -p ExecStart -p MainPID -- "$unit") || exit
+printf '%s\n' "$out" | sed -n 's/^ExecStart=//p'
+pid=$(printf '%s\n' "$out" | sed -n 's/^MainPID=//p')
+[ "${pid:-0}" -gt 1 ] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null
+exit 0
+`
+
+// RunnerUnit starts or stops a model runner's systemd unit on a device, as
+// Unit does, once the unit's name or what the machine says it runs is one's.
+// Otherwise it returns ErrNotRunner.
+func RunnerUnit(ctx context.Context, r Remote, deviceID, unit, user string, action UnitAction) error {
+	unit, err := UnitName(unit)
+	if err != nil {
+		return err
+	}
+	if user != "" {
+		if err := checkUser(user); err != nil {
+			return err
+		}
+	}
+	if Protected(unit) {
+		return ErrNotRunner
+	}
+	res, err := r.Exec(ctx, deviceID, runnerScript, unit, user)
+	if err != nil {
+		return err
+	}
+	switch res.Code {
+	case 0:
+	case codeNoSystem:
+		return ErrNoSystemd
+	case codeNoSudo:
+		return ErrNoSudo
+	default:
+		return failure("systemctl show "+unit, res)
+	}
+	if !IsRunner(unit, string(res.Stdout)) {
+		return ErrNotRunner
+	}
+	return Unit(ctx, r, deviceID, unit, user, action)
+}
+
 // A Process is what Bield saw of a process in a sample of what's running.
 type Process struct {
 	PID int
@@ -192,6 +275,9 @@ type Process struct {
 	// Seen is how long ago the sample was taken. A process that has been
 	// running for less is another one with the same PID.
 	Seen time.Duration
+	// AllowProtected is an admin's second yes to stopping what Protected
+	// names.
+	AllowProtected bool
 }
 
 // seenSlack is how much younger than Seen a process can look, since the
@@ -238,7 +324,10 @@ exec sudo -n kill -s "$sig" "$pid"
 
 // Send sends a signal to a process on a device, once it has checked that
 // the PID is still the process Bield saw: that it has a name that fits and
-// was running when Bield saw it. It returns ErrGone or ErrChanged if not.
+// was running when Bield saw it. It returns ErrGone or ErrChanged if not, and
+// a ProtectedError for a protected process without AllowProtected. That goes
+// by the name the machine gives now, since p.Name comes from the agent, which
+// can call sshd something else that fits, such as "sshd:" from its title.
 func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal) error {
 	if p.PID <= 0 {
 		return ErrGone
@@ -262,6 +351,9 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 	if !ok || !sameName(p.Name, comm, args) || age < least {
 		return ErrChanged
 	}
+	if !p.AllowProtected && Protected(comm) {
+		return &ProtectedError{Name: path.Base(comm)}
+	}
 	res, err = r.Exec(ctx, deviceID, processScript, pid, string(sig), comm, strconv.Itoa(int(least/time.Second)))
 	if err != nil {
 		return err
@@ -277,6 +369,17 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 		return ErrNoSudo
 	}
 	return failure("kill -"+string(sig)+" "+pid, res)
+}
+
+// threadTools are the programs whose threads Bield stops, the ones agents
+// report threads of.
+var threadTools = []string{"claude", "codex", "opencode", "pi"}
+
+// stopsThreadsOf reports whether Bield stops threads of tool. The agent says
+// which tool a thread is of, and which process, so without this it could
+// name any process on the machine and have Bield signal it as root.
+func stopsThreadsOf(tool string) bool {
+	return slices.Contains(threadTools, tool) && !Protected(tool)
 }
 
 // A ThreadProcess is the process of a coding tool's thread, as the agent
@@ -332,11 +435,15 @@ exit 94
 // StopThread sends a signal to the process of a thread on a device, once it
 // has checked that the PID is still that process: that it started when the
 // agent said and runs the tool. Then it waits up to wait for it to end. It
-// returns ErrGone or ErrChanged if the PID isn't the thread's anymore, and
-// ErrStillRunning if it hadn't ended in time.
+// returns ErrGone or ErrChanged if the PID isn't the thread's anymore,
+// ErrNotThread if the tool isn't one of threadTools, and ErrStillRunning if
+// it hadn't ended in time.
 func StopThread(ctx context.Context, r Remote, deviceID string, p ThreadProcess, sig Signal, wait time.Duration) error {
 	if p.PID <= 1 || p.Start == "" || p.Tool == "" {
 		return ErrChanged
+	}
+	if !stopsThreadsOf(p.Tool) {
+		return ErrNotThread
 	}
 	if sig != Term && sig != Kill {
 		return fmt.Errorf("control: no signal %q", sig)

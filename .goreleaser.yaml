@@ -99,25 +99,27 @@ release:
     {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your tailnet is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release makes Bield and its agent lighter, and fixes a `database is locked` error that could stop Bield at startup.
+    This release fixes a security problem in **Stop** on the Threads page. If you run 0.11.0 to 0.12.1, upgrade.
 
-    - **The agent on Linux** no longer uses more CPU the longer it runs. With AI usage and threads on, it went from 1.7% to 4.7% of a core in four days, and now stays at 1.7%. This is in agent 1.7.1, so update your agents.
-    - **Pages load faster**, since Bield now sends its web app and longer API answers compressed. A first visit to the home page downloads 240 KB instead of 616, and starts to show in 1.9 seconds instead of 3.3 on a slow connection (2 Mbit).
-    - **A smaller binary**, 40 MB on Linux instead of 54.
-    - **Less CPU with nobody watching**: 2.1% of a core instead of 3.8 with 200 devices, because Bield prepares live updates only while someone has the dashboard open. A check's history over 7 days also opens in half the time.
-    - **No more `database is locked`** when Bield starts after a reboot, or while it deletes old history once an hour.
-    - **`bield inference`** lists the model runners and models on every machine, and the MCP server has it as a tool. Thanks to @Epic-Drytu. See [The command line](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/cli.md).
-    - **System folders that are links**, such as `/bin`, can no longer be deleted or replaced in the file manager. Thanks to @lschiaffino and @jeevanparajuli856.
+    - **Stop only stops coding tools.** Before, someone running the agent on a machine could report any process there as a thread, such as `sshd`, and an admin's Stop ended it with the rights of Bield's SSH user. Bield now stops only Claude Code, Codex, OpenCode and Pi, whatever an agent reports. Until you upgrade, don't press **Stop** for a machine whose users you don't trust. Thanks to @adam-palmer1 of CWA Security for reporting it.
+    - **The file editor** has its colours, highlighting and Ctrl/Cmd+S back, which 0.12.1 broke.
+    - **Prometheus** can scrape node status, subnet routes, pings and check results, and Bield can read traffic by path, packet drops and health warnings from Tailscale clients you pick. Thanks to @brianczapiga. See [Prometheus](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#prometheus).
+    - **A separate HTTP port** for a reverse proxy that isn't on the tailnet, with `BIELD_HTTP_LISTEN`. It requires OpenID Connect. Thanks to @brianczapiga. See [A reverse proxy outside the tailnet](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#a-reverse-proxy-outside-the-tailnet).
+    - **MCP over Streamable HTTP** at `/mcp`, with OpenID Connect. Its tools are read-only unless you allow changes. Thanks to @brianczapiga. See [Streamable HTTP](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/mcp.md#streamable-http).
+    - **Pushover** alerts, to a user or a delivery group. Thanks to @brianczapiga. See [Notifications](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/notifications.md).
+    - **Healthy in green**, in the menu on your name, paints healthy status green in your browser. Thanks to @carlosjperez.
+    - **System folders reached through another link** can no longer be deleted or replaced in the file manager. Thanks to @jeevanparajuli856.
 
-    Bield adds four indexes to its database when it starts and rebuilds one, which needs no action from you. The agents go from 1.7.0 to 1.7.1 on every system, so your machines show **Update agent**.
+    Prometheus metrics, the HTTP port, MCP over HTTP and Pushover are off until you set them up. The agent and the database are unchanged, so your machines need no update.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - The numbers above, on a Linux server with 4 cores: the hub in demo mode with 200 made-up devices, the pages in Chromium, and the agent on that server with four days of running simulated.
-    - The new indexes for deleting old history, on a copy of a real 177 MB database.
-    - code-server's certificate on Windows, which now has a post-quantum key, with Node.js 24 and on Windows Server 2022 and 2025 in CI.
+    - Bield's stop script from before the fix, on a throwaway process in Linux: it ended a program that isn't a coding tool. The new tests for this fail without the fix and pass with it.
+    - A Pushover alert, sent to the iPhone app.
+    - The file editor's fix on a real Bield: a file opened with its theme and highlighting. Saving wasn't tried there.
+    - The new HTTP port, Prometheus metrics and MCP over HTTP only in automated tests, with a fake tailnet and local listeners. This release had no candidate, so try them before you rely on them.
     - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).

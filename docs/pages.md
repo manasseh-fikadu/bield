@@ -20,6 +20,7 @@ The first time an admin opens Bield, the Overview sends them to the [first-run s
 
 1. In Bield, open **Settings**, **General**, and add Home Assistant's address to **Sites that can show the map**, with its port. If you open Home Assistant at more than one address, add each, such as `http://192.168.1.20:8123`, `http://homeassistant.local:8123` and `https://homeassistant.example.ts.net`.
 2. In Home Assistant, add a **Webpage** card with Bield's address and `/embed/map`, such as `https://bield.example.ts.net/embed/map`. The settings show the address to copy.
+3. To open machines from the card, choose **Show code editor** and add `disable_sandbox: true`. Without it, a click opens a tab that says `ERR_BLOCKED_BY_RESPONSE`, because Home Assistant's sandbox also covers the tabs the card opens, and browsers don't open Bield's pages in a sandbox. To keep the sandbox, open the links with **Open link in new tab** in the browser's menu.
 
 In a narrow card the machines are a list, and in a wide one they're the map from the Overview. Clicking a machine opens it in Bield, in a new tab. The map is light or dark as the browser prefers. To pick one yourself, such as when Home Assistant has a theme of its own, add `?theme=light` or `?theme=dark` to the address.
 
@@ -92,7 +93,7 @@ Bield shows live sessions on the machines whose AI tools it watches. On Linux an
 
 ## Inference
 
-The model runners on the machines, such as Ollama, LM Studio and vLLM, and their models, while an admin has turned on **Find local model runners**: one card per machine, with each model's state, type and size, and how Bield reaches the runner. The search and filters are in the page's address. See [Local inference](inference.md).
+The model runners on the machines, such as Ollama, LM Studio and vLLM, and their models, while an admin has turned on **Find local model runners**: one card per machine, with each model's state, type and size, and how Bield reaches the runner. Admins can start and stop a runner that is a systemd service or a Docker container. The search and filters are in the page's address. See [Local inference](inference.md).
 
 ## Docker
 

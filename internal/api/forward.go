@@ -22,11 +22,23 @@ import (
 
 // Bield's /v1 sends chat, completion and embedding requests on to a runner
 // that has the model, and the runner's answer back as it comes, streamed or
-// not. Nothing in a request or its answer is logged or kept: only who sent
-// it, to which model and machine, and how it ended.
+// not. It does the same for OpenAI's Responses API, which Codex uses, and
+// Anthropic's Messages API, which Claude Code uses. It never translates one
+// API to another, so the runner needs the one that's asked for. Nothing in a
+// request or its answer is logged or kept: only who sent it, to which model
+// and machine, and how it ended.
 
 // forwardPaths are the /v1 routes Bield sends on to a runner.
-var forwardPaths = []string{"/v1/chat/completions", "/v1/completions", "/v1/embeddings"}
+var forwardPaths = []string{
+	"/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/responses",
+	messagesPath, countTokensPath,
+}
+
+// The routes of Anthropic's API.
+const (
+	messagesPath    = "/v1/messages"
+	countTokensPath = messagesPath + "/count_tokens"
+)
 
 const (
 	// maxForwardBody is the largest request body /v1 sends on.
@@ -256,12 +268,16 @@ func (s *sentBody) Close() error {
 }
 
 // runnerPath returns the path on a runner of kind for path on Bield's /v1.
-// Docker Model Runner keeps its OpenAI routes under /engines.
+// Docker Model Runner keeps its OpenAI routes under /engines, and Anthropic's
+// under /anthropic.
 func runnerPath(kind, path string) string {
-	if kind == "docker-model-runner" {
-		return "/engines" + path
+	switch {
+	case kind != "docker-model-runner":
+		return path
+	case isAnthropicPath(path):
+		return "/anthropic" + path
 	}
-	return path
+	return "/engines" + path
 }
 
 // runnerLabel names a place's runner and machine for people, such as
@@ -283,8 +299,8 @@ type forwarded struct {
 	unreachable bool
 }
 
-// forward answers POST /v1/chat/completions, /v1/completions and
-// /v1/embeddings, by sending the request on to a runner that has the model.
+// forward answers a POST to one of forwardPaths, by sending the request on to
+// a runner that has the model.
 func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 	start, status, model, machine := time.Now(), 0, "", ""
 	defer func() {
@@ -294,7 +310,7 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 	}()
 	fail := func(s int, code, msg string) {
 		status = s
-		openAIError(w, s, code, msg)
+		gatewayError(w, r, s, code, msg)
 	}
 	// Before the body is read, so that no more than maxOnHub are in memory.
 	leave, ok := h.models.enter()
@@ -365,7 +381,11 @@ func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
 		if out.failed {
 			failed = 1
 		}
-		h.opts.Inference.Count(p.Key, p.Port, p.Model, 1, failed, time.Now())
+		// Counting tokens runs no model, and many runners can't, which would
+		// show as a failure for every message Claude Code sends.
+		if r.URL.Path != countTokensPath {
+			h.opts.Inference.Count(p.Key, p.Port, p.Model, 1, failed, time.Now())
+		}
 		if out.sent {
 			status = out.status
 			return
@@ -506,6 +526,10 @@ func (h *handler) runnerHostHeader(p modelRoute) string {
 // answerHeaders are the headers of a runner's answer that the caller gets.
 var answerHeaders = []string{"Content-Type", "Cache-Control", "Retry-After"}
 
+// anthropicHeaders are the headers of a request to Anthropic's API that the
+// runner gets: the API's version, and the beta features the body uses.
+var anthropicHeaders = []string{"Anthropic-Version", "Anthropic-Beta"}
+
 // sendTo sends a request to the runner of p, and the answer to the caller
 // as it comes, each part as soon as it does.
 func (h *handler) sendTo(w http.ResponseWriter, r *http.Request, p modelRoute, req modelRequest) forwarded {
@@ -542,6 +566,13 @@ func (h *handler) sendTo(w http.ResponseWriter, r *http.Request, p modelRoute, r
 	out.Header.Set("Content-Type", "application/json")
 	if accept := r.Header.Get("Accept"); accept != "" {
 		out.Header.Set("Accept", accept)
+	}
+	if isAnthropicPath(r.URL.Path) {
+		for _, name := range anthropicHeaders {
+			if v := r.Header.Values(name); len(v) > 0 {
+				out.Header[name] = v
+			}
+		}
 	}
 	resp, err := h.runners.RoundTrip(out)
 	if err != nil {
@@ -603,8 +634,10 @@ const statusClientClosed = 499
 // short reply that says so, streamed if the request asks for a stream. It
 // returns the status it answered with.
 func (h *handler) demoReply(w http.ResponseWriter, r *http.Request, req modelRequest, p modelRoute) int {
-	if r.URL.Path == "/v1/embeddings" {
-		openAIError(w, http.StatusBadRequest, "demo", "this is Bield's demo, which has no models to run, so it makes no embeddings")
+	switch r.URL.Path {
+	case "/v1/chat/completions", "/v1/completions":
+	default:
+		gatewayError(w, r, http.StatusBadRequest, "demo", "this is Bield's demo, which has no models to run, so "+r.URL.Path+" has no answer")
 		return http.StatusBadRequest
 	}
 	parts := []string{"This is Bield's demo, ", "so no model ran. ", "On your own tailnet, " + p.Model + " on " + p.Machine + " would answer here."}

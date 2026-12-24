@@ -386,11 +386,11 @@ func (h *handler) levelOf(ctx context.Context, login string) (level, error) {
 	}
 }
 
-// deny answers with an error: JSON for the API, in OpenAI's shape for /v1, and
+// deny answers with an error: JSON for the API, in its client's shape for /v1, and
 // text for anything else.
 func (h *handler) deny(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	if isOpenAIPath(r) {
-		openAIError(w, status, "", msg)
+		gatewayError(w, r, status, "", msg)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {

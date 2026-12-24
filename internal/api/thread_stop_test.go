@@ -201,3 +201,33 @@ func TestStopThread(t *testing.T) {
 		}
 	}
 }
+
+// TestStopThread_otherPrograms checks that a thread the agent says is of a
+// program that isn't a coding tool is listed, but not stopped.
+func TestStopThread_otherPrograms(t *testing.T) {
+	t.Parallel()
+	e := newSSHEnv(t, testStore(t), nil)
+	e.setUp(t)
+	m := &threadMachine{procs: map[string]threadProc{"14": {start: "100", tool: "crond"}}}
+	e.sshd.Handle(m.handle)
+	if rec := sendBeat(t, e.h, laptopIP, enrolled(t, e.st, "laptop"), laptopBeat); rec.Code != http.StatusOK {
+		t.Fatalf("heartbeat = %d %s", rec.Code, rec.Body)
+	}
+	body := fmt.Sprintf(`{"v":1,"threads":[{"id":"s1","tool":"crond","state":"waiting","title":"Fix the build","startedAt":%d,"lastActivityAt":%[1]d,"pid":14,"pidStart":100}],"leftOut":0}`,
+		time.Now().Unix())
+	if _, err := e.opts.Threads.Report("laptop", []byte(body), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var list api.ThreadList
+	get(t, e.h, "/api/threads", laptopIP, &list)
+	if len(list.Threads) != 1 || list.Threads[0].Tool != "crond" {
+		t.Errorf("threads = %+v, want the one of crond", list.Threads)
+	}
+	rec := send(t, e.h, http.MethodPost, "/api/threads/laptop/s1/stop", laptopIP, "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "only stops threads of") {
+		t.Errorf("stop = %d %s, want 409 saying which threads Bield stops", rec.Code, rec.Body)
+	}
+	if got := m.signals(); len(got) != 0 {
+		t.Errorf("sent %q, want nothing", got)
+	}
+}

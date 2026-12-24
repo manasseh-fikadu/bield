@@ -80,6 +80,18 @@ const (
 	NeedsKey = "needs-key" // it answers 401, so Bield can't list its models
 	Stopped  = "stopped"   // its unit or container is there but not running
 	Failed   = "error"
+	// Starting is a runner Bield started that doesn't answer yet. Only the
+	// hub says it, never an agent.
+	Starting = "starting"
+)
+
+const (
+	// lookTime is how long after a start or stop an agent may still report
+	// what it saw before: it looks once a minute, and takes a while to.
+	lookTime = 90 * time.Second
+	// startTime is how long a runner may take to answer after a start, since
+	// some load a model first.
+	startTime = 10 * time.Minute
 )
 
 // What happened to a runner last.
@@ -87,6 +99,8 @@ const (
 	EventFound    = "found"
 	EventWentAway = "went-away"
 	EventNeedsKey = "needs-key" // its status changed to needs-key
+	EventStarted  = "started"   // by Bield
+	EventStopped  = "stopped"   // by Bield
 )
 
 // A Beat is the "inference" field of a heartbeat, sent while finding runners
@@ -216,6 +230,10 @@ type device struct {
 	gone    map[int]Gone
 	leftOut int
 	seenAt  time.Time
+	// acted are the runners Bield started or stopped, by port, until the
+	// agent reports what became of them. A stopped one stays, since an agent
+	// sees no stopped container, and Bield couldn't start it again.
+	acted map[int]Runner
 }
 
 // NewStore returns an empty Store.
@@ -298,7 +316,50 @@ func (s *Store) Beat(deviceID string, raw json.RawMessage, now time.Time) (needR
 		s.changes.Add(1)
 	}
 	d.seenAt = now
+	if d.settle(now) {
+		s.changes.Add(1)
+	}
 	return d.hash == "" || d.hash != b.Hash
+}
+
+// Started records that Bield started r, a runner of a device, at now, so
+// that it shows as starting before the agent looks again.
+func (s *Store) Started(deviceID string, r Runner, now time.Time) {
+	r.Status, r.Last = Starting, Event{EventStarted, now}
+	s.act(deviceID, r)
+}
+
+// Stopped records that Bield stopped r, a runner of a device, at now, so that
+// it shows as stopped before the agent looks again, and can be started again.
+func (s *Store) Stopped(deviceID string, r Runner, now time.Time) {
+	r.Status, r.Last = Stopped, Event{EventStopped, now}
+	s.act(deviceID, r)
+}
+
+// Drop forgets that Bield started or stopped the runner on port of a device,
+// as when its container isn't there anymore.
+func (s *Store) Drop(deviceID string, port int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := s.devices[deviceID]; d != nil {
+		delete(d.acted, port)
+		s.changes.Add(1)
+	}
+}
+
+func (s *Store) act(deviceID string, r Runner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.devices[deviceID]
+	if d == nil {
+		return
+	}
+	if d.acted == nil {
+		d.acted = map[int]Runner{}
+	}
+	r.Error, r.Models = "", []Model{}
+	d.acted[r.Port] = r
+	s.changes.Add(1)
 }
 
 // Report takes the body of a full report that came at now. It fails if the
@@ -320,6 +381,7 @@ func (s *Store) Report(deviceID string, body []byte, now time.Time) error {
 		d = s.restart(deviceID, d)
 	}
 	d.update(runners, now)
+	d.settle(now)
 	s.pruneCounts(deviceID, runners)
 	d.hash, d.leftOut, d.seenAt = hex.EncodeToString(sum[:]), rep.LeftOut, now
 	s.changes.Add(1)
@@ -378,6 +440,58 @@ func (d *device) update(runners []Runner, now time.Time) {
 	}
 	d.runners = runners
 	d.pruneGone(now)
+}
+
+// settle forgets the runners Bield started or stopped that the agent's report
+// says enough about at now, and reports whether there were any.
+func (d *device) settle(now time.Time) (changed bool) {
+	for port, a := range d.acted {
+		i := d.find(a)
+		var done bool
+		switch age := now.Sub(a.Last.At); {
+		case i < 0:
+			// Nothing answers there: what a stop does, and a start until the
+			// runner is ready. One that never gets there has stopped, which
+			// the agent can't see of a container, or of a service with a name
+			// it doesn't know.
+			if a.Status == Starting && age > startTime {
+				a.Status, changed = Stopped, true
+				d.acted[port] = a
+			}
+		case a.Status == Starting:
+			// The agent may still say what it saw before Bield stopped it.
+			done = age > lookTime || (d.runners[i].Status != Stopped && !sameRunner(d.runners[i], a))
+		case d.runners[i].Status == Stopped:
+			done = true
+		default:
+			// Either the agent hasn't looked since the stop, or it runs again.
+			done = age > lookTime || !sameRunner(d.runners[i], a)
+		}
+		if done {
+			delete(d.acted, port)
+			changed = true
+		}
+	}
+	return changed
+}
+
+// find returns the index of what the agent reports about a, a runner Bield
+// started or stopped: what's on its port, or else its service or container on
+// another port, or -1. The agent reports a stopped service on the usual port of
+// its kind, whichever it had.
+func (d *device) find(a Runner) int {
+	if i := slices.IndexFunc(d.runners, func(r Runner) bool { return r.Port == a.Port }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(d.runners, func(r Runner) bool {
+		return (a.Unit != "" || a.Container != "") && r.Unit == a.Unit && r.UnitUser == a.UnitUser && r.Container == a.Container
+	})
+}
+
+// sameRunner reports whether a and b are the same run of the
+// same program.
+func sameRunner(a, b Runner) bool {
+	return a.Kind == b.Kind && a.PID == b.PID && a.Unit == b.Unit && a.UnitUser == b.UnitUser && a.Container == b.Container
 }
 
 // pruneGone forgets runners that went away more than DropAfter ago, and keeps
@@ -445,12 +559,20 @@ func (s *Store) Device(deviceID string, now time.Time) (View, bool) {
 		return View{}, false
 	}
 	d.pruneGone(now)
-	v := View{
-		Runners: slices.Clone(d.runners), LeftOut: d.leftOut,
-		SeenAt: d.seenAt, Stale: stale(d, now),
+	v := View{Runners: make([]Runner, 0, len(d.runners)+len(d.acted)), LeftOut: d.leftOut, SeenAt: d.seenAt, Stale: stale(d, now)}
+	for _, r := range d.runners {
+		if _, ok := d.acted[r.Port]; !ok {
+			v.Runners = append(v.Runners, r)
+		}
 	}
-	for _, g := range d.gone {
-		v.Gone = append(v.Gone, g)
+	for _, r := range d.acted {
+		v.Runners = append(v.Runners, r)
+	}
+	slices.SortStableFunc(v.Runners, func(a, b Runner) int { return a.Port - b.Port })
+	for port, g := range d.gone {
+		if _, ok := d.acted[port]; !ok {
+			v.Gone = append(v.Gone, g)
+		}
 	}
 	slices.SortFunc(v.Gone, func(a, b Gone) int { return a.Port - b.Port })
 	return v, true

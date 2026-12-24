@@ -145,7 +145,7 @@ func (h *handler) dashboardCaller(w http.ResponseWriter, r *http.Request, selfID
 	}
 	fail := func(status int, code, msg string) (caller, bool) {
 		if isOpenAIPath(r) {
-			openAIError(w, status, code, msg)
+			gatewayError(w, r, status, code, msg)
 		} else {
 			h.writeJSON(w, r, status, ErrorBody{Error: msg, Code: code, AuthMode: h.authMode(r)})
 		}
