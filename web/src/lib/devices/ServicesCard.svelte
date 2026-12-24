@@ -7,7 +7,9 @@
 	import { resolve } from '$app/paths';
 	import { unitStatus } from '#lib/alerts.js';
 	import type { Container, Unit } from '#lib/api/types.js';
+	import { featuresOf } from '#lib/features.js';
 	import { ago, bytes, plural } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import { statusMeta } from '#lib/status.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Card from '#lib/ui/Card.svelte';
@@ -58,7 +60,7 @@
 			{/each}
 		</ul>
 	{/if}
-	{#if containers.length > 0}
+	{#if containers.length > 0 && featuresOf(live.snapshot).docker}
 		<a
 			href={resolve('/docker')}
 			class="flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-[12px] text-fg-subtle transition-colors hover:text-fg"

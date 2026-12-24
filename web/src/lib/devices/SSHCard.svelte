@@ -23,6 +23,7 @@
 	} from '#lib/api/client.js';
 	import type { Device, DeviceSSH, SSHSetup } from '#lib/api/types.js';
 	import { ago } from '#lib/format.js';
+	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import type { Status } from '#lib/status.js';
 	import { tailnetIP } from '#lib/tailnet.js';
@@ -450,13 +451,15 @@
 				<DataRow label="Checked">{ssh.checkedAt ? ago(ssh.checkedAt, now) : 'not yet'}</DataRow>
 			</dl>
 			<div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
-				{#if canOpen(device)}
+				{#if canOpen(device) && featuresOf(live.snapshot).terminal}
 					<a
 						href="{resolve('/terminal')}?device={encodeURIComponent(device.id)}"
 						class={buttonClass('secondary', 'sm')}
 					>
 						<SquareTerminal class="size-3.5" /> Terminal
 					</a>
+				{/if}
+				{#if canOpen(device) && featuresOf(live.snapshot).files}
 					<a
 						href="{resolve('/files')}?device={encodeURIComponent(device.id)}"
 						class={buttonClass('secondary', 'sm')}

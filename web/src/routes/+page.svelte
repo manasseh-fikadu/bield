@@ -134,7 +134,7 @@
 				{now}
 				thresholds={snapshot.hub.thresholds}
 				alerts={snapshot.alerts}
-				containers={counts.byDevice}
+				containers={featuresOf(snapshot).docker ? counts.byDevice : undefined}
 			/>
 			{#if sorted.length > firstRows}
 				<button

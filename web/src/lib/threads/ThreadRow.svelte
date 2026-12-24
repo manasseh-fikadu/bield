@@ -14,7 +14,9 @@
 	import type { Thread, ThreadDevice } from '#lib/api/types.js';
 	import { toolName } from '#lib/coding/coding.js';
 	import ToolMark from '#lib/coding/ToolMark.svelte';
+	import { featuresOf } from '#lib/features.js';
 	import { ago } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import { buttonClass } from '#lib/ui/button.js';
 	import type { Tone } from '#lib/status.js';
@@ -42,7 +44,10 @@
 	const tone = $derived(tones[t.state as ThreadState] ?? 'gray');
 	const label = $derived(stateLabels[t.state as ThreadState] ?? t.state);
 	const quiet = $derived(quietMinutes(t, now));
-	const at = $derived(isAdmin(page.data.me) ? tmuxPane(t) : null);
+	// With Terminal hidden, there's no pane to open.
+	const at = $derived(
+		isAdmin(page.data.me) && featuresOf(live.snapshot).terminal ? tmuxPane(t) : null
+	);
 	const openHref = $derived(
 		at && `${resolve('/terminal')}?${new URLSearchParams({ device: t.deviceId, ...at })}`
 	);

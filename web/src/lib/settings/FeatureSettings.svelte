@@ -7,6 +7,7 @@
 	import { changeSettings } from '#lib/api/client.js';
 	import type { FeatureSettings, SettingsView } from '#lib/api/types.js';
 	import { featureNames, type Feature } from '#lib/features.js';
+	import { changedFields } from '#lib/settings.js';
 	import { Draft } from '#lib/settings/draft.svelte.js';
 	import FormCard from '#lib/settings/FormCard.svelte';
 	import Switch from '#lib/ui/Switch.svelte';
@@ -40,7 +41,10 @@
 	async function save() {
 		saving = true;
 		try {
-			const saved = await changeSettings({ features: { ...draft.value } });
+			// Only the switches this admin flipped, so a save doesn't undo another admin's.
+			const saved = await changeSettings({
+				features: changedFields($state.snapshot(draft.value), draft.base)
+			});
 			draft.adopt(saved.settings.features);
 			onsaved(saved);
 		} catch {

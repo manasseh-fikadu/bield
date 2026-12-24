@@ -12,7 +12,9 @@
 	import { getDiskUsage } from '#lib/disk/api.js';
 	import { childPath, crumbs, fileSystemOf, usedPercent } from '#lib/disk/disk.js';
 	import { getDockerOverview } from '#lib/docker/api.js';
+	import { featuresOf } from '#lib/features.js';
 	import { ago, bytes, percent, plural } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Meter from '#lib/ui/Meter.svelte';
@@ -99,6 +101,9 @@
 		path = to;
 	}
 
+	/** Whether Files is shown, for the links that open a folder there. */
+	const files = $derived(featuresOf(live.snapshot).files);
+
 	function filesHref(dir: string): string {
 		return `${resolve('/files')}?device=${encodeURIComponent(deviceId)}&path=${encodeURIComponent(dir)}`;
 	}
@@ -153,13 +158,15 @@
 			{/each}
 		</nav>
 		<div class="flex items-center gap-2">
-			<a
-				href={filesHref(path)}
-				class="flex items-center gap-1 text-[12px] text-fg-subtle hover:text-fg"
-				title="Open {path} in Files"
-			>
-				<FolderOpen class="size-3.5" /> Files
-			</a>
+			{#if files}
+				<a
+					href={filesHref(path)}
+					class="flex items-center gap-1 text-[12px] text-fg-subtle hover:text-fg"
+					title="Open {path} in Files"
+				>
+					<FolderOpen class="size-3.5" /> Files
+				</a>
+			{/if}
 			<Button size="xs" variant="ghost" disabled={scanning} onclick={() => fresh++}>
 				{#snippet icon()}<RefreshCw class={['size-3', scanning && 'animate-spin']} />{/snippet}
 				Scan again
@@ -213,14 +220,18 @@
 							</span>
 						{/if}
 					</span>
-					<a
-						href={filesHref(to)}
-						class="flex justify-end text-fg-faint hover:text-fg"
-						title="Open {to} in Files"
-						aria-label="Open {to} in Files"
-					>
-						<FolderOpen class="size-3.5" />
-					</a>
+					{#if files}
+						<a
+							href={filesHref(to)}
+							class="flex justify-end text-fg-faint hover:text-fg"
+							title="Open {to} in Files"
+							aria-label="Open {to} in Files"
+						>
+							<FolderOpen class="size-3.5" />
+						</a>
+					{:else}
+						<span></span>
+					{/if}
 				</div>
 			{/each}
 			{#if !shown.partial && shown.files > 0}
