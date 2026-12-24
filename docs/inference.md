@@ -62,11 +62,11 @@ Admins have a **Start** or **Stop** button on a runner that is a systemd service
 - **Services**: Bield runs `systemctl start` or `systemctl stop` over [SSH](ssh.md#stopping-what-runs), so it needs SSH access to the machine, also when that's the machine Bield runs on. A system service needs root, or sudo without a password.
 - **Containers**: Bield uses Docker, so it works wherever the [Docker page](docker.md) does.
 
-Any other runner has no button, and the page says why. That's one started by hand or by a desktop app such as LM Studio, one on Windows or run by launchd on a Mac, and an OpenAI-compatible server Bield doesn't know by name.
+Any other runner has no button, and the page says why. That's one started by hand or by a desktop app such as LM Studio, one on Windows, one on a Mac, whether launchd or Docker runs it, and an OpenAI-compatible server Bield doesn't know by name.
 
 The page shows the new state at once. A runner Bield started says **Starting** until its agent finds it answering, which can take a minute or more, and longer if it loads a model first. If it doesn't start, it shows as stopped again: after a couple of minutes for a service the agent knows by its name, such as `ollama.service`, and otherwise after 10. The agent doesn't see stopped containers, or stopped services with other names, so Bield only lists those it stopped itself, and forgets them when it restarts. Start a container from the Docker page then, and a service on its machine.
 
-The agent says which service or container a runner is. Before Bield starts or stops it, it asks the machine what that service or container runs, and refuses if neither its name nor its command or image is a model runner's. A service that starts its runner through a script with another name can be refused for that reason, and its machine's page can still stop it.
+The agent says which service or container a runner is. It doesn't need root for that from version 1.8.0. An older agent only knows it for runners of its own user, so for most containers, and for Ollama as its install script sets it up, update the agent. Before Bield starts or stops it, it asks the machine what that service or container runs, and refuses if neither its name nor its command or image is a model runner's. A service that starts its runner through a script with another name can be refused for that reason, and its machine's page can still stop it.
 
 Each start and stop is in the activity log, with who did it.
 
