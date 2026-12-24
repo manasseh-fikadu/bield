@@ -93,7 +93,7 @@ Bield shows live sessions on the machines whose AI tools it watches. On Linux an
 
 ## Inference
 
-The model runners on the machines, such as Ollama, LM Studio and vLLM, and their models, while an admin has turned on **Find local model runners**: one card per machine, with each model's state, type and size, and how Bield reaches the runner. The search and filters are in the page's address. See [Local inference](inference.md).
+The model runners on the machines, such as Ollama, LM Studio and vLLM, and their models, while an admin has turned on **Find local model runners**: one card per machine, with each model's state, type and size, and how Bield reaches the runner. Admins can start and stop a runner that is a systemd service or a Docker container. The search and filters are in the page's address. See [Local inference](inference.md).
 
 ## Docker
 

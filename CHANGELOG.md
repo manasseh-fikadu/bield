@@ -7,6 +7,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Added
 
 - Codex and Claude Code can use the models on your machines through Bield. Its `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. [The guide](https://manasseh-fikadu.github.io/bield/docs/inference/#codex-and-claude-code) has the settings for both.
+- Admins can start and stop a model runner on the Inference page, if it's a systemd service or a Docker container. For any other runner, the page says why it can't ([#225](https://github.com/manasseh-fikadu/bield/issues/225)).
 
 ### Fixed
 

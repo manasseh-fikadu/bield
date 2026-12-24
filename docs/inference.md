@@ -2,7 +2,7 @@
 
 Bield can find the model runners on your machines, such as Ollama, LM Studio, vLLM and llama.cpp's server, list their models on the **Inference** page, and serve all of them at one OpenAI-compatible address, `/v1` on Bield. A client is set up once, with Bield's address and an API token, and picks a model by name. Bield sends each request to a machine that has the model, over the tailnet.
 
-Bield doesn't start, stop or download models. It uses the runners you already run.
+Bield uses the runners you already run. Admins can [start and stop](#starting-and-stopping-a-runner) one that is a systemd service or a Docker container. Bield doesn't install runners, or download or load models.
 
 ## Turning it on
 
@@ -39,9 +39,24 @@ Each runner says how Bield reaches it, or why it can't:
 | **served on the tailnet** | Bield has no SSH access there, and the runner listens on every address, so Bield connects to the machine's tailnet address. |
 | **set up SSH for this machine** | The runner listens only on loopback, and Bield has no SSH access to reach it. |
 | **it needs its own key** | The runner asks for a key to list its models. Bield doesn't send one. |
-| **it isn't running**, **it answers with an error** | Bield sends it nothing until it's back. |
+| **it isn't running**, **it's starting**, **it answers with an error** | Bield sends it nothing until it's back. |
 
 A machine whose agent hasn't reported for 90 seconds drops out of `/v1` until it reports again.
+
+### Starting and stopping a runner
+
+Admins have a **Start** or **Stop** button on a runner that is a systemd service or a Docker container. Bield asks first, and names the service or container:
+
+- **Services**: Bield runs `systemctl start` or `systemctl stop` over [SSH](ssh.md#stopping-what-runs), so it needs SSH access to the machine, also when that's the machine Bield runs on. A system service needs root, or sudo without a password.
+- **Containers**: Bield uses Docker, so it works wherever the [Docker page](docker.md) does.
+
+Any other runner has no button, and the page says why. That's one started by hand or by a desktop app such as LM Studio, one on Windows or run by launchd on a Mac, and an OpenAI-compatible server Bield doesn't know by name.
+
+The page shows the new state at once. A runner Bield started says **Starting** until its agent finds it answering, which can take a minute or more, and longer if it loads a model first. If it still doesn't run a couple of minutes later, a service shows as stopped again. A container takes 10 minutes, since the agent doesn't see stopped containers. For the same reason, Bield only lists a stopped container that it stopped itself, and forgets it when Bield restarts. Start that one from the Docker page.
+
+The agent says which service or container a runner is. Before Bield starts or stops it, it asks the machine what that service or container runs, and refuses if neither its name nor its command or image is a model runner's. A service that starts its runner through a script with another name can be refused for that reason, and its machine's page can still stop it.
+
+Each start and stop is in the activity log, with who did it.
 
 ## Using `/v1`
 
