@@ -64,16 +64,14 @@ func (h *handler) takeInference(r *http.Request, historyID string, raw json.RawM
 // is kept under historyID. The machine Bield runs on can be two devices on the
 // tailnet, Bield's and its own, and either's count.
 func (h *handler) runnerPorts(r *http.Request, historyID string) []int {
-	all, err := h.opts.Store.RunnerPorts(r.Context())
-	if err != nil {
-		h.log.Error("read the ports of model runners", "device", historyID, "error", err)
-		return nil
-	}
 	var out []int
-	for id, ports := range all {
-		if _, key, ok := h.deviceByID(id); ok && key == historyID {
-			out = append(out, ports...)
+	for _, id := range h.nodesOf(historyID) {
+		ports, err := h.opts.Store.RunnerPorts(r.Context(), id)
+		if err != nil {
+			h.log.Error("read the ports of model runners", "device", id, "error", err)
+			continue
 		}
+		out = append(out, ports...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

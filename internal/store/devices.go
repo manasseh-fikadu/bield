@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -145,25 +146,18 @@ func (s *Store) SetDeviceSettings(ctx context.Context, deviceID string, ds Devic
 	return nil
 }
 
-// RunnerPorts returns the RunnerPorts of every device that has any, by device
-// ID.
-func (s *Store) RunnerPorts(ctx context.Context) (map[string][]int, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT device_id, runner_ports FROM device_settings WHERE runner_ports != ''")
+// RunnerPorts returns a device's RunnerPorts.
+func (s *Store) RunnerPorts(ctx context.Context, deviceID string) ([]int, error) {
+	var ports string
+	err := s.db.QueryRowContext(ctx, "SELECT runner_ports FROM device_settings WHERE device_id = ?", deviceID).Scan(&ports)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read the ports of model runners: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	out := map[string][]int{}
-	for rows.Next() {
-		var id, ports string
-		if err := rows.Scan(&id, &ports); err != nil {
-			return nil, fmt.Errorf("read the ports of model runners: %w", err)
-		}
-		if out[id], err = parsePorts(ports); err != nil {
-			return nil, fmt.Errorf("read the ports of model runners: %w", err)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	out, err := parsePorts(ports)
+	if err != nil {
 		return nil, fmt.Errorf("read the ports of model runners: %w", err)
 	}
 	return out, nil
