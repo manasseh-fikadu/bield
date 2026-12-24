@@ -446,18 +446,17 @@ func (d *device) update(runners []Runner, now time.Time) {
 // says enough about at now, and reports whether there were any.
 func (d *device) settle(now time.Time) (changed bool) {
 	for port, a := range d.acted {
-		i := slices.IndexFunc(d.runners, func(r Runner) bool { return r.Port == port })
+		i := d.find(a)
 		var done bool
 		switch age := now.Sub(a.Last.At); {
 		case i < 0:
 			// Nothing answers there: what a stop does, and a start until the
-			// runner is ready. A container that never gets there has stopped,
-			// which the agent can't see.
+			// runner is ready. One that never gets there has stopped, which
+			// the agent can't see of a container, or of a service with a name
+			// it doesn't know.
 			if a.Status == Starting && age > startTime {
-				if done = a.Container == ""; !done {
-					a.Status, changed = Stopped, true
-					d.acted[port] = a
-				}
+				a.Status, changed = Stopped, true
+				d.acted[port] = a
 			}
 		case a.Status == Starting:
 			// The agent may still say what it saw before Bield stopped it.
@@ -476,7 +475,20 @@ func (d *device) settle(now time.Time) (changed bool) {
 	return changed
 }
 
-// sameRunner reports whether a and b, on one port, are the same run of the
+// find returns the index of what the agent reports about a, a runner Bield
+// started or stopped: what's on its port, or else its service or container on
+// another port, or -1. The agent reports a stopped service on the usual port of
+// its kind, whichever it had.
+func (d *device) find(a Runner) int {
+	if i := slices.IndexFunc(d.runners, func(r Runner) bool { return r.Port == a.Port }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(d.runners, func(r Runner) bool {
+		return (a.Unit != "" || a.Container != "") && r.Unit == a.Unit && r.UnitUser == a.UnitUser && r.Container == a.Container
+	})
+}
+
+// sameRunner reports whether a and b are the same run of the
 // same program.
 func sameRunner(a, b Runner) bool {
 	return a.Kind == b.Kind && a.PID == b.PID && a.Unit == b.Unit && a.UnitUser == b.UnitUser && a.Container == b.Container

@@ -52,7 +52,7 @@ Admins have a **Start** or **Stop** button on a runner that is a systemd service
 
 Any other runner has no button, and the page says why. That's one started by hand or by a desktop app such as LM Studio, one on Windows or run by launchd on a Mac, and an OpenAI-compatible server Bield doesn't know by name.
 
-The page shows the new state at once. A runner Bield started says **Starting** until its agent finds it answering, which can take a minute or more, and longer if it loads a model first. If it still doesn't run a couple of minutes later, a service shows as stopped again. A container takes 10 minutes, since the agent doesn't see stopped containers. For the same reason, Bield only lists a stopped container that it stopped itself, and forgets it when Bield restarts. Start that one from the Docker page.
+The page shows the new state at once. A runner Bield started says **Starting** until its agent finds it answering, which can take a minute or more, and longer if it loads a model first. If it doesn't start, it shows as stopped again: after a couple of minutes for a service the agent knows by its name, such as `ollama.service`, and otherwise after 10. The agent doesn't see stopped containers, or stopped services with other names, so Bield only lists those it stopped itself, and forgets them when it restarts. Start a container from the Docker page then, and a service on its machine.
 
 The agent says which service or container a runner is. Before Bield starts or stops it, it asks the machine what that service or container runs, and refuses if neither its name nor its command or image is a model runner's. A service that starts its runner through a script with another name can be refused for that reason, and its machine's page can still stop it.
 

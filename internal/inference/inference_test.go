@@ -493,7 +493,7 @@ func TestStore_startStop(t *testing.T) {
 		{name: "started, and the agent saw it before the stop", runner: unit, start: true, after: 5 * time.Second, status: Up, pid: 1, want: Starting},
 		{name: "started and up", runner: unit, start: true, after: 30 * time.Second, status: Up, pid: 2, want: Up},
 		{name: "started and failed", runner: unit, start: true, after: 2 * time.Minute, status: Stopped, want: Stopped},
-		{name: "started, and nothing ever answers", runner: unit, start: true, after: 11 * time.Minute, want: ""},
+		{name: "started, and nothing ever answers", runner: unit, start: true, after: 11 * time.Minute, want: Stopped},
 		{name: "a started container that never answers", runner: container, start: true, after: 11 * time.Minute, want: Stopped},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -576,5 +576,38 @@ func TestStore_startStopBeat(t *testing.T) {
 			}
 			time.Sleep(40 * time.Second)
 		}
+	})
+}
+
+// The agent reports a stopped service on its kind's usual port, whichever it
+// had, so Bield goes by the service, and never lists it twice.
+func TestStore_startStopOtherPort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore()
+		report := func(port int, status string, pid int) {
+			t.Helper()
+			body := fmt.Sprintf(`{"v":1,"runners":[{"port":%d,"kind":"ollama","status":%q,"pid":%d,"unit":"ollama.service","models":[]}]}`, port, status, pid)
+			if err := s.Report("laptop", []byte(body), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(when string, port int, status string) Runner {
+			t.Helper()
+			v, _ := s.Device("laptop", time.Now())
+			if len(v.Runners) != 1 || v.Runners[0].Port != port || v.Runners[0].Status != status {
+				t.Fatalf("%s: runners = %+v, want one, %s on port %d", when, v.Runners, status, port)
+			}
+			return v.Runners[0]
+		}
+		report(11500, Up, 1)
+		s.Stopped("laptop", check("at first", 11500, Up), time.Now())
+		check("after the stop", 11500, Stopped)
+		time.Sleep(30 * time.Second)
+		report(11434, Stopped, 0)
+		s.Started("laptop", check("once the agent saw the stop", 11434, Stopped), time.Now())
+		check("after the start", 11434, Starting)
+		time.Sleep(30 * time.Second)
+		report(11500, Up, 2)
+		check("once the agent saw the start", 11500, Up)
 	})
 }
