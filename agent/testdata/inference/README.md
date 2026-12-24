@@ -18,6 +18,13 @@ code or the docs and says which; model names, ids, times and token counts in
 those are examples, not captures. No sample holds a real key, host name or
 path.
 
+On 2026-12-24 seven were run on Linux without a GPU and asked through Bield's
+`/v1`: Ollama v0.40.25, llama-server, llama-swap, KoboldCpp v1.127.1, LocalAI
+v5.3.1, Docker Model Runner and vLLM. The agent's finder named each one. All
+seven answered chat completions, the Responses API and Anthropic's Messages
+API, the last two streamed too. Ollama, KoboldCpp and LocalAI have no
+`/v1/messages/count_tokens` and answer 404. The samples weren't taken again.
+
 Each sample folder has at least one model list (`*.json`) and one streamed
 chat reply (`*.sse`), apart from GPT4All, which can't stream.
 
