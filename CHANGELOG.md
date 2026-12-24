@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.12.2 - 2026-12-24
+
+This release fixes a security problem in **Stop** on the Threads page, which is in 0.11.0 to 0.12.1, so upgrade if you run one of those. It also brings back the file editor's colours and Ctrl/Cmd+S, and adds Prometheus metrics, a separate HTTP port for a reverse proxy, MCP over HTTP and Pushover alerts. The new features are off until you set them up. The agent and the database are unchanged.
+
 ### Security
 
 - **Stop** on the Threads page only stops Claude Code, Codex, OpenCode and Pi. Before, someone running the agent on a machine could report any process there as a thread, such as `sshd`, and an admin's Stop ended it with the rights of Bield's SSH user. This affects 0.11.0 to 0.12.1. The fix is in Bield itself, so agents need no update. Thanks to Adam Palmer of CWA Security for reporting it.
