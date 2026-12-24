@@ -382,6 +382,7 @@ test('the inference page shows every runner of the demo, and searches and filter
 	await expect(machine('Frankfurt VPS')).toContainText('HTTP 502 from /v1/models');
 	await expect(machine('Frankfurt VPS')).toContainText('not served: it answers with an error');
 	await expect(machine('Work laptop').getByText(/^Stopped reporting, last seen/)).toBeVisible();
+	await expect(machine('Work laptop').getByRole('button', { name: /^Stop / })).toHaveCount(0);
 
 	await main.getByLabel('Search models').fill('BRIGHTWING');
 	await expect(page).toHaveURL(/[?&]q=BRIGHTWING/);
@@ -398,6 +399,33 @@ test('the inference page shows every runner of the demo, and searches and filter
 	await expect(page).toHaveURL(/\/inference$/);
 	await expect(main.locator('section').first()).toBeVisible();
 	expect(problems).toEqual([]);
+});
+
+test('the inference page starts and stops services and containers, which is off in the demo', async ({
+	page
+}) => {
+	await visit(page, '/inference');
+	const main = page.getByRole('main');
+	const dialog = page.getByRole('dialog');
+
+	// LM Studio is a desktop app.
+	await expect(main.getByRole('button', { name: /LM Studio/ })).toHaveCount(0);
+	await expect(
+		main.getByText(/Bield can't start or stop it: it isn't a systemd service or Docker container/)
+	).not.toHaveCount(0);
+
+	await main.getByRole('button', { name: 'Start Ollama on NAS' }).click();
+	await expect(dialog).toContainText('Starts the systemd service ollama.service.');
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(dialog).toHaveCount(0);
+
+	await main.getByRole('button', { name: 'Stop Ollama on Desktop' }).click();
+	await expect(dialog).toContainText('Stops the systemd service ollama.service.');
+	await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+	await expect(
+		page.getByText('Starting and stopping model runners is turned off in this demo')
+	).toBeVisible();
+	await expect(dialog).toBeVisible();
 });
 
 test('the inference page says when the switch is off or nothing is found', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { InferenceList, InferenceRunner } from '#lib/api/types.js';
 import {
+	actionCopy,
 	choices,
 	clientNames,
 	counts,
@@ -9,6 +10,7 @@ import {
 	parseFilter,
 	pickModels,
 	requestsText,
+	runnerAction,
 	type InferenceFilter
 } from './inference.js';
 
@@ -193,5 +195,34 @@ describe('choices', () => {
 				['vllm', 'vLLM']
 			]
 		});
+	});
+});
+
+describe('starting and stopping', () => {
+	const service = runner({ control: 'service', unit: 'ollama.service' });
+
+	test('a stopped runner can be started, and any other stopped', () => {
+		for (const status of ['up', 'needs-key', 'error', 'starting']) {
+			expect(runnerAction({ ...service, status })).toBe('stop');
+		}
+		expect(runnerAction({ ...service, status: 'stopped' })).toBe('start');
+	});
+
+	test('one Bield has no control over, or no news of, has no action', () => {
+		expect(runnerAction(runner({ controlReason: 'set up SSH for this machine' }))).toBeNull();
+		expect(runnerAction({ ...service, stale: true })).toBeNull();
+		expect(runnerAction({ ...service, status: 'gone' })).toBeNull();
+	});
+
+	test('the dialog names what it starts or stops', () => {
+		expect(actionCopy({ runner: service, action: 'stop' })).toMatchObject({
+			label: 'Stop',
+			title: 'Stop Ollama?',
+			body: expect.stringContaining('the systemd service ollama.service')
+		});
+		const container = runner({ control: 'container', container: 'my-ollama' });
+		expect(actionCopy({ runner: container, action: 'start' }).body).toContain(
+			'the container my-ollama'
+		);
 	});
 });

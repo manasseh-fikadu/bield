@@ -37,11 +37,44 @@ export const states = {
 	'not-served': 'Not served',
 	'needs-key': 'Needs a key',
 	stopped: 'Stopped',
+	starting: 'Starting',
 	error: 'Error',
 	gone: 'Went away'
 } as const;
 
 export type State = keyof typeof states;
+
+/** What an admin can do to a runner. */
+export type RunnerAction = 'start' | 'stop';
+
+/** An action waiting for an admin to confirm it. */
+export interface PendingRunner {
+	runner: InferenceRunner;
+	action: RunnerAction;
+}
+
+/** What an admin can do to r now, or null when Bield can't start or stop it. */
+export function runnerAction(r: InferenceRunner): RunnerAction | null {
+	if (!r.control || r.stale || r.status === 'gone') {
+		return null;
+	}
+	return r.status === 'stopped' ? 'start' : 'stop';
+}
+
+/** What the dialog says before Bield starts or stops a runner. */
+export function actionCopy({ runner: r, action }: PendingRunner) {
+	const container = r.control === 'container';
+	const what = container ? `the container ${r.container}` : `the systemd service ${r.unit}`;
+	const label = action === 'start' ? 'Start' : 'Stop';
+	return {
+		label,
+		title: `${label} ${r.name}?`,
+		body:
+			action === 'start'
+				? `Starts ${what}. Bield serves its models once it answers, which can take a few minutes.`
+				: `Stops ${what}. Requests it's answering end, and Bield can't use its models until it's started again.`
+	};
+}
 
 /** The search and filters, which the page keeps in its URL. '' is any. */
 export interface InferenceFilter {
