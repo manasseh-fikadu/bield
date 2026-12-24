@@ -263,7 +263,7 @@ func (h *handler) getModel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("model")
 	places := h.modelTable(r).places(name, time.Now())
 	if len(places) == 0 {
-		openAIError(w, http.StatusNotFound, "model_not_found", modelNotFound(name))
+		gatewayError(w, r, http.StatusNotFound, "model_not_found", modelNotFound(name))
 		return
 	}
 	h.writeJSON(w, r, http.StatusOK, h.openAIModel(name, places))
@@ -273,18 +273,25 @@ func modelNotFound(name string) string {
 	return fmt.Sprintf("model %q isn't running on any machine Bield can see", name)
 }
 
-// openAIError answers with an error in the shape OpenAI's API has, which its
-// clients show: {"error":{"message","type","code"}}. code is "" for one from
-// the status.
-func openAIError(w http.ResponseWriter, status int, code, msg string) {
-	typ := "invalid_request_error"
-	if status >= 500 {
-		typ = "server_error"
+// gatewayError answers a request to /v1 with an error in the shape its API
+// has, which its clients show: {"error":{"message","type","code"}} for
+// OpenAI's, and {"type":"error","error":{"type","message"}} for Anthropic's.
+// code is "" for one from the status, and Anthropic's API has none.
+func gatewayError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
+	var shape any
+	if isAnthropicPath(r.URL.Path) {
+		shape = map[string]any{"type": "error", "error": map[string]string{"type": anthropicErrorType(status), "message": msg}}
+	} else {
+		typ := "invalid_request_error"
+		if status >= 500 {
+			typ = "server_error"
+		}
+		if code == "" {
+			code = strings.ToLower(strings.ReplaceAll(http.StatusText(status), " ", "_"))
+		}
+		shape = map[string]map[string]string{"error": {"message": msg, "type": typ, "code": code}}
 	}
-	if code == "" {
-		code = strings.ToLower(strings.ReplaceAll(http.StatusText(status), " ", "_"))
-	}
-	body, err := json.Marshal(map[string]map[string]string{"error": {"message": msg, "type": typ, "code": code}})
+	body, err := json.Marshal(shape)
 	if err != nil {
 		http.Error(w, msg, status)
 		return
@@ -293,6 +300,33 @@ func openAIError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write(append(body, '\n'))
+}
+
+// anthropicErrorType is the type Anthropic's API gives an error with status.
+func anthropicErrorType(status int) string {
+	switch status {
+	case http.StatusUnauthorized:
+		return "authentication_error"
+	case http.StatusForbidden:
+		return "permission_error"
+	case http.StatusNotFound:
+		return "not_found_error"
+	case http.StatusRequestEntityTooLarge:
+		return "request_too_large"
+	case http.StatusTooManyRequests:
+		return "rate_limit_error"
+	case http.StatusGatewayTimeout:
+		return "timeout_error"
+	}
+	if status >= 500 {
+		return "api_error"
+	}
+	return "invalid_request_error"
+}
+
+// isAnthropicPath reports whether path is one of Anthropic's API on /v1.
+func isAnthropicPath(path string) bool {
+	return path == messagesPath || strings.HasPrefix(path, messagesPath+"/")
 }
 
 // isOpenAIPath reports whether r is for Bield's /v1.

@@ -22,7 +22,7 @@ Ollama, LM Studio, vLLM, SGLang, llama.cpp's server, llamafile, llama-swap, Loca
 
 Another server that answers `GET /v1/models` the way OpenAI's API does shows up as **OpenAI-compatible**. It only asks GETs that change nothing and load no model, and it sends no key. A runner on a port it doesn't look at, under a process name it doesn't know, isn't found.
 
-Ollama and llama.cpp's server have been run for real. The others were worked out from their source code and docs, and [`agent/testdata/inference/README.md`](../agent/testdata/inference/README.md) has what was found for each.
+Ollama, llama.cpp's server, vLLM, llama-swap, LocalAI, KoboldCpp and Docker Model Runner have been run for real. The others were worked out from their source code and docs, and [`agent/testdata/inference/README.md`](../agent/testdata/inference/README.md) has what was found for each.
 
 Bield leaves out what looks like a proxy to paid cloud APIs, such as LiteLLM, Open WebUI or AnythingLLM, by the name of its process, service or container. It never sends requests there.
 
@@ -49,6 +49,10 @@ Bield's `/v1` is at the address you open Bield at, such as `https://bield.exampl
 
 - `GET /v1/models` and `GET /v1/models/{model}`
 - `POST /v1/chat/completions`, `/v1/completions` and `/v1/embeddings`, streamed or not
+- `POST /v1/responses`, OpenAI's Responses API, which Codex uses
+- `POST /v1/messages` and `/v1/messages/count_tokens`, Anthropic's Messages API, which Claude Code uses
+
+Bield passes each request on in the API it came in and doesn't translate between them, so the runner has to have that API. [Codex and Claude Code](#codex-and-claude-code) says which do.
 
 Make an [API token](cli.md#api-tokens) for each client. A viewer token is enough, since using a model changes nothing in the fleet:
 
@@ -78,17 +82,54 @@ print(reply.choices[0].message.content)
 
 A POST to `/v1` needs one of Bield's API tokens. Being signed in to Tailscale isn't enough there, and another API's key is refused. A GET of `/v1/models` also works without a token, for anyone who can view Bield.
 
+### Codex and Claude Code
+
+Both can use a model on your machines through Bield. Pick a model that can call tools, and give it as long a context as its machine has room for. [Ollama](https://docs.ollama.com/integrations/claude-code) advises 64K tokens or more, which you set there with `OLLAMA_CONTEXT_LENGTH`.
+
+For Codex, add a provider to `~/.codex/config.toml`, with the model's context length, and put the token in `BIELD_TOKEN`:
+
+```toml
+model = "qwen3-coder:30b"
+model_provider = "bield"
+model_context_window = 65536
+
+[model_providers.bield]
+name = "Bield"
+base_url = "https://bield.example.ts.net/v1"
+env_key = "BIELD_TOKEN"
+wire_api = "responses"
+```
+
+For Claude Code, the address has no `/v1`, and the token goes in `ANTHROPIC_AUTH_TOKEN`:
+
+```sh
+export ANTHROPIC_BASE_URL=https://bield.example.ts.net
+export ANTHROPIC_AUTH_TOKEN="$BIELD_TOKEN"
+export ANTHROPIC_DEFAULT_OPUS_MODEL=qwen3-coder:30b
+export ANTHROPIC_DEFAULT_SONNET_MODEL=qwen3-coder:30b
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=qwen3-coder:30b
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS=65536
+export CLAUDE_CODE_DISABLE_1M_CONTEXT=1
+claude
+```
+
+The last two tell Claude Code the model's context length. Without them it takes a model it doesn't know to have far more room, and sends more than fits.
+
+The runner needs the API each tool uses. Ollama 0.14.0 and newer has both, and so do llama.cpp's server, vLLM, llama-swap, LocalAI, KoboldCpp, Docker Model Runner and LM Studio 0.4.1 and newer. With one that doesn't, Codex or Claude Code shows a 404 from the runner. Counting tokens is optional: some runners, such as Ollama, can't, and Claude Code then estimates them.
+
+Bield keeps no state, so a request to the Responses API that continues an earlier one with `previous_response_id` can reach another machine, which doesn't know it. Codex sends the whole conversation each time. For other clients, pick the machine with `@`.
+
 ### Model names
 
 A model goes by the name its runner gives it, such as `llama3.2:3b` for Ollama, and `GET /v1/models` lists every name. Each entry has a `bield` field with the machines that have it, the runner, whether it's loaded and its type.
 
 When several machines have a model, Bield sends a request to one where it's loaded, then to the runner with the fewest requests under way. To pick the machine, add `@` and its name, as in `llama3.2:3b@desktop`. The machine's name is the one Bield shows, in any case.
 
-If Bield can't reach the runner it picked, it tries another machine with the model once, as long as it hasn't sent the client anything yet. A model no machine has gets a 404 with `model_not_found`, and one Bield can't serve gets a 503 that says why, such as "set up SSH for desktop". Errors come in the shape OpenAI's clients expect.
+If Bield can't reach the runner it picked, it tries another machine with the model once, as long as it hasn't sent the client anything yet. A model no machine has gets a 404 with `model_not_found`, and one Bield can't serve gets a 503 that says why, such as "set up SSH for desktop". Errors come in the shape OpenAI's clients expect, or Anthropic's under `/v1/messages`.
 
 ### What goes where
 
-Bield sends the runner the request body as it came, with only `model` changed to the runner's own name for it. The runner gets no `Authorization` header, cookie or anything else of the client's but `Content-Type` and `Accept`. The client gets the runner's answer as it comes, and a stream is passed on chunk by chunk.
+Bield sends the runner the request body as it came, with only `model` changed to the runner's own name for it. The runner gets no `Authorization` header, cookie or anything else of the client's but `Content-Type` and `Accept`, and for Anthropic's API `anthropic-version` and `anthropic-beta`. The client gets the runner's answer as it comes, and a stream is passed on chunk by chunk.
 
 Bield doesn't log or keep prompts or replies. For each request, its log has who sent it, with which token, to which model and machine, and how it ended and how long it took.
 
