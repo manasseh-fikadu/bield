@@ -3,7 +3,9 @@ package api
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -19,6 +21,10 @@ const (
 	maxDisplayName = 64
 	maxNotes       = 4000
 )
+
+// maxRunnerPorts is how many extra ports for model runners a device can have.
+// An agent looks at 30 at most, the usual ones included.
+const maxRunnerPorts = 10
 
 // historyRanges are the spans GET /api/devices/{id}/history covers, and the
 // time each point sums up.
@@ -94,6 +100,7 @@ func (h *handler) setDeviceSettings(w http.ResponseWriter, r *http.Request) {
 		AlertPings:   alertPings(d, ds),
 		Thresholds:   newDeviceThresholds(ds.Thresholds),
 		Notes:        ds.Notes,
+		RunnerPorts:  ds.RunnerPorts,
 	})
 }
 
@@ -135,13 +142,20 @@ func cleanSettings(s SetDeviceSettings, d tailnet.Device, kind DeviceKind, globa
 	case utf8.RuneCountInString(s.Notes) > maxNotes:
 		return store.DeviceSettings{}, errors.New("the notes are too long")
 	}
+	ports := slices.Compact(slices.Sorted(slices.Values(s.RunnerPorts)))
+	if len(ports) > maxRunnerPorts {
+		return store.DeviceSettings{}, fmt.Errorf("a device can have at most %d extra ports for model runners", maxRunnerPorts)
+	}
+	if len(ports) > 0 && (ports[0] < 1 || ports[len(ports)-1] > 65535) {
+		return store.DeviceSettings{}, errors.New("a port is 1-65535")
+	}
 	own := store.ThresholdOverrides(s.Thresholds)
 	if err := global.CheckOverrides(own); err != nil {
 		return store.DeviceSettings{}, err
 	}
 	out := store.DeviceSettings{
 		DisplayName: name, Kind: string(s.Kind), Thresholds: own,
-		Notes: strings.TrimRightFunc(s.Notes, unicode.IsSpace),
+		Notes: strings.TrimRightFunc(s.Notes, unicode.IsSpace), RunnerPorts: ports,
 	}
 	if s.AlertOffline != nil && *s.AlertOffline != defaultAlertOffline(d) {
 		out.AlertOffline = s.AlertOffline

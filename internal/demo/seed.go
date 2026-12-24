@@ -93,7 +93,7 @@ func (d *Demo) seedPeople(ctx context.Context, st *store.Store) error {
 		if m.ignoreOffline {
 			ds.AlertOffline = new(false)
 		}
-		if ds == (store.DeviceSettings{}) {
+		if ds.IsZero() {
 			continue
 		}
 		if err := st.SetDeviceSettings(ctx, m.id, ds); err != nil {

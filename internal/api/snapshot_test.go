@@ -3,6 +3,7 @@ package api_test
 import (
 	"errors"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -143,7 +144,7 @@ func TestSnapshot_devices(t *testing.T) {
 		"ipad":  {AlertOffline: false},
 		"mac":   {AlertOffline: true, AlertPings: true},
 	} {
-		if got := findDevice(t, got, id).Settings; got != want {
+		if got := findDevice(t, got, id).Settings; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s settings = %+v, want %+v", id, got, want)
 		}
 	}

@@ -984,6 +984,9 @@ type DeviceSettings struct {
 	// Notes are anything admins want to remember about the device. Viewers
 	// can read them too.
 	Notes string `json:"notes"`
+	// RunnerPorts are ports where the device's agent looks for model runners
+	// besides the usual ones, while finding them is on. It needs agent 1.8.0.
+	RunnerPorts []int `json:"runnerPorts,omitempty" bield:"secret"`
 }
 
 // DeviceThresholds are thresholds that an admin set for one device. One that
@@ -1013,6 +1016,8 @@ type SetDeviceSettings struct {
 	// Thresholds are the device's own, and none if it's left out.
 	Thresholds DeviceThresholds `json:"thresholds,omitzero"`
 	Notes      string           `json:"notes,omitempty"`
+	// RunnerPorts are at most 10, and none if they're left out.
+	RunnerPorts []int `json:"runnerPorts,omitempty"`
 }
 
 // DeviceHistory is the response to GET /api/devices/{id}/history?range=,

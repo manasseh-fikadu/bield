@@ -335,6 +335,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 		AlertPings:   alertPings(d, in.settings),
 		Thresholds:   newDeviceThresholds(in.settings.Thresholds),
 		Notes:        in.settings.Notes,
+		RunnerPorts:  in.settings.RunnerPorts,
 	}
 	if !validKind(out.Settings.Kind) {
 		out.Settings.Kind = ""
