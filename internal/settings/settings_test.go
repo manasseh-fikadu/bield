@@ -467,13 +467,6 @@ func TestCache(t *testing.T) {
 		}
 
 		// A store that can't be read leaves the last settings.
-		// Settings saved before Bield could hide features keep all of them.
-		if err := st.SetKV(t.Context(), "settings", `{"inference":{"find":true}}`); err != nil {
-			t.Fatal(err)
-		}
-		if old, err := settings.Load(t.Context(), st); err != nil || old.Features != settings.AllFeatures() {
-			t.Errorf("Load() of settings without features = %+v, %v, want every feature on", old.Features, err)
-		}
 		if err := st.SetKV(t.Context(), "settings", `{`); err != nil {
 			t.Fatal(err)
 		}

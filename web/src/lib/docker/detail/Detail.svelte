@@ -13,6 +13,8 @@
 	import { isAdmin } from '#lib/access.js';
 	import { ApiError } from '#lib/api/client.js';
 	import type { DockerContainerDetail } from '#lib/api/types.js';
+	import { featuresOf } from '#lib/features.js';
+	import { live } from '#lib/live.svelte.js';
 	import { buttonClass } from '#lib/ui/button.js';
 	import Card from '#lib/ui/Card.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -53,7 +55,7 @@
 	let { deviceId, deviceName, name, backHref, filesReady }: Props = $props();
 
 	const admin = $derived(isAdmin(page.data.me));
-	const canBrowse = $derived(admin && filesReady);
+	const canBrowse = $derived(admin && filesReady && featuresOf(live.snapshot).files);
 	const tab = $derived(parseTab(page.url.searchParams.get('tab')));
 
 	function setTab(t: string) {

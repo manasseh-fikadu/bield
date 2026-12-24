@@ -39,7 +39,9 @@
 	import type { ConflictMode, FileEntry, FileListing, FileSearch } from '#lib/api/types.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { openEditor } from '#lib/editor/open.js';
+	import { featuresOf } from '#lib/features.js';
 	import { bytes, plural } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { getDockerVolumes } from '#lib/docker/api.js';
 	import { volumeName } from '#lib/docker/list.js';
@@ -112,6 +114,8 @@
 			current = false;
 		};
 	});
+
+	const show = $derived(featuresOf(live.snapshot));
 
 	/** Whether the device has VS Code, which can open the folder in a tab of its own. */
 	let hasEditor = $state(false);
@@ -768,7 +772,7 @@
 	<MenuItem icon={Download} onSelect={() => download([e])}>
 		{folder ? 'Download as .tar.gz' : 'Download'}
 	</MenuItem>
-	{#if folder}
+	{#if folder && show.terminal}
 		<MenuItem icon={SquareTerminal} href={terminalHref(terminalPath, deviceId, e.path)}>
 			Open in terminal
 		</MenuItem>
@@ -886,15 +890,17 @@
 					{#if showHidden.value}<Eye class="size-4" />{:else}<EyeOff class="size-4" />{/if}
 				</IconButton>
 				{#if dir}
-					<a
-						href={terminalHref(terminalPath, deviceId, dir)}
-						title="Open a terminal here"
-						aria-label="Open a terminal here"
-						class="hidden size-8 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
-					>
-						<SquareTerminal class="size-4" />
-					</a>
-					{#if hasEditor}
+					{#if show.terminal}
+						<a
+							href={terminalHref(terminalPath, deviceId, dir)}
+							title="Open a terminal here"
+							aria-label="Open a terminal here"
+							class="hidden size-8 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
+						>
+							<SquareTerminal class="size-4" />
+						</a>
+					{/if}
+					{#if hasEditor && show.vsCode}
 						<IconButton
 							label="Open in VS Code"
 							onclick={() => void openEditor(deviceId, dir)}
@@ -950,10 +956,12 @@
 						{bookmarked ? 'Remove bookmark' : 'Bookmark this folder'}
 					</MenuItem>
 					{#if dir}
-						<MenuItem icon={SquareTerminal} href={terminalHref(terminalPath, deviceId, dir)}>
-							Open terminal here
-						</MenuItem>
-						{#if hasEditor}
+						{#if show.terminal}
+							<MenuItem icon={SquareTerminal} href={terminalHref(terminalPath, deviceId, dir)}>
+								Open terminal here
+							</MenuItem>
+						{/if}
+						{#if hasEditor && show.vsCode}
 							<MenuItem icon={SquareCode} onSelect={() => void openEditor(deviceId, dir)}>
 								Open in VS Code
 							</MenuItem>

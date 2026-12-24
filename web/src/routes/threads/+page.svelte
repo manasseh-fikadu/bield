@@ -7,6 +7,7 @@
 	import type { ThreadList } from '#lib/api/types.js';
 	import { toolName } from '#lib/coding/coding.js';
 	import { ago, plural } from '#lib/format.js';
+	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import { getThreads } from '#lib/threads/api.js';
 	import ThreadRow from '#lib/threads/ThreadRow.svelte';
@@ -116,12 +117,16 @@
 </script>
 
 {#snippet aiUsage()}
-	<a
-		href={resolve('/devices/coding')}
-		class="text-fg underline decoration-line-heavy underline-offset-4"
-	>
-		AI usage
-	</a>
+	{#if featuresOf(live.snapshot).aiUsage}
+		<a
+			href={resolve('/devices/coding')}
+			class="text-fg underline decoration-line-heavy underline-offset-4"
+		>
+			AI usage
+		</a>
+	{:else}
+		<span class="text-fg">AI usage</span>
+	{/if}
 {/snippet}
 
 <PageHeader

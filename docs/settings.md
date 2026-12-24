@@ -115,7 +115,7 @@ Each switch shows or hides one part of the dashboard, for everyone who opens it,
 | Inference | The Inference page. **Find local model runners**, on the Inference tab, still decides whether agents look for them. |
 | Stats | The CPU, memory and disk on a device's page, the card with its file systems, and the card and button that install the agent for them. |
 
-A hidden page leaves the sidebar, the search and the `g` shortcuts, which number the pages that are left. Opening its address, such as from a bookmark, shows a note that it's hidden, with a link to this tab for admins. Hiding only changes the dashboard: the API routes behind a feature still answer, so the [command line](cli.md), the MCP tools and scripts keep working.
+A hidden page leaves the sidebar, the search and the `g` shortcuts, which number the pages that are left. Links to it on other pages go too, such as **Open in terminal** in the file browser or a mount's link to Files on a container's page. Opening its address, such as from a bookmark, shows a note that it's hidden, with a link to this tab for admins. Hiding only changes the dashboard: the API routes behind a feature still answer, so the [command line](cli.md), the MCP tools and scripts keep working.
 
 ## Access
 

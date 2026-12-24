@@ -11,7 +11,9 @@
 	import { resolve } from '$app/paths';
 	import { severityMeta } from '#lib/alerts.js';
 	import type { Alert, AlertSeverity, Device } from '#lib/api/types.js';
+	import { featuresOf } from '#lib/features.js';
 	import { ago, dateTime } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
 	import type { Icon } from '#lib/icon.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import AlertActions from './AlertActions.svelte';
@@ -83,7 +85,7 @@
 						Check
 					</a>
 				{/if}
-				{#if alert.source === 'thread'}
+				{#if alert.source === 'thread' && featuresOf(live.snapshot).threads}
 					<span>·</span>
 					<a href="{resolve('/')}threads" class="text-fg-subtle hover:text-fg hover:underline">
 						Threads
