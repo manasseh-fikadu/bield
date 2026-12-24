@@ -28,6 +28,7 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [MCP server](mcp.md) | `bield mcp`: typed tools for Claude Code, Codex and Cursor, read-only by default |
 | [Notifications](notifications.md) | ntfy, Pushover, Telegram, email, Discord, Slack and webhooks, and when they fire |
 | [Settings](settings.md) | Every setting on the Settings page, with defaults and limits |
+| [OpenWrt routers](openwrt.md) | Install the metrics agent with SSH or LuCI and check its status |
 
 ## Run it
 

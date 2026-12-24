@@ -1,6 +1,9 @@
 # Build output (web/.gitignore covers the web app's)
 /bield
 /dist/
+/agent/openwrt/*.ipk
+/agent/openwrt/*.apk
+/agent/openwrt/openwrt-checksums.txt
 
 # Local data
 /data/

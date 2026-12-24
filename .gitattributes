@@ -1,3 +1,4 @@
 # Shell scripts run on Linux and macOS, and the hub serves agent/*.sh as they
 # are, so a Windows checkout must keep their LF line endings.
 *.sh text eol=lf
+agent/openwrt/** text eol=lf

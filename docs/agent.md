@@ -2,7 +2,9 @@
 
 Tailscale tells Bield which machines exist, whether they're online, and how traffic reaches them. It says nothing about what a machine is doing. For that, a machine either runs Bield, or runs the agent.
 
-The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends a heartbeat to Bield every 15 seconds. It needs only `curl` and the tools every Linux or macOS system has, and it runs on macOS's bash 3.2. It's licensed under the [MIT License](../agent/LICENSE), so you can reuse it.
+On Linux and macOS, the agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends a heartbeat to Bield every 15 seconds. It needs only `curl` and the tools every Linux or macOS system has, and it runs on macOS's bash 3.2. It's licensed under the [MIT License](../agent/LICENSE), so you can reuse it.
+
+On [Windows](#windows), the agent runs as a PowerShell script in a scheduled task.
 
 ![The Agents page, with a reporting agent on most machines](images/agents.png)
 
@@ -116,6 +118,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 ```
 
 `-Print`, or `--print`, writes the heartbeat to the terminal and sends nothing, so it needs no address or secret, and `-InferencePrint` does the same with the report of the model runners. `-Once` sends one heartbeat and prints the result, and with neither, the script sends one every 15 seconds. Those two read `SERVER_URL`, `SECRET`, `INTERVAL` and `INFERENCE_INTERVAL` from the environment, or from a settings file, with one `NAME=value` a line, which wins: the file `BIELD_AGENT_CONF` names, which the scheduled task sets to the one in `C:\Program Files\bield-agent`, or else `%LOCALAPPDATA%\bield-agent\env`.
+
+## OpenWrt routers
+
+On routers with `opkg` or `apk`, [install the OpenWrt agent](openwrt.md) over SSH or through LuCI. It reports system metrics only.
 
 ## The Agents page
 

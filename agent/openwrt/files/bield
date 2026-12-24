@@ -1,0 +1,5 @@
+config agent 'main'
+	option enabled '1'
+	option interval '15'
+	option hub ''
+	option device ''
