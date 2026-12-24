@@ -5,6 +5,7 @@
 import type { Snapshot } from '#lib/api/types.js';
 import { actionsFor } from '#lib/docker/docker.js';
 import type { DockerAction } from '#lib/docker/api.js';
+import { featuresOf } from '#lib/features.js';
 import { canOpen, terminalDevices } from '#lib/terminal.js';
 
 interface Base {
@@ -40,7 +41,7 @@ const verbs: Record<DockerAction, string> = { start: 'Start', stop: 'Stop', rest
  * a machine's Docker. The rest is for admins, who are the only ones the hub
  * tells about SSH access, and the only ones the routes behind them accept. A
  * demo has no machines to open a terminal on or to change Docker on, so it
- * leaves those out.
+ * leaves those out, and so does a feature an admin hid, such as Docker.
  */
 export function paletteActions(snapshot: Snapshot | null, admin: boolean): PaletteAction[] {
 	const out: PaletteAction[] = [
@@ -56,7 +57,8 @@ export function paletteActions(snapshot: Snapshot | null, admin: boolean): Palet
 		return out;
 	}
 	const devices = snapshot.devices;
-	for (const d of devices.filter((d) => d.docker)) {
+	const show = featuresOf(snapshot);
+	for (const d of show.docker ? devices.filter((d) => d.docker) : []) {
 		out.push({
 			id: `docker:${d.id}`,
 			kind: 'docker',
@@ -66,53 +68,57 @@ export function paletteActions(snapshot: Snapshot | null, admin: boolean): Palet
 			keywords: [d.name, d.dnsName, 'docker', 'containers']
 		});
 	}
-	out.push({
-		id: 'coding',
-		kind: 'coding',
-		label: 'Open AI usage',
-		hint: 'Tokens, cost and limits',
-		keywords: [
-			'coding',
-			'claude',
-			'codex',
-			'opencode',
-			'pi',
-			'gemini',
-			'grok',
-			'muse',
-			'antigravity',
-			'tokens',
-			'cost',
-			'limits',
-			'ai'
-		]
-	});
+	if (show.aiUsage) {
+		out.push({
+			id: 'coding',
+			kind: 'coding',
+			label: 'Open AI usage',
+			hint: 'Tokens, cost and limits',
+			keywords: [
+				'coding',
+				'claude',
+				'codex',
+				'opencode',
+				'pi',
+				'gemini',
+				'grok',
+				'muse',
+				'antigravity',
+				'tokens',
+				'cost',
+				'limits',
+				'ai'
+			]
+		});
+	}
 	if (!admin) {
 		return out;
 	}
 	const real = !snapshot.hub.demo;
 	for (const d of real ? terminalDevices(devices).filter(canOpen) : []) {
 		const keywords = [d.name, d.dnsName, ...d.ips];
-		out.push(
-			{
+		if (show.terminal) {
+			out.push({
 				id: `terminal:${d.id}`,
 				kind: 'terminal',
 				deviceId: d.id,
 				label: `Open terminal on ${d.name}`,
 				hint: '',
 				keywords: [...keywords, 'terminal', 'shell', 'ssh']
-			},
-			{
+			});
+		}
+		if (show.files) {
+			out.push({
 				id: `files:${d.id}`,
 				kind: 'files',
 				deviceId: d.id,
 				label: `Browse files on ${d.name}`,
 				hint: '',
 				keywords: [...keywords, 'files', 'sftp', 'folders']
-			}
-		);
+			});
+		}
 	}
-	for (const c of real ? snapshot.containers : []) {
+	for (const c of real && show.docker ? snapshot.containers : []) {
 		const deviceName = devices.find((d) => d.id === c.deviceId)?.name ?? '';
 		for (const action of actionsFor(c.state)) {
 			out.push({

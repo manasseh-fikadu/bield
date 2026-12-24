@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Alert, Check, Container, Device, Snapshot } from '#lib/api/types.js';
+import { allFeatures } from '#lib/features.js';
 import { paletteActions } from './actions.js';
 
 function device(over: Partial<Device> = {}): Device {
@@ -68,6 +69,18 @@ describe('paletteActions', () => {
 			containers: [container()]
 		});
 		expect(ids(s, true)).toEqual(['shortcuts', 'docker:d1', 'coding', 'new-check']);
+	});
+
+	test('a hidden feature leaves the palette', () => {
+		const s = snapshot({
+			hub: {
+				demo: false,
+				features: { ...allFeatures, docker: false, terminal: false, aiUsage: false }
+			} as Snapshot['hub'],
+			devices: [device({ docker: true })],
+			containers: [container()]
+		});
+		expect(ids(s, true)).toEqual(['shortcuts', 'files:d1', 'new-check']);
 	});
 
 	test('a machine without SSH access gets no terminal', () => {

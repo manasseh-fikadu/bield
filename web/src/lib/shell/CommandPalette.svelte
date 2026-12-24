@@ -28,6 +28,7 @@
 	import { deviceIcon, shortName } from '#lib/device.js';
 	import ActionDialog from '#lib/docker/ActionDialog.svelte';
 	import type { PendingAction } from '#lib/docker/actions.js';
+	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Kbd from '#lib/ui/Kbd.svelte';
@@ -148,7 +149,7 @@
 	}
 
 	const groups = $derived.by(() => {
-		const pages: Entry[] = navFor(isAdmin(page.data.me)).flatMap((s) =>
+		const pages: Entry[] = navFor(isAdmin(page.data.me), featuresOf(live.snapshot)).flatMap((s) =>
 			s.items.map((item) => ({
 				id: `page:${item.href}`,
 				label: item.label,

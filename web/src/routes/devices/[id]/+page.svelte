@@ -14,6 +14,7 @@
 	import type { Glance } from '#lib/coding/coding.js';
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
 	import { levelText, limitsOf } from '#lib/device.js';
+	import { featuresOf } from '#lib/features.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
 	import DeviceHistory from '#lib/devices/DeviceHistory.svelte';
@@ -52,6 +53,8 @@
 	import type { UsageMetric } from '#lib/usage.js';
 
 	const device = $derived(live.snapshot?.devices.find((d) => d.id === page.params.id));
+	/** What an admin left on: VS Code, the desktop, AI usage and the stats each go with theirs. */
+	const show = $derived(featuresOf(live.snapshot));
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
 	const devices = $derived(live.snapshot?.devices ?? []);
 	// On the machine Bield runs on, which can be two nodes, either's alerts
@@ -163,7 +166,9 @@
 					.filter(Boolean)
 					.join(' · ')}{device.self ? ' · this hub' : ''}
 			</p>
-			<AIUsageLink {glance} />
+			{#if show.aiUsage}
+				<AIUsageLink {glance} />
+			{/if}
 		</div>
 		<div class="flex flex-wrap items-center gap-1.5">
 			<DeviceActions {device} {editor} {desktop} />
@@ -210,26 +215,28 @@
 	{#if m}
 		<div class={['overflow-hidden border-t border-line', stale(device) && 'opacity-60']}>
 			<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-				{@render stat(
-					'CPU',
-					percent(m.cpu, 1),
-					m.load ? `Load ${m.load[0].toFixed(2)}` : undefined,
-					levelText(m.cpu, limits.cpu),
-					() => showUsage('cpu')
-				)}
-				{@render stat(
-					'Memory',
-					percent(memory),
-					`${bytes(m.memory?.used)} of ${bytes(m.memory?.total)}`,
-					levelText(memory, limits.memory),
-					() => showUsage('mem')
-				)}
-				{@render stat(
-					'Disk',
-					percent(disk),
-					m.disk ? `${bytes(m.disk.total - m.disk.used)} free` : undefined,
-					levelText(disk, limits.disk, limits.diskCritical)
-				)}
+				{#if show.stats}
+					{@render stat(
+						'CPU',
+						percent(m.cpu, 1),
+						m.load ? `Load ${m.load[0].toFixed(2)}` : undefined,
+						levelText(m.cpu, limits.cpu),
+						() => showUsage('cpu')
+					)}
+					{@render stat(
+						'Memory',
+						percent(memory),
+						`${bytes(m.memory?.used)} of ${bytes(m.memory?.total)}`,
+						levelText(memory, limits.memory),
+						() => showUsage('mem')
+					)}
+					{@render stat(
+						'Disk',
+						percent(disk),
+						m.disk ? `${bytes(m.disk.total - m.disk.used)} free` : undefined,
+						levelText(disk, limits.disk, limits.diskCritical)
+					)}
+				{/if}
 				{@render stat('Network', `↓${rate(m.netRx)}`, `↑${rate(m.netTx)}`)}
 				{@render stat(
 					'Uptime',
@@ -292,7 +299,7 @@
 				{/if}
 			</Card>
 		</div>
-	{:else if !device.measuredBy}
+	{:else if !device.measuredBy && show.stats}
 		<div class="border-t border-line px-4 py-4 sm:px-6">
 			<Card
 				title={agentRuns(device.os)
@@ -446,7 +453,7 @@
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
-	{#if device.os !== 'windows'}
+	{#if device.os !== 'windows' && show.stats}
 		<!-- Bield reads disks with sh scripts, which Windows doesn't run. -->
 		<DiskCard {device} />
 	{/if}
@@ -500,9 +507,13 @@
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />
-			<EditorCard {device} {now} bind:editor />
-			<DesktopCard {device} {now} bind:desktop />
-		{:else if device.os === 'windows'}
+			{#if show.vsCode}
+				<EditorCard {device} {now} bind:editor />
+			{/if}
+			{#if show.desktop}
+				<DesktopCard {device} {now} bind:desktop />
+			{/if}
+		{:else if device.os === 'windows' && show.desktop}
 			<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->
 			<AdminOnly>
 				<DesktopCard {device} {now} bind:desktop />
@@ -511,7 +522,9 @@
 		{#if device.measuredBy === 'hub' && (live.snapshot?.collectors ?? []).some((c) => c.name === 'systemd units')}
 			<ServicesCard {units} {containers} {now} />
 		{/if}
-		<DeviceCoding {device} {now} bind:glance />
+		{#if show.aiUsage}
+			<DeviceCoding {device} {now} bind:glance />
+		{/if}
 	</div>
 	<AdminOnly>
 		<DeviceSettingsDialog {device} bind:open={editing} />

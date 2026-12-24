@@ -13,6 +13,8 @@ import Monitor from '@lucide/svelte/icons/monitor';
 import Route from '@lucide/svelte/icons/route';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import SquareTerminal from '@lucide/svelte/icons/square-terminal';
+import { allFeatures, featureOfRoute } from '#lib/features.js';
+import type { FeatureSettings } from '#lib/api/types.js';
 import type { Icon } from '#lib/icon.js';
 
 export interface NavItem {
@@ -69,16 +71,21 @@ export const nav: NavSection[] = [
 	}
 ];
 
-/** The sections a caller sees: all of them for admins, and no admin pages for anyone else. */
-export function navFor(admin: boolean): NavSection[] {
-	return nav
-		.map((s) => ({ ...s, items: s.items.filter((i) => admin || !i.adminOnly) }))
-		.filter((s) => s.items.length > 0);
+/**
+ * The sections a caller sees: no admin pages for anyone but admins, and no
+ * pages of the features an admin hid.
+ */
+export function navFor(admin: boolean, features: FeatureSettings = allFeatures): NavSection[] {
+	const shown = (i: NavItem) => {
+		const f = featureOfRoute(i.href);
+		return (admin || !i.adminOnly) && (!f || features[f]);
+	};
+	return nav.map((s) => ({ ...s, items: s.items.filter(shown) })).filter((s) => s.items.length > 0);
 }
 
 /** The pages a caller sees in the order of the sidebar, for `g` and a number. */
-export function pagesFor(admin: boolean): NavItem[] {
-	return navFor(admin).flatMap((s) => s.items);
+export function pagesFor(admin: boolean, features: FeatureSettings = allFeatures): NavItem[] {
+	return navFor(admin, features).flatMap((s) => s.items);
 }
 
 /** The sidebar item a route belongs to, such as Devices for /devices/[id]. */

@@ -215,6 +215,35 @@ type Settings struct {
 	AIBudget AIBudgetSettings `json:"aiBudget"`
 	// Inference is about the model runners on the tailnet's machines.
 	Inference InferenceSettings `json:"inference"`
+	// Features are the parts of the dashboard it shows.
+	Features FeatureSettings `json:"features"`
+}
+
+// FeatureSettings are the parts of the dashboard it shows, for everyone. A
+// feature that's off leaves the app's pages, menus and device pages, and its
+// API routes still answer. They're all on until an admin turns one off.
+type FeatureSettings struct {
+	// Docker is the Docker page and a device's Docker button.
+	Docker bool `json:"docker"`
+	// Terminal is the Terminal page and a device's Terminal button.
+	Terminal bool `json:"terminal"`
+	// Files is the Files page and a device's Files button.
+	Files bool `json:"files"`
+	// VSCode is the VS Code card and button on a device's page.
+	VSCode bool `json:"vsCode"`
+	// Desktop is the remote desktop page, and its card and button on a
+	// device's page.
+	Desktop bool `json:"desktop"`
+	// AIUsage is the AI usage page, and its card and link on a device's
+	// page.
+	AIUsage bool `json:"aiUsage"`
+	// Threads is the Threads page.
+	Threads bool `json:"threads"`
+	// Inference is the Inference page.
+	Inference bool `json:"inference"`
+	// Stats are the CPU, memory and disk on a device's page, and the card
+	// and button that install the agent for them.
+	Stats bool `json:"stats"`
 }
 
 // InferenceSettings are about the model runners on the tailnet's machines,
@@ -405,6 +434,7 @@ type ChangeSettings struct {
 	Notifications *ChangeNotifications `json:"notifications,omitempty"`
 	AIBudget      *ChangeAIBudget      `json:"aiBudget,omitempty"`
 	Inference     *ChangeInference     `json:"inference,omitempty"`
+	Features      *ChangeFeatures      `json:"features,omitempty"`
 	// WatchedUnits replaces the whole list when it's there, even if it's
 	// empty.
 	WatchedUnits []string `json:"watchedUnits,omitempty"`
@@ -455,6 +485,20 @@ type ChangeRules struct {
 // ChangeInference changes InferenceSettings.
 type ChangeInference struct {
 	Find *bool `json:"find,omitempty"`
+}
+
+// ChangeFeatures shows or hides the parts of the dashboard in
+// FeatureSettings.
+type ChangeFeatures struct {
+	Docker    *bool `json:"docker,omitempty"`
+	Terminal  *bool `json:"terminal,omitempty"`
+	Files     *bool `json:"files,omitempty"`
+	VSCode    *bool `json:"vsCode,omitempty"`
+	Desktop   *bool `json:"desktop,omitempty"`
+	AIUsage   *bool `json:"aiUsage,omitempty"`
+	Threads   *bool `json:"threads,omitempty"`
+	Inference *bool `json:"inference,omitempty"`
+	Stats     *bool `json:"stats,omitempty"`
 }
 
 // ChangeAIBudget changes AIBudgetSettings.
@@ -601,6 +645,9 @@ type Hub struct {
 	// Thresholds are when a device needs attention, unless it has some of
 	// its own, as the settings have them now.
 	Thresholds Thresholds `json:"thresholds"`
+	// Features are the parts of the dashboard it shows, as the settings
+	// have them now. Viewers can't read the settings, so they come here.
+	Features FeatureSettings `json:"features"`
 	// Demo is whether this Bield runs a demo, whose tailnet is made up. It
 	// can't open terminals or files, or change Docker, and the app says so.
 	Demo bool `json:"demo"`

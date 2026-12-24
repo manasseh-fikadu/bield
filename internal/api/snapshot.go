@@ -88,7 +88,7 @@ func newSnapshot(src sources, now time.Time) (Snapshot, []machine) {
 		GeneratedAt: now,
 		Hub: Hub{
 			Name: src.global.General.Name, SetupDone: src.global.General.SetupDone, Version: src.version,
-			Thresholds: Thresholds(src.global.Thresholds), Demo: src.demo,
+			Thresholds: Thresholds(src.global.Thresholds), Features: FeatureSettings(src.global.Features), Demo: src.demo,
 		},
 		Collectors: []Collector{newCollector("Tailscale status", s.StatusAt, s.StatusErr)},
 		Uplink:     newUplink(s),

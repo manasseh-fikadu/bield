@@ -9,6 +9,7 @@
 	import HealthPanel from '#lib/checks/HealthPanel.svelte';
 	import DevicesTable from '#lib/devices/DevicesTable.svelte';
 	import { ContainerCounts } from '#lib/docker/fleet.svelte.js';
+	import { featuresOf } from '#lib/features.js';
 	import { latency, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import NetworkMap from '#lib/map/NetworkMap.svelte';
@@ -41,7 +42,10 @@
 	const rows = $derived(showAll ? sorted : sorted.slice(0, firstRows));
 
 	// The hub's machine can be two nodes, which would count its containers twice.
-	const dockerDevices = $derived(devices.filter((d) => d.docker && (d.self || !onHub(d))));
+	// With Docker hidden, the overview counts none.
+	const dockerDevices = $derived(
+		featuresOf(snapshot).docker ? devices.filter((d) => d.docker && (d.self || !onHub(d))) : []
+	);
 	const dockerIds = $derived(dockerDevices.map((d) => d.id).join(' '));
 	const counts = new ContainerCounts();
 	$effect(() => {

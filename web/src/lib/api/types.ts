@@ -303,6 +303,56 @@ export interface Settings {
    * Inference is about the model runners on the tailnet's machines.
    */
   inference: InferenceSettings;
+  /**
+   * Features are the parts of the dashboard it shows.
+   */
+  features: FeatureSettings;
+}
+/**
+ * FeatureSettings are the parts of the dashboard it shows, for everyone. A
+ * feature that's off leaves the app's pages, menus and device pages, and its
+ * API routes still answer. They're all on until an admin turns one off.
+ */
+export interface FeatureSettings {
+  /**
+   * Docker is the Docker page and a device's Docker button.
+   */
+  docker: boolean;
+  /**
+   * Terminal is the Terminal page and a device's Terminal button.
+   */
+  terminal: boolean;
+  /**
+   * Files is the Files page and a device's Files button.
+   */
+  files: boolean;
+  /**
+   * VSCode is the VS Code card and button on a device's page.
+   */
+  vsCode: boolean;
+  /**
+   * Desktop is the remote desktop page, and its card and button on a
+   * device's page.
+   */
+  desktop: boolean;
+  /**
+   * AIUsage is the AI usage page, and its card and link on a device's
+   * page.
+   */
+  aiUsage: boolean;
+  /**
+   * Threads is the Threads page.
+   */
+  threads: boolean;
+  /**
+   * Inference is the Inference page.
+   */
+  inference: boolean;
+  /**
+   * Stats are the CPU, memory and disk on a device's page, and the card
+   * and button that install the agent for them.
+   */
+  stats: boolean;
 }
 /**
  * InferenceSettings are about the model runners on the tailnet's machines,
@@ -585,6 +635,7 @@ export interface ChangeSettings {
   notifications?: ChangeNotifications;
   aiBudget?: ChangeAIBudget;
   inference?: ChangeInference;
+  features?: ChangeFeatures;
   /**
    * WatchedUnits replaces the whole list when it's there, even if it's
    * empty.
@@ -647,6 +698,21 @@ export interface ChangeRules {
  */
 export interface ChangeInference {
   find?: boolean;
+}
+/**
+ * ChangeFeatures shows or hides the parts of the dashboard in
+ * FeatureSettings.
+ */
+export interface ChangeFeatures {
+  docker?: boolean;
+  terminal?: boolean;
+  files?: boolean;
+  vsCode?: boolean;
+  desktop?: boolean;
+  aiUsage?: boolean;
+  threads?: boolean;
+  inference?: boolean;
+  stats?: boolean;
 }
 /**
  * ChangeAIBudget changes AIBudgetSettings.
@@ -853,6 +919,11 @@ export interface Hub {
    * its own, as the settings have them now.
    */
   thresholds: Thresholds;
+  /**
+   * Features are the parts of the dashboard it shows, as the settings
+   * have them now. Viewers can't read the settings, so they come here.
+   */
+  features: FeatureSettings;
   /**
    * Demo is whether this Bield runs a demo, whose tailnet is made up. It
    * can't open terminals or files, or change Docker, and the app says so.

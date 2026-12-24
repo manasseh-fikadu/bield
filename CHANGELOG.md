@@ -6,6 +6,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Admins can hide the features they don't use, such as Docker, Terminal, VS Code or the stats on a device's page, in Settings under [Features](https://manasseh-fikadu.github.io/bield/docs/settings/#features). A hidden feature leaves the sidebar, the search and the device pages for everyone. Everything stays on until you turn it off ([#305](https://github.com/manasseh-fikadu/bield/issues/305)).
 - Bield can read traffic by path, packet drops and health warnings from selected Tailscale clients ([#311](https://github.com/manasseh-fikadu/bield/issues/311)).
 - Prometheus can scrape node status, subnet routes, pings and check results, with optional Tailscale client metrics. Enable scraping in [configuration](https://manasseh-fikadu.github.io/bield/docs/configuration/#prometheus) ([#309](https://github.com/manasseh-fikadu/bield/issues/309)).
 - If your reverse proxy isn't on the tailnet, you can now [give it a separate HTTP port](https://manasseh-fikadu.github.io/bield/docs/configuration/#a-reverse-proxy-outside-the-tailnet) with `BIELD_HTTP_LISTEN`. It requires OpenID Connect and is off by default.

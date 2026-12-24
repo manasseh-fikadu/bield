@@ -229,6 +229,38 @@ func TestSettings_errors(t *testing.T) {
 	}
 }
 
+// Hiding a feature changes what the app shows, which viewers learn from the
+// snapshot, and leaves its routes answering.
+func TestSettings_features(t *testing.T) {
+	t.Parallel()
+	h := api.New(withTailnet(t, testTailnet(), api.Options{}))
+	all := api.FeatureSettings(settings.AllFeatures())
+	var snap api.Snapshot
+	get(t, h, "/api/snapshot", phoneIP, &snap)
+	if snap.Hub.Features != all {
+		t.Errorf("a viewer's features of a new Bield = %+v, want all of them", snap.Hub.Features)
+	}
+
+	v := patchSettings(t, h, `{"features": {"threads": false, "stats": false}}`)
+	want := all
+	want.Threads, want.Stats = false, false
+	if v.Settings.Features != want || v.Defaults.Features != all {
+		t.Errorf("features = %+v, defaults %+v, want Threads and stats off, and all of them by default", v.Settings.Features, v.Defaults.Features)
+	}
+	get(t, h, "/api/snapshot", phoneIP, &snap)
+	if snap.Hub.Features != want {
+		t.Errorf("a viewer's features = %+v, want %+v", snap.Hub.Features, want)
+	}
+	if rec := serve(h, newRequest(t, http.MethodGet, "/api/threads", phoneIP)); rec.Code != http.StatusOK {
+		t.Errorf("GET /api/threads with Threads hidden = %d %s, want 200", rec.Code, rec.Body)
+	}
+	var events api.EventList
+	get(t, h, "/api/events?limit=10", laptopIP, &events)
+	if len(events.Events) == 0 || events.Events[0].Message != "Hid Threads, stats from the dashboard" {
+		t.Errorf("events = %+v, want the hidden features first", events.Events)
+	}
+}
+
 func TestSettings_publicURL(t *testing.T) {
 	t.Parallel()
 	h := api.New(withTailnet(t, testTailnet(), api.Options{AppURL: "https://" + bieldHost}))

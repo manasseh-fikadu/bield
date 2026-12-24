@@ -73,7 +73,7 @@ func TestStream(t *testing.T) {
 				first := nextSnapshot(t, events)
 				want := api.Hub{
 					Name: "Bield", Version: "v1.2.3", DNSName: bieldHost, Tailnet: tt.tailnet,
-					Thresholds: api.Thresholds(settings.Defaults().Thresholds),
+					Thresholds: api.Thresholds(settings.Defaults().Thresholds), Features: api.FeatureSettings(settings.AllFeatures()),
 				}
 				if first.Hub != want {
 					t.Errorf("hub = %+v, want %+v", first.Hub, want)

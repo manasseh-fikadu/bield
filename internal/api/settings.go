@@ -140,6 +140,18 @@ func (b ChangeSettings) apply(s *settings.Settings) error {
 	if i := b.Inference; i != nil {
 		set(&s.Inference.Find, i.Find)
 	}
+	if f := b.Features; f != nil {
+		fe := &s.Features
+		set(&fe.Docker, f.Docker)
+		set(&fe.Terminal, f.Terminal)
+		set(&fe.Files, f.Files)
+		set(&fe.VSCode, f.VSCode)
+		set(&fe.Desktop, f.Desktop)
+		set(&fe.AIUsage, f.AIUsage)
+		set(&fe.Threads, f.Threads)
+		set(&fe.Inference, f.Inference)
+		set(&fe.Stats, f.Stats)
+	}
 	if b.WatchedUnits != nil {
 		s.WatchedUnits = cleanUnits(b.WatchedUnits)
 	}
@@ -196,6 +208,7 @@ func newSettings(s settings.Settings) Settings {
 		},
 		AIBudget:  AIBudgetSettings(s.AIBudget),
 		Inference: InferenceSettings(s.Inference),
+		Features:  FeatureSettings(s.Features),
 	}
 }
 

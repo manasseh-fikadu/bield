@@ -3,7 +3,9 @@
 	Code, its desktop, its Docker and its agent. Without SSH access the tools
 	that need it give way to a button that goes to the SSH card, which sets it
 	up, and VS Code and the desktop link to their cards until they're set up.
-	All but Docker are for admins, and so is the SSH state they depend on.
+	All but Docker are for admins, and so is the SSH state they depend on. A
+	feature an admin hid loses its button, and stats hidden take the agent's
+	install button with them.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
@@ -12,6 +14,8 @@
 	import { agentRuns } from '#lib/agent.js';
 	import type { Device, DeviceDesktop, DeviceEditor } from '#lib/api/types.js';
 	import { openEditor } from '#lib/editor/open.js';
+	import { featuresOf } from '#lib/features.js';
+	import { live } from '#lib/live.svelte.js';
 	import { canOpen } from '#lib/terminal.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { buttonClass } from '#lib/ui/button.js';
@@ -28,12 +32,15 @@
 
 	let { device, editor = null, desktop = null }: Props = $props();
 
+	const show = $derived(featuresOf(live.snapshot));
 	const query = $derived(`?device=${encodeURIComponent(device.id)}`);
 	const ssh = $derived(device.ssh);
 	const open = $derived(canOpen(device));
+	/** Whether any of the tools that need SSH access is shown. */
+	const sshTools = $derived(show.terminal || show.files || show.vsCode || show.desktop);
 	/** The machine could have SSH access, and needs it set up or fixed. */
 	const needsSSH = $derived(
-		!!ssh && !open && (ssh.state === 'not-set-up' || ssh.state === 'host-key-changed')
+		sshTools && !!ssh && !open && (ssh.state === 'not-set-up' || ssh.state === 'host-key-changed')
 	);
 	// An agent to install, or to update. A machine Bield runs on has its own measuring.
 	const agent = $derived.by(() => {
@@ -42,13 +49,19 @@
 			return null;
 		}
 		if (!a) {
-			return 'Install agent';
+			return show.stats ? 'Install agent' : null;
 		}
 		return a.outdated || !a.enrolledAt ? (a.enrolledAt ? 'Update agent' : 'Re-enroll agent') : null;
 	});
-	const any = $derived(open || needsSSH || device.docker || agent !== null);
-	const code = $derived(editorAction(editor));
-	const screen = $derived(desktopAction(desktop));
+	const code = $derived(show.vsCode ? editorAction(editor) : 'hidden');
+	const screen = $derived(show.desktop ? desktopAction(desktop) : 'hidden');
+	const docker = $derived(show.docker && device.docker);
+	const any = $derived(
+		(open && (show.terminal || show.files || code !== 'hidden' || screen !== 'hidden')) ||
+			needsSSH ||
+			docker ||
+			agent !== null
+	);
 	let starting = $state(false);
 
 	async function startEditor() {
@@ -68,8 +81,12 @@
 		aria-label="Actions for {device.name}"
 	>
 		{#if open}
-			<a href="{resolve('/terminal')}{query}" class={buttonClass('secondary', 'sm')}>Terminal</a>
-			<a href="{resolve('/files')}{query}" class={buttonClass('secondary', 'sm')}>Files</a>
+			{#if show.terminal}
+				<a href="{resolve('/terminal')}{query}" class={buttonClass('secondary', 'sm')}>Terminal</a>
+			{/if}
+			{#if show.files}
+				<a href="{resolve('/files')}{query}" class={buttonClass('secondary', 'sm')}>Files</a>
+			{/if}
 			{#if code === 'open'}
 				<Button loading={starting} onclick={startEditor}>VS Code</Button>
 			{:else if code !== 'hidden'}
@@ -89,7 +106,7 @@
 				{ssh?.state === 'host-key-changed' ? 'Fix SSH' : 'Set up SSH'}
 			</a>
 		{/if}
-		{#if device.docker}
+		{#if docker}
 			<a href="{resolve('/docker')}{query}" class={buttonClass('secondary', 'sm')}>Docker</a>
 		{/if}
 		{#if agent}

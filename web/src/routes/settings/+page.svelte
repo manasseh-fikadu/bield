@@ -11,6 +11,7 @@
 	import AccessSettings from '#lib/settings/AccessSettings.svelte';
 	import AlertSettings from '#lib/settings/AlertSettings.svelte';
 	import BudgetSettings from '#lib/settings/BudgetSettings.svelte';
+	import FeatureSettings from '#lib/settings/FeatureSettings.svelte';
 	import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
 	import InferenceSettings from '#lib/settings/InferenceSettings.svelte';
 	import NotificationSettings from '#lib/settings/NotificationSettings.svelte';
@@ -34,6 +35,7 @@
 			{ value: 'units', label: 'Watched units' },
 			{ value: 'retention', label: 'Retention' },
 			{ value: 'inference', label: 'Inference' },
+			{ value: 'features', label: 'Features' },
 			{ value: 'access', label: 'Access' },
 			{ value: 'tokens', label: 'API tokens' }
 		].filter((t) => local || t.value !== 'access')
@@ -97,6 +99,7 @@
 		<TabPanel value="units"><UnitSettings {view} onsaved={saved} /></TabPanel>
 		<TabPanel value="retention"><RetentionSettings {view} onsaved={saved} /></TabPanel>
 		<TabPanel value="inference"><InferenceSettings {view} onsaved={saved} /></TabPanel>
+		<TabPanel value="features"><FeatureSettings {view} onsaved={saved} /></TabPanel>
 		{#if local}
 			<TabPanel value="access"><AccessSettings {view} /></TabPanel>
 		{/if}

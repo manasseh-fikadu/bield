@@ -14,6 +14,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
+	import { featuresOf, hiddenFeature } from '#lib/features.js';
 	import { connect, live } from '#lib/live.svelte.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -22,6 +23,7 @@
 	import CommandPalette from './CommandPalette.svelte';
 	import DemoBanner from './DemoBanner.svelte';
 	import DemoOff from './DemoOff.svelte';
+	import FeatureOff from './FeatureOff.svelte';
 	import LiveIndicator from './LiveIndicator.svelte';
 	import Shortcuts from './Shortcuts.svelte';
 	import Sidebar from './Sidebar.svelte';
@@ -70,6 +72,8 @@
 
 	/** The page is for admins, and the caller isn't one. */
 	const forbidden = $derived(item?.adminOnly === true && !isAdmin(page.data.me));
+	/** The feature an admin hid, if this is a page of it. */
+	const hidden = $derived(hiddenFeature(page.route.id ?? '', featuresOf(live.snapshot)));
 	/** What a demo doesn't have, if this is the page for it. */
 	const demoOff = $derived(
 		live.demo
@@ -198,6 +202,8 @@
 							bield admin add
 						</code>.
 					</EmptyState>
+				{:else if hidden}
+					<FeatureOff feature={hidden} />
 				{:else if demoOff}
 					<DemoOff what={demoOff} />
 				{:else}

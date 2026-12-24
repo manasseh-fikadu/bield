@@ -9,6 +9,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
+	import { featuresOf } from '#lib/features.js';
+	import { live } from '#lib/live.svelte.js';
 	import { isTyping, shortcutGroups, stepChord } from '#lib/shortcuts.js';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Kbd from '#lib/ui/Kbd.svelte';
@@ -23,7 +25,7 @@
 	let { open = $bindable(false), mod }: Props = $props();
 
 	const groups = $derived(shortcutGroups(mod));
-	const pages = $derived(pagesFor(isAdmin(page.data.me)));
+	const pages = $derived(pagesFor(isAdmin(page.data.me), featuresOf(live.snapshot)));
 
 	/** When `g` was pressed, while the page number can still come. */
 	let armedAt: number | null = null;

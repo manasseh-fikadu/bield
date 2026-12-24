@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
 	import { openAlerts } from '#lib/alerts.js';
+	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import Logo from './Logo.svelte';
 	import UserMenu from './UserMenu.svelte';
@@ -19,7 +20,7 @@
 
 	let { onshortcuts }: Props = $props();
 
-	const sections = $derived(navFor(isAdmin(page.data.me)));
+	const sections = $derived(navFor(isAdmin(page.data.me), featuresOf(live.snapshot)));
 	const current = $derived(navItemFor(page.route.id ?? ''));
 
 	/** The tailnet's DNS suffix, such as tail-demo.ts.net, from the hub's name on it. */

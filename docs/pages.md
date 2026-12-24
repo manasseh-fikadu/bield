@@ -1,6 +1,6 @@
 # A tour of Bield
 
-The sidebar has ten pages, in this order. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see all ten. Viewers don't see Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others.
+The sidebar has ten pages, in this order. Press `g` and then a number to jump to one, `Ctrl+K` (`⌘K` on a Mac) to search pages, devices and actions, and `?` for every shortcut. Admins see all ten. Viewers don't see Terminal, Files or Settings, and [some fields are left out](#what-viewers-see) of the others. An admin can hide the pages of features nobody uses, such as Docker or Threads, under [Features](settings.md#features).
 
 You can look at all of this without installing anything: `bield serve --demo` runs a made-up tailnet ([Demo mode](demo.md)).
 

@@ -16,6 +16,17 @@
       "keyExpiryDays": 14,
       "checkFailures": 2
     },
+    "features": {
+      "docker": true,
+      "terminal": true,
+      "files": true,
+      "vsCode": true,
+      "desktop": true,
+      "aiUsage": true,
+      "threads": true,
+      "inference": true,
+      "stats": true
+    },
     "demo": false
   },
   "me": {

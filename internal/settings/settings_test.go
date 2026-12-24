@@ -65,6 +65,13 @@ func TestLoadAndSave(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(partial, want) {
 		t.Errorf("Load() of partial settings = %+v, %v, want the defaults for the rest", partial, err)
 	}
+	// Settings saved before Bield could hide features keep all of them.
+	if err := st.SetKV(t.Context(), "settings", `{"inference":{"find":true}}`); err != nil {
+		t.Fatal(err)
+	}
+	if old, err := settings.Load(t.Context(), st); err != nil || old.Features != settings.AllFeatures() {
+		t.Errorf("Load() of settings without features = %+v, %v, want every feature on", old.Features, err)
+	}
 	if err := st.SetKV(t.Context(), "settings", `{`); err != nil {
 		t.Fatal(err)
 	}
@@ -372,6 +379,9 @@ func TestChanges(t *testing.T) {
 			[]string{"Turned off alerts for threads waiting on you"}},
 		{"finding model runners", func(s *settings.Settings) { s.Inference.Find = true },
 			[]string{"Turned finding local model runners on"}},
+		{"hiding features", func(s *settings.Settings) {
+			s.Features.Docker, s.Features.VSCode, s.Features.Stats = false, false, false
+		}, []string{"Hid Docker, VS Code, stats from the dashboard"}},
 		{"several parts", func(s *settings.Settings) { s.General.Name, s.Rules.Disk = "Lab", false },
 			[]string{`Renamed Bield to "Lab"`, "Turned off alerts for disk"}},
 	} {
@@ -389,6 +399,11 @@ func TestChanges(t *testing.T) {
 	off.Rules.CPU = false
 	if got := settings.Changes(off, settings.Defaults()); !reflect.DeepEqual(got, []string{"Turned on alerts for CPU"}) {
 		t.Errorf("Changes() of turning a rule on = %q", got)
+	}
+	hidden := settings.Defaults()
+	hidden.Features.Threads = false
+	if got := settings.Changes(hidden, settings.Defaults()); !reflect.DeepEqual(got, []string{"Showed Threads in the dashboard again"}) {
+		t.Errorf("Changes() of showing a feature again = %q", got)
 	}
 	done := settings.Defaults()
 	done.General.SetupDone = true
@@ -452,6 +467,13 @@ func TestCache(t *testing.T) {
 		}
 
 		// A store that can't be read leaves the last settings.
+		// Settings saved before Bield could hide features keep all of them.
+		if err := st.SetKV(t.Context(), "settings", `{"inference":{"find":true}}`); err != nil {
+			t.Fatal(err)
+		}
+		if old, err := settings.Load(t.Context(), st); err != nil || old.Features != settings.AllFeatures() {
+			t.Errorf("Load() of settings without features = %+v, %v, want every feature on", old.Features, err)
+		}
 		if err := st.SetKV(t.Context(), "settings", `{`); err != nil {
 			t.Fatal(err)
 		}

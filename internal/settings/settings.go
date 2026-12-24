@@ -53,6 +53,36 @@ type Settings struct {
 	AIBudget AIBudget `json:"aiBudget"`
 	// Inference is about the model runners on the tailnet's machines.
 	Inference Inference `json:"inference"`
+	// Features are the parts of the dashboard that it shows.
+	Features Features `json:"features"`
+}
+
+// Features are the parts of the dashboard that it shows, for everyone who
+// opens it. A feature that's off leaves the app's pages, menus and device
+// pages, but its API routes still answer, so the command line and scripts
+// keep working. Every feature is on until an admin turns it off.
+type Features struct {
+	Docker   bool `json:"docker"`
+	Terminal bool `json:"terminal"`
+	Files    bool `json:"files"`
+	// VSCode is VS Code in the browser, on a device's page.
+	VSCode  bool `json:"vsCode"`
+	Desktop bool `json:"desktop"`
+	// AIUsage is the AI usage page and its card on a device's page.
+	AIUsage   bool `json:"aiUsage"`
+	Threads   bool `json:"threads"`
+	Inference bool `json:"inference"`
+	// Stats are the CPU, memory and disk on a device's page, and the card
+	// that asks to install the agent for them.
+	Stats bool `json:"stats"`
+}
+
+// AllFeatures returns Features with every feature on.
+func AllFeatures() Features {
+	return Features{
+		Docker: true, Terminal: true, Files: true, VSCode: true, Desktop: true,
+		AIUsage: true, Threads: true, Inference: true, Stats: true,
+	}
 }
 
 // Inference is about the model runners on the tailnet's machines, such as
@@ -369,6 +399,7 @@ func Defaults() Settings {
 			Quiet: QuietHours{Start: "22:00", End: "07:00", AllowCritical: true},
 		},
 		AIBudget: AIBudget{Window: "30d"},
+		Features: AllFeatures(),
 	}
 }
 

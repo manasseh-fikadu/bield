@@ -6,6 +6,7 @@
 	import type { PathKind, Status } from '#lib/api/types.js';
 	import { tagCounts, tagName } from '#lib/device.js';
 	import DevicesTable from '#lib/devices/DevicesTable.svelte';
+	import { featuresOf } from '#lib/features.js';
 	import { plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import { statusMeta } from '#lib/status.js';
@@ -71,9 +72,11 @@
 		: 'Connecting to the hub…'}
 >
 	{#snippet actions()}
-		<a href={resolve('/devices/coding')} class={buttonClass()}>
-			<Sparkles class="size-3.5" /> AI usage
-		</a>
+		{#if featuresOf(live.snapshot).aiUsage}
+			<a href={resolve('/devices/coding')} class={buttonClass()}>
+				<Sparkles class="size-3.5" /> AI usage
+			</a>
+		{/if}
 		<a href={resolve('/devices/agents')} class={buttonClass()}>
 			<Bot class="size-3.5" /> Agents
 		</a>

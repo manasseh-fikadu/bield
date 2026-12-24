@@ -1,6 +1,6 @@
 # Settings
 
-**Settings** is for admins. It has eight tabs, and `/settings?tab=alerts` (or `notifications`, `units`, `retention`, `inference`, `access`, `tokens`) links to one. Each tab saves on its own, Bield uses a change at once, and every change is a line in the [activity log](pages.md#activity). Viewers don't see the page. If two admins edit at the same time, each save only writes the fields its admin changed.
+**Settings** is for admins. It has nine tabs, and `/settings?tab=alerts` (or `notifications`, `units`, `retention`, `inference`, `features`, `access`, `tokens`) links to one. Each tab saves on its own, Bield uses a change at once, and every change is a line in the [activity log](pages.md#activity). Viewers don't see the page. If two admins edit at the same time, each save only writes the fields its admin changed.
 
 Environment variables and flags are a separate thing. They set up how Bield starts, and they're in the [configuration reference](configuration.md).
 
@@ -98,6 +98,24 @@ Device history keeps the last 48 hours as measured and averages of 5 minutes and
 ## Inference
 
 **Find local model runners**, off by default, has agents 1.7.0 and newer look for the model runners on their machines and report them, for the Inference page and Bield's `/v1`. Turning it off drops what they reported, and the agents stop asking. [Local inference](inference.md) has the rest.
+
+## Features
+
+Each switch shows or hides one part of the dashboard, for everyone who opens it, so the tools you don't use don't sit there looking unfinished. All of them are on by default, and a Bield that saved its settings before this tab existed keeps them all on.
+
+| Feature | What hiding it takes away |
+| --- | --- |
+| Docker | The Docker page, the containers count on the overview, the Docker button on a device's page, and the Docker actions in the search. |
+| Terminal | The Terminal page, its button on a device's page, and its actions in the search. |
+| Files | The Files page, its button on a device's page, and its actions in the search. |
+| VS Code | The VS Code card and button on a device's page. |
+| Desktop | The remote desktop page, and its card and button on a device's page. |
+| AI usage | The AI usage page, its button on the Devices page, its link and card on a device's page, and its action in the search. |
+| Threads | The Threads page. |
+| Inference | The Inference page. **Find local model runners**, on the Inference tab, still decides whether agents look for them. |
+| Stats | The CPU, memory and disk on a device's page, the card with its file systems, and the card and button that install the agent for them. |
+
+A hidden page leaves the sidebar, the search and the `g` shortcuts, which number the pages that are left. Opening its address, such as from a bookmark, shows a note that it's hidden, with a link to this tab for admins. Hiding only changes the dashboard: the API routes behind a feature still answer, so the [command line](cli.md), the MCP tools and scripts keep working.
 
 ## Access
 

@@ -121,7 +121,30 @@ func Changes(before, after Settings) []string {
 	if msg := budgetChanges(before.AIBudget, after.AIBudget); msg != "" {
 		out = append(out, msg)
 	}
+	var hid, showed []string
+	bf, af := featureFlags(before.Features), featureFlags(after.Features)
+	for i, f := range featureLabels {
+		switch {
+		case bf[i] && !af[i]:
+			hid = append(hid, f)
+		case !bf[i] && af[i]:
+			showed = append(showed, f)
+		}
+	}
+	if len(hid) > 0 {
+		out = append(out, "Hid "+strings.Join(hid, ", ")+" from the dashboard")
+	}
+	if len(showed) > 0 {
+		out = append(out, "Showed "+strings.Join(showed, ", ")+" in the dashboard again")
+	}
 	return out
+}
+
+// featureLabels name the features in featureFlags' order.
+var featureLabels = []string{"Docker", "Terminal", "Files", "VS Code", "Desktop", "AI usage", "Threads", "Inference", "stats"}
+
+func featureFlags(f Features) []bool {
+	return []bool{f.Docker, f.Terminal, f.Files, f.VSCode, f.Desktop, f.AIUsage, f.Threads, f.Inference, f.Stats}
 }
 
 // budgetChanges says how the AI usage budget changed, or "" if it didn't.
