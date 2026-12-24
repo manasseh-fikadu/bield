@@ -1,6 +1,6 @@
 <!--
 	Where admins change a device's display name, kind, alerts, its own alert
-	thresholds and notes.
+	thresholds, the extra ports for its model runners and notes.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -17,6 +17,7 @@
 	import Textarea from '#lib/ui/Textarea.svelte';
 	import { live } from '#lib/live.svelte.js';
 	import NumberInput from '#lib/settings/NumberInput.svelte';
+	import { agentIgnoresPorts, parsePorts, runnerPortsSince } from './runnerPorts.js';
 	import { draftOf, thresholdsOf, thresholdsProblem } from './thresholds.js';
 
 	interface Props {
@@ -55,6 +56,8 @@
 			: relayedByDefault(kind || openedKind)
 	);
 	let notes = $derived(settings?.notes ?? '');
+	let ports = $derived(settings?.runnerPorts?.join(', ') ?? '');
+	const runnerPorts = $derived(parsePorts(ports));
 	// A threshold that is NaN, an empty field, is the setting's.
 	let diskWarn = $derived(draftOf(settings?.thresholds).diskWarn);
 	let diskCritical = $derived(draftOf(settings?.thresholds).diskCritical);
@@ -88,7 +91,8 @@
 				alertRelayed,
 				alertPings,
 				thresholds: thresholdsOf(own),
-				notes
+				notes,
+				runnerPorts: runnerPorts.ports
 			});
 			open = false;
 		} catch {
@@ -218,6 +222,22 @@
 				<p class="text-[12.5px] text-red-fg" role="alert">{problem}</p>
 			{/if}
 		</fieldset>
+		{#if device.agent || settings?.runnerPorts?.length}
+			<Field
+				label="Extra ports for model runners"
+				hint="Its agent looks for runners at these ports too, besides the usual ones. Put commas between them."
+			>
+				<Input bind:value={ports} placeholder="9000, 9001" inputmode="numeric" />
+			</Field>
+			{#if runnerPorts.problem}
+				<p class="text-[12.5px] text-red-fg" role="alert">{runnerPorts.problem}</p>
+			{:else if ports.trim() && agentIgnoresPorts(device)}
+				<p class="text-[12.5px] text-amber-fg">
+					Its agent is version {device.agent?.version}, which ignores these. Update it to {runnerPortsSince}
+					or newer.
+				</p>
+			{/if}
+		{/if}
 		<Field label="Notes" hint="Viewers can read these too.">
 			<Textarea
 				bind:value={notes}
@@ -228,7 +248,13 @@
 	</form>
 	{#snippet footer()}
 		<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
-		<Button variant="primary" type="submit" form="{id}-form" loading={saving} disabled={!!problem}>
+		<Button
+			variant="primary"
+			type="submit"
+			form="{id}-form"
+			loading={saving}
+			disabled={!!problem || !!runnerPorts.problem}
+		>
 			Save
 		</Button>
 	{/snippet}

@@ -477,6 +477,42 @@ test('the install dialog on the machine Bield runs on says when its agent report
 	expect(problems.filter((p) => !p.includes('/api/stream'))).toEqual([]);
 });
 
+test('an admin adds ports for model runners, and old agents are named', async ({ page }) => {
+	await page.route('**/api/stream', async (route) => {
+		const snap = await (await page.request.get('/api/snapshot')).json();
+		const desktop = snap.devices.find((d: { name: string }) => d.name === 'Desktop');
+		desktop.agent.version = '1.7.1';
+		desktop.settings.runnerPorts = [9000];
+		await route.fulfill({
+			contentType: 'text/event-stream',
+			body: `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`
+		});
+	});
+	await visit(page, '/inference');
+	const main = page.getByRole('main');
+	const note = main.getByText(/^Desktop has extra ports to look at, but its agent 1\.7\.1/);
+	await expect(note).toBeVisible();
+	await note.getByRole('link', { name: 'Update it' }).click();
+
+	await main.getByRole('button', { name: 'Edit' }).click();
+	const dialog = page.getByRole('dialog');
+	const ports = dialog.getByLabel('Extra ports for model runners');
+	await expect(ports).toHaveValue('9000');
+	await expect(dialog.getByText(/Its agent is version 1\.7\.1, which ignores these/)).toBeVisible();
+	await ports.fill('9000, 70000');
+	await expect(dialog.getByText('Ports are numbers from 1 to 65535')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+	await ports.fill('9001, 9000');
+	const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/settings'));
+	await page.route('**/api/devices/*/settings', (route) =>
+		route.fulfill({ json: { displayName: '', runnerPorts: [9000, 9001] } })
+	);
+	await dialog.getByRole('button', { name: 'Save' }).click();
+	expect((await saved).postDataJSON().runnerPorts).toEqual([9001, 9000]);
+	await expect(dialog).toHaveCount(0);
+});
+
 test('a viewer sees no ports, processes, units or containers of runners', async ({
 	page
 }, info) => {
