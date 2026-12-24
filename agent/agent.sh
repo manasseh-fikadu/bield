@@ -2400,6 +2400,8 @@ inf_listen() {
 # then the usual ports, each with a 0, 1 or 2 for that, the port, the address to probe, the bind,
 # the pid, the cgroup and the process name.
 # A port that only listens on another address, or that a runner's own helper holds, is left out.
+# Two programs can have a port on different loopback addresses, so the pid, cgroup and name are
+# those of the socket that takes connections to the address to probe.
 inf_candidates() {
   local extra=""
   [ -s "$IDIR/ports" ] && read -r extra < "$IDIR/ports"
@@ -2421,17 +2423,19 @@ inf_candidates() {
         if (!(port in bind)) ports[++n] = port
         if (b == "all" || !(port in bind)) bind[port] = b
         if (v4) ip4[port] = 1
-        if (cg[port] == "") cg[port] = f[4]
-        if (f[2] ~ /^[1-9][0-9]*$/) { listens[f[2]] = 1; if (pid[port] == "") { pid[port] = f[2]; name[port] = f[3] } }
+        if (f[2] !~ /^[1-9][0-9]*$/) f[2] = f[3] = ""
+        else listens[f[2]] = 1
+        k = v4 us port; near = (b == "all") ? 2 : (host ~ /127\.0\.0\.1\]?$/ || host == "[::1]") ? 3 : 1
+        if (near > best[k] + 0 || (near == best[k] && pid[k] == "" && f[2] != "")) { best[k] = near; pid[k] = f[2]; name[k] = f[3]; cg[k] = f[4] }
       }
       for (i = 1; i <= n; i++) {
-        p = ports[i]; q = pid[p]
+        p = ports[i]; k = ((p in ip4) ? 1 : 0) us p; q = pid[k]
         if (q != "" && (par[q] in own) && (par[q] in listens)) continue
         r = (q != "" && (q in run))
         x = index(extra, "," p ",")
         if (!r && !x && !index(usual, " " p " ")) continue
-        nm = name[p]; gsub(/[^ -~]/, "?", nm)
-        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us cg[p] us substr(nm, 1, 120)
+        nm = name[k]; gsub(/[^ -~]/, "?", nm)
+        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us cg[k] us substr(nm, 1, 120)
       }
     }' | LC_ALL=C sort -t "$US" -k1,1n -k2,2n | head -n 30
 }
@@ -2501,16 +2505,17 @@ inf_cgroup() {
     END { if (c != "") u = ""; gsub(/[^ -~]/, "?", u); print substr(u, 1, 120) us (u == "" ? "" : uid) us c }'
 }
 
-# The Docker container that publishes the port being probed on loopback or on every address.
+# The Docker container that publishes the port being probed on that address or on every one of its
+# family. Another can have the port on another address.
 inf_container() {
   command -v docker >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || return
-  timeout 2 docker ps --filter "publish=$PORT" --format '{{.Names}}|{{.Ports}}' 2>/dev/null | LC_ALL=C awk -F '|' -v p="$PORT" '{
+  timeout 2 docker ps --filter "publish=$PORT" --format '{{.Names}}|{{.Ports}}' 2>/dev/null | LC_ALL=C awk -F '|' -v p="$PORT" -v host="$HOST" '{
       n = split($2, e, /, */)
       for (i = 1; i <= n; i++) {
         if (e[i] !~ /->.*\/tcp$/) continue
         h = e[i]; sub(/->.*/, "", h); port = h; sub(/.*:/, "", port); sub(/:[^:]*$/, "", h)
-        m = split(port, r, "-")
-        if (h ~ /^(127\.[0-9.]*|0\.0\.0\.0|\[?::1?\]?)$/ && p + 0 >= r[1] + 0 && p + 0 <= r[m] + 0) { print $1; exit }
+        gsub(/[][]/, "", h); m = split(port, r, "-")
+        if ((host == "127.0.0.1" ? h == host || h == "0.0.0.0" : h == "::1" || h == "::") && p + 0 >= r[1] + 0 && p + 0 <= r[m] + 0) { print $1; exit }
       }
     }'
 }
