@@ -15,7 +15,7 @@
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with AGENT_VERSION in agent.sh.
-$AgentVersion = '1.7.1'
+$AgentVersion = '1.8.0'
 
 $Mode = 'loop'
 foreach ($a in $args) {
@@ -37,7 +37,7 @@ foreach ($a in $args) {
 function New-AgentReader($Name) {
   @{
     Name = $Name; On = $false; Next = [datetime]::MinValue; Backoff = [datetime]::MinValue
-    Sent = ''; Refused = ''; Want = $false; Beat = $null; Job = $null; Runspace = $null; Cache = @{}
+    Sent = ''; Refused = ''; Ports = ''; Want = $false; Beat = $null; Job = $null; Runspace = $null; Cache = @{}
     Stopping = (New-Object System.Collections.Generic.List[object])
   }
 }
@@ -478,6 +478,10 @@ function Send-Heartbeat {
     # A hub older than agent 1.7.0 never says to find them.
     $Inf.On = $text.Contains('"inference":{"enabled":true')
     if ($Inf.On -and $text.Contains('"inference":{"enabled":true,"report":true')) { $Inf.Want = $true }
+    # The ports that an admin added for this machine. A change starts the next round at once.
+    $ports = ''
+    if ($Inf.On -and $text -cmatch '"inference":\{"enabled":true[^}]*"ports":\[([0-9,]*)\]') { $ports = $Matches[1] }
+    if ($Inf.On -and $ports -cne $Inf.Ports) { $Inf.Ports = $ports; $Inf.Next = [datetime]::MinValue }
     return $true
   }
   if (@(401, 403, 409) -contains $script:Status) { $Inf.On = $false }
@@ -699,9 +703,10 @@ function Get-InfModels($List, [string]$Base, [string]$Kind, $Ps) {
   @($sb.ToString(), $left)
 }
 
-# The ports to probe, at most 30: those of a runner's process first, then the usual ports. A port
-# that only listens on another address, or that a runner's own helper holds, is left out.
-function Get-InfCandidates([string]$Ports) {
+# The ports to probe, at most 30: those of a runner's process first, then the ones an admin added
+# (Extra, such as 9000,9001), then the usual ports. A port that only listens on another address, or
+# that a runner's own helper holds, is left out.
+function Get-InfCandidates([string]$Ports, [string]$Extra) {
   # Processes that serve models, by their command lines, and those whose children on other ports
   # are their own helpers, by their names.
   $runner = 'ollama|lm ?studio|llmster|vllm|sglang|llama-server|llamafile|llama-swap|local-?ai|text-generation-(router|launcher|webui)|jan-desktop|koboldcpp|xinference|mlx_lm|tabbyapi|aphrodite|sonar serve|lmdeploy|model-runner|mlc_llm|lemond|lemonade'
@@ -745,11 +750,12 @@ function Get-InfCandidates([string]$Ports) {
     if ($pids.ContainsKey($p)) { $q = $pids[$p] }
     if ($q -and $par.ContainsKey($q) -and $own[$par[$q]] -and $listens[$par[$q]]) { continue }
     $r = [bool]($q -and $run[$q])
-    if (-not $r -and -not $usual.Contains(" $p ")) { continue }
+    $x = ",$Extra,".Contains(",$p,")
+    if (-not $r -and -not $x -and -not $usual.Contains(" $p ")) { continue }
     $nm = [string]$names[$q] -creplace '[^ -~]', '?'
     if ($nm.Length -gt 120) { $nm = $nm.Substring(0, 120) }
     $out.Add([pscustomobject]@{
-        Other = $(if ($r) { 0 } else { 1 }); Port = $p; Host = $(if ($ip4[$p]) { '127.0.0.1' } else { '[::1]' })
+        Other = $(if ($r) { 0 } elseif ($x) { 1 } else { 2 }); Port = $p; Host = $(if ($ip4[$p]) { '127.0.0.1' } else { '[::1]' })
         Bind = $bind[$p]; Pid = $q; Name = $nm
       })
   }
@@ -869,13 +875,13 @@ function Get-InfRunner($C) {
 
 # The report of the model runners on this machine, at most 20 with at most 200 models each, with
 # its newline, as agent.sh --inference-print prints it. leftOut counts the runners and the models
-# that were left out for that.
-function Get-InferenceReport {
+# that were left out for that. Extra are the ports an admin added, which -InferencePrint doesn't know.
+function Get-InferenceReport([string]$Extra) {
   $ports = $env:INFERENCE_PORTS
   if (-not $ports) { $ports = '11434 1234 8000 30000 9931 8080 5000 3000 1337 5001 9997 2242 23333 12434 13305' }
   $kept = New-Object System.Collections.Generic.List[string]
   $left = 0
-  foreach ($c in @(Get-InfCandidates $ports)) {
+  foreach ($c in @(Get-InfCandidates $ports $Extra)) {
     if (-not $c) { continue }
     $r = Get-InfRunner $c
     if (-not $r) { continue }
@@ -887,9 +893,9 @@ function Get-InferenceReport {
 # One round: finds the runners and posts the report if the hub needs it, when it changed or the
 # hub asked for it (Want), but never again one the hub refused, which only a change can fix.
 # Returns what the main loop keeps of it.
-function Invoke-InferenceRound([string]$Url, [string]$Key, [bool]$Want, [string]$Sent, [string]$Refused) {
+function Invoke-InferenceRound([string]$Url, [string]$Key, [bool]$Want, [string]$Sent, [string]$Refused, [string]$Ports) {
   $out = @{ Sent = $Sent; Refused = $Refused; ClearWant = $false; Backoff = $false }
-  $body = [Text.Encoding]::UTF8.GetBytes((Get-InferenceReport))
+  $body = [Text.Encoding]::UTF8.GetBytes((Get-InferenceReport $Ports))
   $hash = Get-ReportHash $body
   if (($Want -or $hash -cne $Sent) -and $hash -cne $Refused) {
     $a = Invoke-AgentPost "$Url/api/agent/inference" $body 30000 $Key
@@ -1751,7 +1757,7 @@ function Start-AgentRound($Reader, $Seconds) {
   $ps.Runspace = $Reader.Runspace
   $arguments = @($ServerUrl, $Secret)
   switch ($Reader.Name) {
-    inference { $call = 'Invoke-InferenceRound'; $arguments += @($Reader.Want, $Reader.Sent, $Reader.Refused) }
+    inference { $call = 'Invoke-InferenceRound'; $arguments += @($Reader.Want, $Reader.Sent, $Reader.Refused, $Reader.Ports) }
     sessions { $call = 'Invoke-SessionRound'; $arguments += @($Settings, $Reader.Cache) }
     threads { $call = 'Invoke-ThreadRound'; $arguments += @($Settings, $Reader.Cache, $Reader.Want, $Reader.Sent) }
   }
