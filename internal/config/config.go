@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -59,6 +60,8 @@ const (
 
 // Config holds the hub's settings.
 type Config struct {
+	Metrics                     Metrics
+	ClientMetrics               ClientMetrics
 	OIDC                        OIDC
 	MCPEnabled, MCPAllowChanges bool
 	// Tailscale is how Bield joins the tailnet: Embedded or Host.
@@ -75,6 +78,8 @@ type Config struct {
 	// SetupListen is the local TCP address of the first-run page, which
 	// embedded mode serves until Bield is logged in to the tailnet.
 	SetupListen string
+	// HTTPListen is an optional plain HTTP address for a TLS-terminating proxy.
+	HTTPListen string
 	// Port is the port the app is served on in host mode, on each of the
 	// machine's tailnet IPs. Embedded mode always uses 443, or 80 without
 	// HTTPS.
@@ -131,6 +136,7 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	// A bad BIELD_PORT only matters if --port doesn't replace it.
 	port, portErr := envInt(getenv, "BIELD_PORT", DefaultPort)
 	var cfg Config
+	cfg.HTTPListen = getenv("BIELD_HTTP_LISTEN")
 	cfg.TLSCertFile = getenv("BIELD_TLS_CERT_FILE")
 	cfg.TLSKeyFile = getenv("BIELD_TLS_KEY_FILE")
 	fs.StringVar(&cfg.Tailscale, "tailscale", envOr(getenv, "BIELD_TAILSCALE", DefaultTailscale),
@@ -195,6 +201,14 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		return Config{}, fmt.Errorf("editor ports: %w", err)
 	}
 	cfg.EditorPorts = ports
+	cfg.ClientMetrics, err = parseClientMetrics(getenv, cfg.Demo)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Metrics, err = parseMetrics(getenv, cfg.Demo, len(cfg.ClientMetrics.Tags) > 0)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.OIDC, err = parseOIDC(getenv)
 	if err != nil {
 		return Config{}, err
@@ -210,8 +224,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	if cfg.MCPAllowChanges && !cfg.MCPEnabled {
 		return Config{}, errors.New("BIELD_MCP_ALLOW_CHANGES requires BIELD_MCP_ENABLED")
 	}
-	if cfg.MCPEnabled && (cfg.OIDC.Mode != "oidc" || cfg.DevUI != "") {
-		return Config{}, errors.New("BIELD_MCP_ENABLED requires BIELD_AUTH_MODE=oidc and cannot use the development UI")
+	if cfg.MCPEnabled && (cfg.OIDC.Mode == "" || cfg.DevUI != "") {
+		return Config{}, errors.New("BIELD_MCP_ENABLED requires BIELD_AUTH_MODE=oidc or both and cannot use the development UI")
 	}
 	if cfg.Demo && cfg.OIDC.Mode != "" {
 		return Config{}, errors.New("demo mode cannot use OIDC")
@@ -224,6 +238,18 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 }
 
 func (cfg Config) validate() error {
+	if m := cfg.Metrics; m.External && (cfg.HTTPListen == "" || m.Port != 0 || m.Listen != "" || m.Auth == "" || m.Auth == "tailscale") {
+		return errors.New("BIELD_METRICS_EXTERNAL_ENABLED requires BIELD_HTTP_LISTEN and shared metrics with static, oidc or none authentication")
+	}
+	if cfg.HTTPListen != "" {
+		if (cfg.OIDC.Mode != "oidc" && cfg.OIDC.Mode != "both") || cfg.DevUI != "" {
+			return errors.New("BIELD_HTTP_LISTEN requires BIELD_AUTH_MODE=oidc or both and cannot use the development UI")
+		}
+		addr, err := netip.ParseAddrPort(cfg.HTTPListen)
+		if err != nil || addr.Port() == 0 {
+			return errors.New("BIELD_HTTP_LISTEN needs an IP address and port, such as 127.0.0.1:8080")
+		}
+	}
 	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 		return errors.New("set BIELD_TLS_CERT_FILE and BIELD_TLS_KEY_FILE together")
 	}
@@ -295,6 +321,10 @@ func (cfg Config) validateMode() error {
 		return fmt.Errorf("control URL %q isn't an http:// or https:// URL, such as https://headscale.example.com", cfg.ControlURL)
 	case !filepath.IsAbs(cfg.HostRoot):
 		return fmt.Errorf("host root %q isn't an absolute path", cfg.HostRoot)
+	case cfg.Metrics.Port != 0 && cfg.EditorPorts.Has(cfg.Metrics.Port):
+		return fmt.Errorf("the editor ports %v include BIELD_METRICS_PORT %d", cfg.EditorPorts, cfg.Metrics.Port)
+	case cfg.Tailscale == Host && cfg.Metrics.Port == cfg.Port, cfg.Tailscale == Embedded && (cfg.Metrics.Port == 80 || cfg.Metrics.Port == 443):
+		return errors.New("BIELD_METRICS_PORT must differ from the dashboard port")
 	case cfg.Tailscale == Host && cfg.EditorPorts.Has(cfg.Port):
 		return fmt.Errorf("the editor ports %v include port %d, which Bield is served on", cfg.EditorPorts, cfg.Port)
 	case cfg.Tailscale == Embedded && (cfg.EditorPorts.Has(80) || cfg.EditorPorts.Has(443)):

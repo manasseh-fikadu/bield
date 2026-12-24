@@ -12,6 +12,16 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/oidc"
 )
 
+type proxyKey struct{}
+
+// ProxyHandler marks requests accepted on the separate HTTP listener. A
+// request header cannot opt into or out of this restriction.
+func ProxyHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), proxyKey{}, true)))
+	})
+}
+
 // OIDCProvider owns the browser session and all interactions with the issuer.
 type OIDCProvider interface {
 	Login(http.ResponseWriter, *http.Request)
@@ -25,6 +35,15 @@ type oidcSession struct {
 	id oidc.Identity
 	// Retain only the cookie needed to check this session on a live connection.
 	request *http.Request
+}
+
+// Neither a proxy connection nor a tool call with a verified MCP identity
+// should inherit a Tailscale identity from the request address.
+func (h *handler) authMode(r *http.Request) string {
+	if r.Context().Value(proxyKey{}) != nil || oidc.IsMCPRequest(r.Context()) {
+		return "oidc"
+	}
+	return h.opts.AuthMode
 }
 
 func (h *handler) oidcEnabled() bool {
@@ -54,7 +73,14 @@ func (h *handler) authRoutes(mux *http.ServeMux) {
 	route := func(pattern, choice string, serve http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
-			if !publicHost(h.publicURL(r.Context()), r.Host) {
+			if choice == "tailscale" && h.authMode(r) != "both" {
+				http.NotFound(w, r)
+				return
+			}
+			// On the native host, a mixed-mode browser can choose Tailscale
+			// and sign out. The OIDC flow always uses its configured origin.
+			localChoice := h.opts.HTTPListener && h.authMode(r) == "both" && (choice == "tailscale" || choice == "signed_out")
+			if !localChoice && !publicHost(h.publicURL(r.Context()), r.Host) {
 				h.deny(w, r, http.StatusMisdirectedRequest, "Open Bield at its configured public URL to sign in")
 				return
 			}
@@ -121,7 +147,7 @@ func (h *handler) dashboardCaller(w http.ResponseWriter, r *http.Request, selfID
 		if isOpenAIPath(r) {
 			openAIError(w, status, code, msg)
 		} else {
-			h.writeJSON(w, r, status, ErrorBody{Error: msg, Code: code, AuthMode: h.opts.AuthMode})
+			h.writeJSON(w, r, status, ErrorBody{Error: msg, Code: code, AuthMode: h.authMode(r)})
 		}
 		return caller{}, false
 	}
@@ -136,7 +162,7 @@ func (h *handler) dashboardCaller(w http.ResponseWriter, r *http.Request, selfID
 		return fail(http.StatusUnauthorized, "signed_out", "Signed out")
 	}
 	cookie, _ := r.Cookie(oidc.SessionCookie)
-	if h.opts.AuthMode == "both" && cookie == nil {
+	if h.authMode(r) == "both" && cookie == nil {
 		if choice == "tailscale" || (choice == "" && !browserRequest(r)) {
 			return h.identify(r.Context(), r.RemoteAddr, selfID), true
 		}

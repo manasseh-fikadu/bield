@@ -134,11 +134,26 @@ func (h *handler) guard(next http.Handler) http.Handler {
 		}
 		self := snap.Status.Self
 		public := h.publicURL(r.Context())
+		if r.Context().Value(proxyKey{}) != nil && (!h.oidcEnabled() || !publicHost(public, r.Host)) {
+			h.deny(w, r, http.StatusMisdirectedRequest, "Use Bield's configured public URL")
+			return
+		}
 		if !h.opts.Demo && !ownHost(self, r.Host) && !publicHost(public, r.Host) {
 			h.deny(w, r, http.StatusMisdirectedRequest, "Bield only answers to its own name on the tailnet")
 			return
 		}
-		if h.oidcEnabled() && public != nil && !publicHost(public, r.Host) && dashboardNavigation(r) {
+		if h.opts.Metrics != nil && (r.URL.Path == "/metrics" || strings.HasPrefix(r.URL.Path, "/metrics/")) {
+			if r.Context().Value(proxyKey{}) != nil && !h.opts.ExternalMetrics {
+				http.NotFound(w, r)
+				return
+			}
+			h.opts.Metrics.ServeHTTP(w, r)
+			return
+		}
+		// Keep the sign-in choice on the tailnet if the public URL
+		// points at the OIDC-only listener.
+		keepNative := h.opts.HTTPListener && h.authMode(r) == "both" && r.URL.Path != "/auth/oidc/login"
+		if !keepNative && h.oidcEnabled() && public != nil && !publicHost(public, r.Host) && dashboardNavigation(r) {
 			target := *public
 			target.Path, target.RawPath, target.RawQuery = r.URL.Path, r.URL.RawPath, r.URL.RawQuery
 			w.Header().Set("Cache-Control", "no-store")

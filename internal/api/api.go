@@ -46,6 +46,8 @@ type Options struct {
 	OIDC               OIDCProvider
 	OIDCPublicURL      string
 	OIDCTrustedProxies []netip.Addr
+	// HTTPListener means Bield also serves the dashboard through a reverse proxy.
+	HTTPListener bool
 	// Version is reported by GET /api/health.
 	Version string
 	// UI holds the built web app. If it's nil, UI routes explain how to build it.
@@ -53,6 +55,10 @@ type Options struct {
 	// DevUI, if set, is a Vite dev server that UI routes are proxied to
 	// instead of serving UI.
 	DevUI *url.URL
+	// Metrics handles independently authenticated scrapes on the shared listener.
+	Metrics http.Handler
+	// ExternalMetrics allows the same scrape policy on the extra HTTP listener.
+	ExternalMetrics bool
 	// WhoIs asks Tailscale who is at a connection's remote address. Required.
 	WhoIs func(ctx context.Context, remoteAddr string) (*tailnet.Identity, error)
 	// Snapshot returns what Bield last learned about the tailnet, including
@@ -438,7 +444,7 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 	}
 	mode, method := "", ""
 	if h.oidcEnabled() {
-		mode, method = h.opts.AuthMode, "tailscale"
+		mode, method = h.authMode(r), "tailscale"
 		if c.session != nil {
 			h.writeJSON(w, r, http.StatusOK, Me{AuthMode: mode, AuthMethod: "oidc", SignedIn: true, Login: c.login(), Name: c.session.id.Name, Role: c.role()})
 			return
