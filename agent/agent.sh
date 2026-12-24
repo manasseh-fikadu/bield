@@ -2378,8 +2378,8 @@ END {
   print left + 0
 }'
 
-# The listening TCP sockets: address, pid and process name, the last two empty for a process
-# this user can't see. On macOS, where the agent runs as the user, lsof leaves out the sockets
+# The listening TCP sockets: address, pid, process name and cgroup. The pid and the name are empty
+# for a process this user can't see, but Linux still says its cgroup. On macOS, where the agent runs as the user, lsof leaves out the sockets
 # of other users' processes, so a runner started as root or another user isn't found at all.
 # lsof writes a space in a process name as \x20.
 inf_listen() {
@@ -2387,16 +2387,18 @@ inf_listen() {
     lsof +c 0 -nP -iTCP -sTCP:LISTEN 2>/dev/null | LC_ALL=C awk -v us="$US" 'NR > 1 && $NF == "(LISTEN)" {
       n = $1; for (i = 2; i <= NF - 9; i++) n = n " " $i
       gsub(/\\x20/, " ", n)
-      print $(NF - 1) us $(NF - 8) us n }'
+      print $(NF - 1) us $(NF - 8) us n us }'
   else
-    ss -ltnpH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; u = $0
+    ss -ltnpeH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; c = ""; u = $0
       if (sub(/.*users:\(\("/, "", u)) { n = u; sub(/".*/, "", n); p = u; sub(/^[^"]*",pid=/, "", p); sub(/[^0-9].*/, "", p) }
-      print $4 us p us n }'
+      if (match($0, / cgroup:\/[^ ]*/)) c = substr($0, RSTART + 8, RLENGTH - 8)
+      print $4 us p us n us c }'
   fi
 }
 
 # The ports to probe, at most 30: those of a runner's process first, then the ones an admin added,
-# then the usual ports, each with a 0, 1 or 2 for that, the port, the address to probe, the bind, the pid and the process name.
+# then the usual ports, each with a 0, 1 or 2 for that, the port, the address to probe, the bind,
+# the pid, the cgroup and the process name.
 # A port that only listens on another address, or that a runner's own helper holds, is left out.
 inf_candidates() {
   local extra=""
@@ -2419,6 +2421,7 @@ inf_candidates() {
         if (!(port in bind)) ports[++n] = port
         if (b == "all" || !(port in bind)) bind[port] = b
         if (v4) ip4[port] = 1
+        if (cg[port] == "") cg[port] = f[4]
         if (f[2] ~ /^[1-9][0-9]*$/) { listens[f[2]] = 1; if (pid[port] == "") { pid[port] = f[2]; name[port] = f[3] } }
       }
       for (i = 1; i <= n; i++) {
@@ -2428,7 +2431,7 @@ inf_candidates() {
         x = index(extra, "," p ",")
         if (!r && !x && !index(usual, " " p " ")) continue
         nm = name[p]; gsub(/[^ -~]/, "?", nm)
-        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us substr(nm, 1, 120)
+        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us cg[p] us substr(nm, 1, 120)
       }
     }' | LC_ALL=C sort -t "$US" -k1,1n -k2,2n | head -n 30
 }
@@ -2483,7 +2486,7 @@ inf_name() {
 }
 
 # The systemd unit of a process, its user's ID for a user unit, and its Docker container, from
-# its cgroup.
+# its cgroup on stdin, as /proc/<pid>/cgroup has it.
 inf_cgroup() {
   LC_ALL=C awk -F/ -v us="$US" '/^0::/ || /name=systemd:/ {
       u = ""; uid = ""; c = ""
@@ -2495,7 +2498,21 @@ inf_cgroup() {
       }
       if (/^0::/) exit
     }
-    END { if (c != "") u = ""; gsub(/[^ -~]/, "?", u); print substr(u, 1, 120) us (u == "" ? "" : uid) us c }' "$INFERENCE_PROC/$1/cgroup" 2>/dev/null
+    END { if (c != "") u = ""; gsub(/[^ -~]/, "?", u); print substr(u, 1, 120) us (u == "" ? "" : uid) us c }'
+}
+
+# The Docker container that publishes the port being probed on loopback or on every address.
+inf_container() {
+  command -v docker >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || return
+  timeout 2 docker ps --filter "publish=$PORT" --format '{{.Names}}|{{.Ports}}' 2>/dev/null | LC_ALL=C awk -F '|' -v p="$PORT" '{
+      n = split($2, e, /, */)
+      for (i = 1; i <= n; i++) {
+        if (e[i] !~ /->.*\/tcp$/) continue
+        h = e[i]; sub(/->.*/, "", h); port = h; sub(/.*:/, "", port); sub(/:[^:]*$/, "", h)
+        m = split(port, r, "-")
+        if (h ~ /^(127\.[0-9.]*|0\.0\.0\.0|\[?::1?\]?)$/ && p + 0 >= r[1] + 0 && p + 0 <= r[m] + 0) { print $1; exit }
+      }
+    }'
 }
 
 # Probes one port, in the README's order, and prints its runner if it is one, after how many of
@@ -2567,14 +2584,20 @@ inf_probe() {
     case "$left" in '' | *[!0-9]*) left=0 ;; esac
   fi
   ver=$(printf '%s\n' "$ver" | LC_ALL=C awk '/^"[ -~]*"$/ && !/\\/ && length($0) <= 122')
-  if [ -n "$PID" ]; then
-    extra=",\"pid\":$PID,\"process\":$(json_str "$PNAME")"
-    if [ "$PNAME" = docker-proxy ]; then
-      command -v docker >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 &&
-        ctr=$(timeout 2 docker ps --filter "publish=$PORT" --format '{{.Names}}' 2>/dev/null | head -n 1)
-    elif [ "$OS" = Linux ]; then
-      IFS="$US" read -r unit uid ctr < <(inf_cgroup "$PID")
+  [ -n "$PID" ] && extra=",\"pid\":$PID,\"process\":$(json_str "$PNAME")"
+  if [ "$OS" = Linux ]; then
+    # Only root sees the pid of another user's process, such as Docker's or ollama.service's.
+    if [ -n "$PID" ]; then
+      IFS="$US" read -r unit uid ctr < <(inf_cgroup 2>/dev/null < "$INFERENCE_PROC/$PID/cgroup")
+    else
+      IFS="$US" read -r unit uid ctr < <(inf_cgroup <<< "0::$CGROUP")
     fi
+    # A port that a container publishes belongs to Docker itself. An older ss or kernel doesn't
+    # say the cgroup, and then only Docker knows.
+    case "$PNAME/$unit" in
+      docker-proxy/* | */docker.service | */snap.docker.dockerd.service) unit="" uid="" ctr=$(inf_container) ;;
+      /) [ -n "$ctr" ] || ctr=$(inf_container) ;;
+    esac
     [ -n "$unit" ] && extra="$extra,\"unit\":$(json_str "$unit")"
     [ -n "$uid" ] && extra="$extra,\"unitUser\":$(json_str "$(id -nu "$uid" 2>/dev/null || echo "$uid")")"
     [ -n "$ctr" ] && extra="$extra,\"container\":$(json_str "${ctr:0:120}")"
@@ -2636,9 +2659,9 @@ inf_stopped() {
 # Prints the report of the model runners on this machine, at most 20 with at most 200 models
 # each. leftOut counts the runners and the models that were left out for that.
 inference_print() {
-  local INF OTHER PORT HOST BIND PID PNAME
+  local INF OTHER PORT HOST BIND PID CGROUP PNAME
   INF=$(mktemp -d "${TMPDIR:-/tmp}/bield-inference.XXXXXX") || return 1
-  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID PNAME; do inf_probe < /dev/null; done > "$INF/runners"
+  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID CGROUP PNAME; do inf_probe < /dev/null; done > "$INF/runners"
   inf_stopped > "$INF/stopped"
   cat "$INF/stopped" >> "$INF/runners"
   LC_ALL=C awk -F "$US" -v max=20 '{ r = substr($0, length($1) + 2) }

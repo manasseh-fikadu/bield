@@ -98,6 +98,18 @@ header from whatever comes first.
 Both 5000 servers send uvicorn's default headers, so the header doesn't help
 there.
 
+## Who runs it
+
+`ss -p` names the process behind a port only to root, or to the user that runs
+it. `ss -e` tells anyone the socket's cgroup, on systems from about 2021 on
+([kernel](https://lore.kernel.org/bpf/20200430155115.83306-2-zeil@yandex-team.ru/T/),
+[iproute2](https://lore.kernel.org/netdev/20200509165202.17959-2-zeil@yandex-team.ru/)).
+It has the systemd unit, or the container's ID when it uses the host's
+network. A port that a container publishes is in `docker.service`'s cgroup, so
+the agent asks `docker ps` for the container, and never reports
+`docker.service` itself. Seen with Docker 29.7.1 and iproute2 6.19.0 on Ubuntu
+26.04.
+
 ## Probe order
 
 For each port, stop at the first step that names the runner:
