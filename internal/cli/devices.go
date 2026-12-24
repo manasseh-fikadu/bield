@@ -39,7 +39,7 @@ func deviceCommands() []*Command {
 		},
 		{
 			Name: "devices set", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDeviceSet,
-			Summary: "change a device's name, kind, notes, alerts or thresholds",
+			Summary: "change a device's name, kind, notes, alerts, thresholds or model runner ports",
 			What: "Only the flags you give change. A threshold takes a number in percent (minutes for offline-minutes), " +
 				"or \"default\" to go back to the setting for every device.",
 			Flags: []Flag{
@@ -54,6 +54,7 @@ func deviceCommands() []*Command {
 				{Name: "memory-warn", Arg: "percent", Usage: "memory warning threshold"},
 				{Name: "cpu-warn", Arg: "percent", Usage: "CPU warning threshold"},
 				{Name: "offline-minutes", Arg: "minutes", Usage: "how long it can be offline before an alert"},
+				{Name: "runner-ports", Arg: "ports", Usage: "ports where its agent also looks for model runners, such as 9000,9001, or \"none\"; needs agent 1.8.0"},
 			},
 		},
 	}
@@ -384,6 +385,7 @@ func runDeviceSet(c *Call) error {
 	in := api.SetDeviceSettings{
 		DisplayName: d.Settings.DisplayName, Kind: d.Settings.Kind, Notes: d.Settings.Notes,
 		AlertOffline: &d.Settings.AlertOffline, AlertPings: &d.Settings.AlertPings, Thresholds: d.Settings.Thresholds,
+		RunnerPorts: d.Settings.RunnerPorts,
 	}
 	// The relay alert is on by default for servers only. One that is the
 	// default for the device's kind now is left out, so that a new kind
@@ -438,6 +440,18 @@ func runDeviceSet(c *Call) error {
 			in.Thresholds.OfflineMinutes = &n
 		}
 		changed++
+	}
+	if c.Given("runner-ports") {
+		in.RunnerPorts, changed = nil, changed+1
+		if s := c.Str("runner-ports"); s != "none" {
+			for f := range strings.SplitSeq(s, ",") {
+				p, err := strconv.Atoi(strings.TrimSpace(f))
+				if err != nil {
+					return usagef(c.cmd, "--runner-ports is ports with commas between them or \"none\", not %q", s)
+				}
+				in.RunnerPorts = append(in.RunnerPorts, p)
+			}
+		}
 	}
 	if changed == 0 {
 		return usagef(c.cmd, "nothing to change; give at least one flag")
