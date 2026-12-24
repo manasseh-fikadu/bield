@@ -3,7 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,7 +32,13 @@ type DeviceSettings struct {
 	// Thresholds replace the settings' for this device.
 	Thresholds ThresholdOverrides
 	Notes      string
+	// RunnerPorts are ports where the device's agent looks for model runners
+	// besides the usual ones, or nil for none.
+	RunnerPorts []int
 }
+
+// IsZero reports whether ds are the defaults.
+func (ds DeviceSettings) IsZero() bool { return reflect.ValueOf(ds).IsZero() }
 
 // ThresholdOverrides are the thresholds an admin set for one device. A nil
 // one is the settings'.
@@ -60,7 +70,7 @@ func (o ThresholdOverrides) Or(other ThresholdOverrides) ThresholdOverrides {
 func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT device_id, display_name, kind, alert_offline, alert_relayed, alert_pings, notes,
-			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes FROM device_settings`)
+			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports FROM device_settings`)
 	if err != nil {
 		return nil, fmt.Errorf("read device settings: %w", err)
 	}
@@ -78,8 +88,9 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 			memory   sql.NullFloat64
 			cpu      sql.NullFloat64
 			offlineM sql.NullInt64
+			ports    string
 		)
-		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM); err != nil {
+		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM, &ports); err != nil {
 			return nil, fmt.Errorf("read device settings: %w", err)
 		}
 		if alert.Valid {
@@ -97,6 +108,9 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 		if offlineM.Valid {
 			ds.Thresholds.OfflineMinutes = new(int(offlineM.Int64))
 		}
+		if ds.RunnerPorts, err = parsePorts(ports); err != nil {
+			return nil, fmt.Errorf("read device settings: %w", err)
+		}
 		out[id] = ds
 	}
 	if err := rows.Err(); err != nil {
@@ -109,27 +123,68 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 func (s *Store) SetDeviceSettings(ctx context.Context, deviceID string, ds DeviceSettings) error {
 	var err error
 	t := ds.Thresholds
-	if ds == (DeviceSettings{}) {
+	if ds.IsZero() {
 		_, err = s.db.ExecContext(ctx, "DELETE FROM device_settings WHERE device_id = ?", deviceID)
 	} else {
 		_, err = s.db.ExecContext(ctx, `
 			INSERT INTO device_settings (device_id, display_name, kind, alert_offline, alert_relayed, alert_pings,
-				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (device_id) DO UPDATE SET display_name = excluded.display_name,
 				kind = excluded.kind, alert_offline = excluded.alert_offline,
 				alert_relayed = excluded.alert_relayed, alert_pings = excluded.alert_pings, notes = excluded.notes,
 				disk_warn = excluded.disk_warn, disk_critical = excluded.disk_critical,
 				memory_warn = excluded.memory_warn, cpu_warn = excluded.cpu_warn,
-				offline_minutes = excluded.offline_minutes`,
+				offline_minutes = excluded.offline_minutes, runner_ports = excluded.runner_ports`,
 			deviceID, ds.DisplayName, ds.Kind, nullBool(ds.AlertOffline), nullBool(ds.AlertRelayed),
 			nullBool(ds.AlertPings), ds.Notes,
-			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes))
+			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes), joinPorts(ds.RunnerPorts))
 	}
 	if err != nil {
 		return fmt.Errorf("save device settings: %w", err)
 	}
 	return nil
+}
+
+// RunnerPorts returns a device's RunnerPorts.
+func (s *Store) RunnerPorts(ctx context.Context, deviceID string) ([]int, error) {
+	var ports string
+	err := s.db.QueryRowContext(ctx, "SELECT runner_ports FROM device_settings WHERE device_id = ?", deviceID).Scan(&ports)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the ports of model runners: %w", err)
+	}
+	out, err := parsePorts(ports)
+	if err != nil {
+		return nil, fmt.Errorf("read the ports of model runners: %w", err)
+	}
+	return out, nil
+}
+
+// joinPorts writes ports as the database keeps them, such as "9000,9001".
+func joinPorts(ports []int) string {
+	out := make([]string, len(ports))
+	for i, p := range ports {
+		out[i] = strconv.Itoa(p)
+	}
+	return strings.Join(out, ",")
+}
+
+func parsePorts(s string) ([]int, error) {
+	if s == "" {
+		return nil, nil
+	}
+	var out []int
+	for f := range strings.SplitSeq(s, ",") {
+		p, err := strconv.Atoi(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func nullBool(b *bool) sql.NullBool {

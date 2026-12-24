@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.7.1"
+AGENT_VERSION="1.8.0"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -402,6 +402,7 @@ send_heartbeat() {
       # Whether to find model runners, which a hub older than agent 1.7.0 never says.
       case "$body" in *'"inference":{"enabled":true'*) INFERENCE=1 ;; *) INFERENCE=0 ;; esac
       case "$INFERENCE$body" in 1*'"inference":{"enabled":true,"report":true'*) [ -d "$IDIR" ] && : > "$IDIR/want" ;; esac
+      [ "$INFERENCE" = 1 ] && inf_ports "$body"
       return 0
       ;;
   esac
@@ -2394,13 +2395,15 @@ inf_listen() {
   fi
 }
 
-# The ports to probe, at most 30: those of a runner's process first, then the usual ports, each
-# with a 0 or 1 for that, the port, the address to probe, the bind, the pid and the process name.
+# The ports to probe, at most 30: those of a runner's process first, then the ones an admin added,
+# then the usual ports, each with a 0, 1 or 2 for that, the port, the address to probe, the bind, the pid and the process name.
 # A port that only listens on another address, or that a runner's own helper holds, is left out.
 inf_candidates() {
+  local extra=""
+  [ -s "$IDIR/ports" ] && read -r extra < "$IDIR/ports"
   inf_listen > "$INF/listen"
   LC_ALL=C ps -Aww -o pid=,ppid=,args= 2>/dev/null | LC_ALL=C awk -v lf="$INF/listen" -v us="$US" \
-    -v usual=" $INFERENCE_PORTS " -v re="$INF_RUNNER" -v owner="$INF_OWNER" '
+    -v usual=" $INFERENCE_PORTS " -v extra=",$extra," -v re="$INF_RUNNER" -v owner="$INF_OWNER" '
     { a = tolower($0); sub(/^ *[0-9]+ +[0-9]+ */, "", a); par[$1] = $2
       if (a ~ re) run[$1] = 1
       sub(/ .*/, "", a); sub(/.*\//, "", a); if (a ~ owner) own[$1] = 1 }
@@ -2422,9 +2425,10 @@ inf_candidates() {
         p = ports[i]; q = pid[p]
         if (q != "" && (par[q] in own) && (par[q] in listens)) continue
         r = (q != "" && (q in run))
-        if (!r && !index(usual, " " p " ")) continue
+        x = index(extra, "," p ",")
+        if (!r && !x && !index(usual, " " p " ")) continue
         nm = name[p]; gsub(/[^ -~]/, "?", nm)
-        print (r ? 0 : 1) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us substr(nm, 1, 120)
+        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us substr(nm, 1, 120)
       }
     }' | LC_ALL=C sort -t "$US" -k1,1n -k2,2n | head -n 30
 }
@@ -2654,9 +2658,31 @@ inference_print() {
 # leaves $IDIR/want), but never again a report the hub refused, which only a change can fix.
 # While finding is off, or with a hub that never says it's on, nothing is probed or sent. State,
 # in $IDIR: beat, report.json, sent (the hash of the last report the hub took), refused (that of
-# the last one it refused), want, backoff (until when no report is posted, after a 404), lock/.
+# the last one it refused), want, backoff (until when no report is posted, after a 404), ports (the
+# extra ones to look at, such as 9000,9001), lock/.
 INFERENCE_INTERVAL="${INFERENCE_INTERVAL:-60}"
 IDIR="$STATE_DIR/inference"
+
+# Keeps the ports that an admin added for this machine, from the answer to a heartbeat, $1:
+# "inference":{"enabled":true,"ports":[9000,9001]}. A change starts the next round at once.
+inf_ports() {
+  local ports="" had=""
+  case "$1" in
+    *'"inference":{'*'"ports":['*)
+      ports=${1#*'"inference":{'} ports=${ports%%\}*}
+      case "$ports" in *'"ports":['*) ports=${ports#*'"ports":['} ports=${ports%%]*} ;; *) ports="" ;; esac
+      case "$ports" in *[!0-9,]*) ports="" ;; esac
+      ;;
+  esac
+  [ -s "$IDIR/ports" ] && read -r had < "$IDIR/ports"
+  [ "$ports" = "$had" ] && return
+  NEXT_INF=0
+  if [ -z "$ports" ]; then
+    rm -f "$IDIR/ports"
+  else
+    mkdir -p "$IDIR" && echo "$ports" > "$IDIR/ports.new" && mv -f "$IDIR/ports.new" "$IDIR/ports"
+  fi
+}
 
 # Posts the report, whose hash is $1, and says on stderr what went wrong.
 inf_post() {
@@ -2725,7 +2751,7 @@ inference_once() {
 
 # Forgets what was found and sent, such as when the hub no longer finds runners.
 inf_forget() {
-  rm -f "$IDIR/beat" "$IDIR/beat.new" "$IDIR/sent" "$IDIR/want" "$IDIR/refused" "$IDIR/report.json" 2>/dev/null
+  rm -f "$IDIR/ports" "$IDIR/beat" "$IDIR/beat.new" "$IDIR/sent" "$IDIR/want" "$IDIR/refused" "$IDIR/report.json" 2>/dev/null
 }
 
 # Whether the round with this process ID is still going. If it isn't, waits for it: bash 5 keeps a

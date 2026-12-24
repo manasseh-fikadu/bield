@@ -61,7 +61,7 @@ From the command line, `bield settings set aiBudget.cost=100 aiBudget.window=7d`
 
 ### Per-device thresholds
 
-A device's page has an **Edit** button, which opens its settings: a display name, its type, notes (viewers can read them), the **Alert when offline**, **Alert when relayed** and **Alert on missed pings** switches, and thresholds for **Disk warning**, **Disk critical**, **Memory**, **CPU** and **Offline after**. A field you leave empty uses the setting above. A critical disk level below the warning one is raised to the warning one. The CPU window and the other thresholds aren't a device's to change.
+A device's page has an **Edit** button, which opens its settings: a display name, its type, notes (viewers can read them), [extra ports for model runners](inference.md#a-runner-on-another-port) on a machine with an agent, the **Alert when offline**, **Alert when relayed** and **Alert on missed pings** switches, and thresholds for **Disk warning**, **Disk critical**, **Memory**, **CPU** and **Offline after**. A field you leave empty uses the setting above. A critical disk level below the warning one is raised to the warning one. The CPU window and the other thresholds aren't a device's to change.
 
 ## Notifications
 

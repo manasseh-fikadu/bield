@@ -162,6 +162,7 @@ type inferenceHub struct {
 	refuse     int    // the status of every heartbeat's answer, with no inference key, when not 0
 	status     int    // the answer to a report
 	hash       string // of the last report taken
+	ports      string // the extra ports in every answer to a heartbeat, such as 9000,9001, when not ""
 	heartbeats [][]byte
 	reports    [][]byte
 	// While slowPost is set, the hub keeps a report as it comes in but waits 4 s, longer than
@@ -204,11 +205,14 @@ func newInferenceHub(t *testing.T) (*inferenceHub, string) {
 			}
 			_ = json.Unmarshal(b, &hb)
 			report := h.find && hb.Inference != nil && hb.Inference.V == 1 && (h.hash == "" || h.hash != hb.Inference.Hash)
+			answer := fmt.Sprintf(`"enabled":%t`, h.find)
 			if report {
-				_, _ = io.WriteString(w, `{"inference":{"enabled":true,"report":true}}`)
-				return
+				answer += `,"report":true`
 			}
-			_, _ = fmt.Fprintf(w, `{"inference":{"enabled":%t}}`, h.find)
+			if h.find && h.ports != "" {
+				answer += `,"ports":[` + h.ports + `]`
+			}
+			_, _ = io.WriteString(w, `{"inference":{`+answer+`}}`)
 		case r.URL.Path == "/api/agent/inference" && !h.older:
 			if !kept {
 				h.reports = append(h.reports, b)

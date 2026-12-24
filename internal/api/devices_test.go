@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,6 +100,17 @@ func TestSetDeviceSettings(t *testing.T) {
 			want:     api.DeviceSettings{AlertOffline: true},
 			stored:   store.DeviceSettings{AlertPings: new(false)},
 		},
+		{
+			name:     "ports for model runners",
+			device:   "laptop",
+			body:     `{"runnerPorts":[9001,9000,9001]}`,
+			wantCode: http.StatusOK,
+			want:     api.DeviceSettings{AlertOffline: true, AlertPings: true, RunnerPorts: []int{9000, 9001}},
+			stored:   store.DeviceSettings{RunnerPorts: []int{9000, 9001}},
+		},
+		{name: "port too low", device: "laptop", body: `{"runnerPorts":[0]}`, wantCode: http.StatusBadRequest},
+		{name: "port too high", device: "laptop", body: `{"runnerPorts":[80,65536]}`, wantCode: http.StatusBadRequest},
+		{name: "too many ports", device: "laptop", body: `{"runnerPorts":[1,2,3,4,5,6,7,8,9,10,11]}`, wantCode: http.StatusBadRequest},
 		{name: "unknown device", device: "toaster", body: `{"alertOffline":true}`, wantCode: http.StatusNotFound},
 		{name: "unknown kind", device: "laptop", body: `{"kind":"toaster"}`, wantCode: http.StatusBadRequest},
 		{name: "name too long", device: "laptop", body: `{"displayName":"` + long + `"}`, wantCode: http.StatusBadRequest},
@@ -120,7 +133,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("response = %+v, want %+v", got, tt.want)
 			}
 			all, err := st.DeviceSettings(t.Context())
@@ -131,7 +144,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			same := func(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 			if stored.DisplayName != tt.stored.DisplayName || stored.Kind != tt.stored.Kind || stored.Notes != tt.stored.Notes ||
 				!same(stored.AlertOffline, tt.stored.AlertOffline) || !same(stored.AlertRelayed, tt.stored.AlertRelayed) ||
-				!same(stored.AlertPings, tt.stored.AlertPings) {
+				!same(stored.AlertPings, tt.stored.AlertPings) || !slices.Equal(stored.RunnerPorts, tt.stored.RunnerPorts) {
 				t.Errorf("stored %+v, want %+v", stored, tt.stored)
 			}
 		})

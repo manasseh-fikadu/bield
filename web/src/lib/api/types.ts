@@ -1510,6 +1510,11 @@ export interface DeviceSettings {
    * can read them too.
    */
   notes: string;
+  /**
+   * RunnerPorts are ports where the device's agent looks for model runners
+   * besides the usual ones, while finding them is on. It needs agent 1.8.0.
+   */
+  runnerPorts?: number /* int */[];
 }
 /**
  * DeviceThresholds are thresholds that an admin set for one device. One that
@@ -1553,6 +1558,10 @@ export interface SetDeviceSettings {
    */
   thresholds?: DeviceThresholds;
   notes?: string;
+  /**
+   * RunnerPorts are at most 10, and none if they're left out.
+   */
+  runnerPorts?: number /* int */[];
 }
 /**
  * DeviceHistory is the response to GET /api/devices/{id}/history?range=,

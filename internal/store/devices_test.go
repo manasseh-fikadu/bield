@@ -33,7 +33,7 @@ func TestStore_DeviceSettings(t *testing.T) {
 		t.Errorf("settings of a new database = %v, want none", got)
 	}
 	yes := true
-	phone := store.DeviceSettings{DisplayName: "Pixel", Kind: "phone", AlertOffline: &no, AlertRelayed: &yes, AlertPings: &no, Notes: "In the drawer"}
+	phone := store.DeviceSettings{DisplayName: "Pixel", Kind: "phone", AlertOffline: &no, AlertRelayed: &yes, AlertPings: &no, Notes: "In the drawer", RunnerPorts: []int{9000, 9001}}
 	set("phone", phone)
 	set("laptop", store.DeviceSettings{DisplayName: "Work laptop"})
 	set("laptop", store.DeviceSettings{Notes: "Replaced"})
@@ -48,6 +48,12 @@ func TestStore_DeviceSettings(t *testing.T) {
 	set("nas", nas)
 	if got := get()["nas"]; !reflect.DeepEqual(got, nas) {
 		t.Errorf("thresholds after changing them = %+v, want %+v", got, nas)
+	}
+
+	for id, want := range map[string][]int{"phone": {9000, 9001}, "nas": nil, "unknown": nil} {
+		if got, err := s.RunnerPorts(t.Context(), id); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("RunnerPorts(%q) = %v, %v, want %v", id, got, err, want)
+		}
 	}
 
 	// The defaults need no row.

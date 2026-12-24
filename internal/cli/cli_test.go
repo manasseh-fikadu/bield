@@ -263,6 +263,22 @@ func TestRun_devicesSet(t *testing.T) {
 	if pings("web-1") {
 		t.Error("after --alert-pings false and a new note, web-1's ping alert is on")
 	}
+
+	ports := func(want ...int) {
+		t.Helper()
+		var d api.Device
+		r := run(t, s, apitest.LaptopIP, "devices", "show", "web-1", "--json")
+		if err := json.Unmarshal([]byte(r.stdout), &d); err != nil || !slices.Equal(d.Settings.RunnerPorts, want) {
+			t.Errorf("web-1's ports for model runners = %v, %v, want %v", d.Settings.RunnerPorts, err, want)
+		}
+	}
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--runner-ports", "9001, 9000").want(t, 0, "", "")
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--notes", "Serves models").want(t, 0, "", "")
+	ports(9000, 9001)
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--runner-ports", "all").
+		want(t, cli.ExitUsage, "", `--runner-ports is ports with commas between them or "none", not "all"`)
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--runner-ports", "none").want(t, 0, "", "")
+	ports()
 }
 
 func TestRun_alertsAndEvents(t *testing.T) {

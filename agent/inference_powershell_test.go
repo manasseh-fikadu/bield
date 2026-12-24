@@ -544,3 +544,31 @@ func TestPowerShellInferenceModelPaths(t *testing.T) {
 		}
 	}
 }
+
+// The ports that an admin added, as in TestInference_extraPorts.
+func TestPowerShellInferenceExtraPorts(t *testing.T) {
+	t.Parallel()
+	m := newPSMachine(t)
+	extra, other := newCountedRunner(t, `{"id":"qwen3","owned_by":"someone"}`), newCountedRunner(t, `{"id":"m","owned_by":"someone"}`)
+	m.add("127.0.0.1", extra.port, "python 201 1 python.exe wrapper.py")
+	m.add("127.0.0.1", other.port, "python 202 1 python.exe -m http.server")
+	hub, url := newInferenceHub(t)
+	hub.set(func(h *inferenceHub) { h.find = true })
+	m.loop(t, url)
+	latest := func() string {
+		_, n := hub.counts()
+		if n == 0 {
+			return ""
+		}
+		return string(hub.report(n - 1))
+	}
+	waitUntil(t, "a report with no runner", func() bool { return strings.Contains(latest(), `"runners":[]`) })
+	hub.set(func(h *inferenceHub) { h.ports = fmt.Sprintf("1,%d", extra.port) })
+	found := fmt.Sprintf(`"runners":[{"port":%d,"bind":"loopback","kind":"openai","status":"up","pid":201,`, extra.port)
+	waitUntil(t, "a report with the runner on the extra port", func() bool { return strings.Contains(latest(), found) })
+	hub.set(func(h *inferenceHub) { h.ports = "" })
+	waitUntil(t, "a report without it", func() bool { return strings.Contains(latest(), `"runners":[]`) })
+	if n := other.got.Load(); n != 0 {
+		t.Errorf("a port that nobody added got %d requests, want none", n)
+	}
+}

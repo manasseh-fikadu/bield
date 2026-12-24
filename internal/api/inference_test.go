@@ -699,3 +699,54 @@ func TestRunnerAction_container(t *testing.T) {
 		t.Errorf("a removed container is still listed: %+v", r)
 	}
 }
+
+// The answer to a heartbeat has the ports an admin added for the machine, and
+// only its own. Bield's machine takes the ones of both its devices on the
+// tailnet. Only admins get to see them.
+func TestInference_ports(t *testing.T) {
+	t.Parallel()
+	st := testStore(t)
+	tn := testTailnet()
+	status, _ := tn.Status(t.Context())
+	status.Peers[2].SameMachine = true
+	tn.SetStatus(*status)
+	opts := withStore(t, tn, st, api.Options{Inference: inference.NewStore()})
+	h := api.New(opts)
+	findRunners(t, opts, true)
+	for device, ports := range map[string]string{"laptop": "9001,9000", "phone": "7000", "bield": "8500,8600", "server": "8400,8500"} {
+		if rec := send(t, h, http.MethodPut, "/api/devices/"+device+"/settings", laptopIP, `{"runnerPorts":[`+ports+`]}`); rec.Code != http.StatusOK {
+			t.Fatalf("PUT = %d %s", rec.Code, rec.Body)
+		}
+	}
+	laptop := enrolled(t, st, "laptop")
+	hub := enrolled(t, st, "server")
+	for _, tt := range []struct {
+		name, secret string
+		from         netip.Addr
+		want         string
+	}{
+		{"the laptop", laptop, laptopIP, `{"inference":{"enabled":true,"report":true,"ports":[9000,9001]}}`},
+		{"Bield's machine", hub, serverIP, `{"inference":{"enabled":true,"report":true,"ports":[8400,8500,8600]}}`},
+	} {
+		if rec := sendBeat(t, h, tt.from, tt.secret, beatFinding("")); strings.TrimSpace(rec.Body.String()) != tt.want {
+			t.Errorf("%s: heartbeat = %d %s, want %s", tt.name, rec.Code, rec.Body, tt.want)
+		}
+	}
+	if rec := send(t, h, http.MethodPut, "/api/devices/laptop/settings", laptopIP, `{}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rec.Code, rec.Body)
+	}
+	if rec := sendBeat(t, h, laptopIP, laptop, beatFinding("")); strings.Contains(rec.Body.String(), "ports") {
+		t.Errorf("heartbeat once the ports are gone = %s, want none", rec.Body)
+	}
+
+	for from, want := range map[netip.Addr]bool{laptopIP: true, phoneIP: false} {
+		rec := serve(h, newRequest(t, http.MethodGet, "/api/snapshot", from))
+		if got := strings.Contains(rec.Body.String(), `"runnerPorts":[7000]`); rec.Code != http.StatusOK || got != want {
+			t.Errorf("snapshot for %s has the ports = %v, want %v", from, got, want)
+		}
+	}
+	findRunners(t, opts, false)
+	if rec := sendBeat(t, h, laptopIP, laptop, beatFinding("")); strings.TrimSpace(rec.Body.String()) != `{"inference":{"enabled":false}}` {
+		t.Errorf("heartbeat with finding off = %s, want no ports", rec.Body)
+	}
+}

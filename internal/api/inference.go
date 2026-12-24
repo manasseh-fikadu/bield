@@ -28,6 +28,9 @@ const notFinding = "an admin hasn't turned on finding local model runners, so Bi
 type inferenceAnswer struct {
 	Enabled bool `json:"enabled"`
 	Report  bool `json:"report,omitempty"`
+	// Ports are where to look besides the usual ports, which agents before
+	// 1.8.0 ignore. Only a heartbeat's answer has them.
+	Ports []int `json:"ports,omitempty"`
 }
 
 // inferenceReply is the answer to POST /api/agent/inference. Error is there
@@ -54,7 +57,24 @@ func (h *handler) takeInference(r *http.Request, historyID string, raw json.RawM
 	if !h.findRunners(r) {
 		return inferenceAnswer{}
 	}
-	return inferenceAnswer{Enabled: true, Report: h.opts.Inference.Beat(historyID, raw, time.Now())}
+	return inferenceAnswer{Enabled: true, Report: h.opts.Inference.Beat(historyID, raw, time.Now()), Ports: h.runnerPorts(r, historyID)}
+}
+
+// runnerPorts returns the extra ports admins set for the machine whose history
+// is kept under historyID. The machine Bield runs on can be two devices on the
+// tailnet, Bield's and its own, and either's count.
+func (h *handler) runnerPorts(r *http.Request, historyID string) []int {
+	var out []int
+	for _, id := range h.nodesOf(historyID) {
+		ports, err := h.opts.Store.RunnerPorts(r.Context(), id)
+		if err != nil {
+			h.log.Error("read the ports of model runners", "device", id, "error", err)
+			continue
+		}
+		out = append(out, ports...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // agentInference answers POST /api/agent/inference, the full report of a

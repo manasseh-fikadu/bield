@@ -397,3 +397,68 @@ func TestInference_offDuringSlowRound(t *testing.T) {
 		})
 	}
 }
+
+// The ports that an admin added come with the answer to a heartbeat. The agent looks at them as at
+// the usual ones, and no more once they're gone, and forgets them when finding goes off.
+func TestInference_extraPorts(t *testing.T) {
+	m := newInferenceMachine(t)
+	extra, other := newCountedRunner(t, `{"id":"qwen3","owned_by":"someone"}`), newCountedRunner(t, `{"id":"m","owned_by":"someone"}`)
+	m.listen(t, "127.0.0.1", extra.port, "python3 201 1 python3 wrapper.py", "")
+	m.listen(t, "127.0.0.1", other.port, "python3 202 1 python3 -m http.server", "")
+	m.write(t)
+	hub, url := newInferenceHub(t)
+	hub.set(func(h *inferenceHub) { h.find = true })
+	m.loop(t, url)
+	latest := func() string {
+		_, n := hub.counts()
+		if n == 0 {
+			return ""
+		}
+		return string(hub.report(n - 1))
+	}
+	waitUntil(t, "a report with no runner", func() bool { return strings.Contains(latest(), `"runners":[]`) })
+
+	hub.set(func(h *inferenceHub) { h.ports = fmt.Sprintf("1,%d", extra.port) })
+	found := fmt.Sprintf(`"runners":[{"port":%d,"bind":"loopback","kind":"openai","status":"up","pid":201,`, extra.port)
+	waitUntil(t, "a report with the runner on the extra port", func() bool { return strings.Contains(latest(), found) })
+	if out := m.printed(t); out != latest() {
+		t.Errorf("--inference-print = %s, want the report sent, %s", out, latest())
+	}
+
+	hub.set(func(h *inferenceHub) { h.ports = "" })
+	waitUntil(t, "a report without it", func() bool { return strings.Contains(latest(), `"runners":[]`) })
+
+	hub.set(func(h *inferenceHub) { h.ports = strconv.Itoa(extra.port) })
+	waitUntil(t, "a report with it again", func() bool { return strings.Contains(latest(), found) })
+	hub.set(func(h *inferenceHub) { h.find = false })
+	waitUntil(t, "the ports to be forgotten", func() bool {
+		_, err := os.Stat(filepath.Join(m.state(), "ports"))
+		return os.IsNotExist(err)
+	})
+	if n := other.got.Load(); n != 0 {
+		t.Errorf("a port that nobody added got %d requests, want none", n)
+	}
+}
+
+// Only a list of ports from the hub is kept, and an extra port goes before the usual ones, so the
+// limit of 30 doesn't leave it out.
+func TestInference_extraPortsFirst(t *testing.T) {
+	m := newInferenceMachine(t)
+	openai := &fakeRunner{name: "openai", routes: map[string]fakeRoute{
+		"/v1/models": {200, `{"object":"list","data":[{"id":"m","owned_by":"someone"}]}`},
+	}}
+	closed := make([]int, 30)
+	for i := range closed {
+		closed[i] = i + 1
+		m.usual = append(m.usual, strconv.Itoa(closed[i]))
+		m.listen(t, "127.0.0.1", closed[i], "", "")
+	}
+	p := openai.serve(t)
+	m.listen(t, "127.0.0.1", p, "", "")
+	for ports, want := range map[string]int{fmt.Sprintf("9000,%d", p): 1, fmt.Sprintf("1%d,9000", p): 0, "": 0} {
+		writeFile(t, filepath.Join(m.state(), "ports"), ports+"\n")
+		if rep, out := m.print(t); len(rep.Runners) != want {
+			t.Errorf("with the extra ports %q, %d runners, want %d:\n%s", ports, len(rep.Runners), want, out)
+		}
+	}
+}

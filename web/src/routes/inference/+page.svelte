@@ -8,6 +8,7 @@
 	import { request } from '#lib/api/client.js';
 	import type { InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
+	import { agentIgnoresPorts, runnerPortsSince } from '#lib/devices/runnerPorts.js';
 	import { ago, bytes, timeOfDay } from '#lib/format.js';
 	import RunnerDialog from '#lib/inference/RunnerDialog.svelte';
 	import {
@@ -107,6 +108,10 @@
 	const name = $derived(list ? clientNames(list) : (_: InferenceRunner, m: InferenceModel) => m.id);
 	const picks = $derived(list ? choices(list) : { machines: [], kinds: [] });
 	const hub = $derived(live.snapshot?.devices.find((d) => d.measuredBy === 'hub'));
+	// The hub sends the ports only to admins.
+	const oldAgents = $derived(
+		(live.snapshot?.devices ?? []).filter((d) => d.settings.runnerPorts && agentIgnoresPorts(d))
+	);
 	let installing = $state(false);
 	let pending = $state.raw<PendingRunner | null>(null);
 
@@ -166,11 +171,26 @@
 			{/if}
 		</div>
 	{/if}
+	{#each oldAgents as d (d.id)}
+		<p class="mb-4 text-[12px] leading-5 text-amber-fg">
+			{d.name} has extra ports to look at, but its agent {d.agent?.version} ignores them.
+			<a
+				href={resolve('/devices/[id]', { id: d.id })}
+				class="underline decoration-line-heavy underline-offset-4 hover:text-fg"
+			>
+				Update it
+			</a>
+			to {runnerPortsSince} or newer.
+		</p>
+	{/each}
 	{#if list.runners.length === 0}
 		<Card>
 			<EmptyState title="No runners found" icon={Cpu}>
 				Bield looks for {runnerNames.join(', ')} and other OpenAI-compatible servers on the machines with
 				agent 1.7.0 or newer.
+				{#if isAdmin(page.data.me)}
+					If yours listens on another port, add the port in its machine's settings.
+				{/if}
 			</EmptyState>
 		</Card>
 	{:else}
