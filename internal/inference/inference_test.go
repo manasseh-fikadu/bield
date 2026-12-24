@@ -3,6 +3,7 @@ package inference
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -460,4 +461,120 @@ func TestStore_concurrent(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// What Bield starts and stops shows at once, and stays until the agent has
+// looked again. A stopped container stays after that, since the agent can't
+// see it.
+func TestStore_startStop(t *testing.T) {
+	const (
+		unit      = `{"port":11434,"kind":"ollama","status":%q,"pid":%d,"unit":"ollama.service","models":[{"id":"a","state":"loaded","type":"text"}]}`
+		container = `{"port":11434,"kind":"ollama","status":%q,"pid":%d,"container":"ollama","models":[]}`
+	)
+	for _, tt := range []struct {
+		name   string
+		runner string
+		// start stops the runner a minute before it starts it.
+		start bool
+		// after is how long after that the agent reports the runner with
+		// status and pid, or none if status is "".
+		after  time.Duration
+		status string
+		pid    int
+		want   string
+	}{
+		{name: "stopped, and the agent hasn't looked yet", runner: unit, after: 30 * time.Second, status: Up, pid: 1, want: Stopped},
+		{name: "stopped, and the agent sees that", runner: unit, after: 30 * time.Second, status: Stopped, want: Stopped},
+		{name: "stopped, and it runs again", runner: unit, after: 30 * time.Second, status: Up, pid: 2, want: Up},
+		{name: "stopped, and it never ended", runner: unit, after: 2 * time.Minute, status: Up, pid: 1, want: Up},
+		{name: "a stopped container the agent can't see", runner: container, after: 30 * time.Minute, want: Stopped},
+		{name: "started, and nothing answers yet", runner: unit, start: true, after: 5 * time.Minute, want: Starting},
+		{name: "started, and the agent hasn't looked yet", runner: unit, start: true, after: 30 * time.Second, status: Stopped, want: Starting},
+		{name: "started, and the agent saw it before the stop", runner: unit, start: true, after: 5 * time.Second, status: Up, pid: 1, want: Starting},
+		{name: "started and up", runner: unit, start: true, after: 30 * time.Second, status: Up, pid: 2, want: Up},
+		{name: "started and failed", runner: unit, start: true, after: 2 * time.Minute, status: Stopped, want: Stopped},
+		{name: "started, and nothing ever answers", runner: unit, start: true, after: 11 * time.Minute, want: ""},
+		{name: "a started container that never answers", runner: container, start: true, after: 11 * time.Minute, want: Stopped},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := NewStore()
+				report := func(runners string) {
+					t.Helper()
+					if err := s.Report("laptop", []byte(`{"v":1,"runners":[`+runners+`]}`), time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				look := func() Runner {
+					t.Helper()
+					v, _ := s.Device("laptop", time.Now())
+					if len(v.Runners) > 1 {
+						t.Fatalf("runners = %+v, want one at most", v.Runners)
+					}
+					if len(v.Runners) == 0 {
+						return Runner{}
+					}
+					if len(v.Gone) != 0 {
+						t.Errorf("gone = %+v, want none next to the runner", v.Gone)
+					}
+					return v.Runners[0]
+				}
+
+				report(fmt.Sprintf(tt.runner, Up, 1))
+				s.Stopped("laptop", look(), time.Now())
+				if r := look(); r.Status != Stopped || r.Last != (Event{EventStopped, time.Now()}) || len(r.Models) != 0 {
+					t.Fatalf("right after the stop = %+v, want it stopped with no models", r)
+				}
+				if tt.start {
+					time.Sleep(time.Minute)
+					s.Started("laptop", look(), time.Now())
+					if r := look(); r.Status != Starting || r.Last != (Event{EventStarted, time.Now()}) {
+						t.Fatalf("right after the start = %+v, want it starting", r)
+					}
+				}
+				time.Sleep(tt.after)
+				if tt.status == "" {
+					report("")
+				} else {
+					report(fmt.Sprintf(tt.runner, tt.status, tt.pid))
+				}
+				if r := look(); r.Status != tt.want {
+					t.Errorf("after the agent's report = %+v, want status %q", r, tt.want)
+				}
+				s.Drop("laptop", 11434)
+				if r := look(); r.Status != tt.status {
+					t.Errorf("once dropped = %+v, want what the agent said, %q", r, tt.status)
+				}
+			})
+		})
+	}
+}
+
+// An agent's heartbeat with the same report settles a stop that did nothing,
+// and one about a device Bield doesn't know does nothing.
+func TestStore_startStopBeat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore()
+		s.Stopped("laptop", Runner{Port: 1}, time.Now())
+		s.Drop("laptop", 1)
+		if _, ok := s.Device("laptop", time.Now()); ok {
+			t.Error("a stop made a device")
+		}
+		body := `{"v":1,"runners":[{"port":11434,"kind":"ollama","status":"up","models":[]}]}`
+		if err := s.Report("laptop", []byte(body), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := s.Device("laptop", time.Now())
+		s.Stopped("laptop", v.Runners[0], time.Now())
+		for i, want := range []string{Stopped, Stopped, Stopped, Up} {
+			beat, _ := json.Marshal(Beat{V: 1, Hash: hashOf(body)})
+			if s.Beat("laptop", beat, time.Now()) {
+				t.Error("the hub asked for a report it has")
+			}
+			if v, _ := s.Device("laptop", time.Now()); v.Runners[0].Status != want {
+				t.Errorf("beat %d: status = %q, want %q", i, v.Runners[0].Status, want)
+			}
+			time.Sleep(40 * time.Second)
+		}
+	})
 }

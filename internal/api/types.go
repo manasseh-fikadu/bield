@@ -3421,6 +3421,25 @@ const (
 	InferenceServedNo InferenceServed = "no"
 )
 
+// InferenceControl is what a runner runs as, which Bield can start and stop.
+type InferenceControl string
+
+// The values of InferenceControl.
+const (
+	InferenceControlService   InferenceControl = "service"
+	InferenceControlContainer InferenceControl = "container"
+)
+
+// InferenceActionResult is the response to POST
+// /api/devices/{id}/inference/{port}/start and /stop.
+type InferenceActionResult struct {
+	// Runner is the runner's kind for people, such as "Ollama", and Name the
+	// service or container that Bield started or stopped.
+	Runner  string           `json:"runner"`
+	Control InferenceControl `json:"control"`
+	Name    string           `json:"name"`
+}
+
 // InferenceLeftOut is how many runners or models a machine's agent left out
 // of its report.
 type InferenceLeftOut struct {
@@ -3441,7 +3460,8 @@ type InferenceRunner struct {
 	Kind    string `json:"kind"`
 	Version string `json:"version,omitempty"`
 	// Status is up, needs-key (it answers 401, so Bield can't list its
-	// models), stopped, error, or gone.
+	// models), stopped, starting (Bield started it, and it doesn't answer
+	// yet), error, or gone.
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 	// Stale says the machine's agent went quiet, so the runner may be gone.
@@ -3461,13 +3481,17 @@ type InferenceRunner struct {
 	Unit      string `json:"unit,omitempty" bield:"secret"`
 	UnitUser  string `json:"unitUser,omitempty" bield:"secret"`
 	Container string `json:"container,omitempty" bield:"secret"`
+	// Control is how Bield can start and stop it, or "" if it can't, for the
+	// ControlReason.
+	Control       InferenceControl `json:"control,omitempty" bield:"secret"`
+	ControlReason string           `json:"controlReason,omitempty" bield:"secret"`
 	// unknownKind says the agent reported a kind this Bield doesn't know, so
 	// the gateway never sends it a request.
 	unknownKind bool
 }
 
 // InferenceEvent is what happened to a runner last: found, needs its own
-// key, or went away.
+// key, went away, or started or stopped by Bield.
 type InferenceEvent struct {
 	Text string    `json:"text"`
 	At   time.Time `json:"at"`

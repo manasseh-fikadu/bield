@@ -207,6 +207,8 @@ func (h *handler) routes(rt *router) {
 	// its own on any machine, and the activity log keeps it.
 	rt.write("POST /api/devices/{id}/services/stop", h.serviceAction(control.Stop, "Stopped"))
 	rt.write("POST /api/devices/{id}/services/restart", h.serviceAction(control.Restart, "Restarted"))
+	rt.write("POST /api/devices/{id}/inference/{port}/start", h.runnerAction(true))
+	rt.write("POST /api/devices/{id}/inference/{port}/stop", h.runnerAction(false))
 	rt.write("POST /api/devices/{id}/processes/{pid}/stop", h.stopProcess)
 	// The file systems are for everyone, as Docker's overview is, and the
 	// folders in them for admins, as Files are. Both go over SSH.

@@ -350,6 +350,17 @@ func (c *Client) Inference(ctx context.Context, device string) (l api.InferenceL
 	return l, c.do(ctx, http.MethodGet, "/api/inference", q, nil, &l)
 }
 
+// InferenceAction starts or stops the model runner on a port of a device, if
+// it's a systemd service or a Docker container.
+func (c *Client) InferenceAction(ctx context.Context, device string, port int, action string) (r api.InferenceActionResult, err error) {
+	switch action {
+	case "start", "stop":
+	default:
+		return r, errors.New("a model runner can be started or stopped")
+	}
+	return r, c.do(ctx, http.MethodPost, devicePath(device, "/inference/"+strconv.Itoa(port)+"/"+action), nil, nil, &r)
+}
+
 // ChangeSettings changes the settings it names, and returns all of them.
 func (c *Client) ChangeSettings(ctx context.Context, in api.ChangeSettings) (s api.SettingsView, err error) {
 	return s, c.do(ctx, http.MethodPatch, "/api/settings", nil, in, &s)
