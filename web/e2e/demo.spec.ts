@@ -559,6 +559,11 @@ test('another site can frame the map if an admin allows it, and nothing else', a
 
 		await page.goto(`${site}/embed/map?theme=dark`);
 		await expect(map.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(map.locator('html')).not.toHaveAttribute('data-healthy');
+		const lamp = map.locator('a .bg-healthy').first();
+		await expect(lamp).toHaveCSS('background-color', 'rgb(221, 231, 243)');
+		await page.goto(`${site}/embed/map?theme=dark&healthy=green`);
+		await expect(lamp).toHaveCSS('background-color', 'rgb(108, 191, 126)');
 		await refused('/');
 		await refused('/terminal');
 	} finally {

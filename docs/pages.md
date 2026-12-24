@@ -23,6 +23,8 @@ The first time an admin opens Bield, the Overview sends them to the [first-run s
 
 In a narrow card the machines are a list, and in a wide one they're the map from the Overview. Clicking a machine opens it in Bield, in a new tab. The map is light or dark as the browser prefers. To pick one yourself, such as when Home Assistant has a theme of its own, add `?theme=light` or `?theme=dark` to the address.
 
+In the dark theme, healthy machines have a pale dot. To make it green, add `healthy=green` to the address, such as `https://bield.example.ts.net/embed/map?theme=dark&healthy=green`. In the light theme it's always green. **Healthy in green** in Bield's own menu doesn't change the map in a frame.
+
 If the card stays empty or says you can't view Bield:
 
 - **The device showing the dashboard has to be on the tailnet**, signed in as someone who can view Bield. A phone at home still needs Tailscale connected, even if it reaches Home Assistant without it. A device with a Tailscale tag, such as a wall tablet, belongs to no one, so Bield doesn't show it anything.

@@ -15,10 +15,13 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	// Off, the lamp stays. The map in another dashboard never changes.
 	$effect.pre(() => {
 		const root = document.documentElement;
-		const next = healthyAttribute(healthyGreen.value, page.route.id);
+		const next = healthyAttribute(
+			healthyGreen.value,
+			page.route.id,
+			page.url.searchParams.get('healthy')
+		);
 		if (next) {
 			root.dataset.healthy = next;
 		} else {

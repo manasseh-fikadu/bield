@@ -17,15 +17,24 @@ test('the green option points at the text green and skips the light theme', () =
 });
 
 test.each([
-	[false, null, null],
-	[false, undefined, null],
-	[false, '/', null],
-	[false, '/embed/map', null],
-	[true, null, 'green'],
-	[true, '/', 'green'],
-	[true, '/devices/[id]', 'green'],
-	[true, '/design', 'green'],
-	[true, '/embed/map', null]
-] as const)('data-healthy when enabled=%s on %s is %s', (enabled, routeId, want) => {
-	expect(healthyAttribute(enabled, routeId)).toBe(want);
-});
+	[false, null, null, null],
+	[false, undefined, null, null],
+	[false, '/', null, null],
+	[false, '/', 'green', null],
+	[true, null, null, 'green'],
+	[true, '/', null, 'green'],
+	[true, '/devices/[id]', null, 'green'],
+	[true, '/design', null, 'green'],
+	// The map in another dashboard goes by its address, not the switch.
+	[false, '/embed/map', null, null],
+	[true, '/embed/map', null, null],
+	[false, '/embed/map', 'green', 'green'],
+	[true, '/embed/map', 'green', 'green'],
+	[true, '/embed/map', '', null],
+	[true, '/embed/map', 'red', null]
+] as const)(
+	'data-healthy when enabled=%s on %s with ?healthy=%j is %s',
+	(enabled, routeId, param, want) => {
+		expect(healthyAttribute(enabled, routeId, param)).toBe(want);
+	}
+);
