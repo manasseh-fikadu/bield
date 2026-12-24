@@ -227,7 +227,7 @@
 				label="Extra ports for model runners"
 				hint="Its agent looks for runners at these ports too, besides the usual ones. Put commas between them."
 			>
-				<Input bind:value={ports} placeholder="9000, 9001" inputmode="numeric" />
+				<Input bind:value={ports} placeholder="9000, 9001" />
 			</Field>
 			{#if runnerPorts.problem}
 				<p class="text-[12.5px] text-red-fg" role="alert">{runnerPorts.problem}</p>
