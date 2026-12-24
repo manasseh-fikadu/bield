@@ -20,11 +20,23 @@ The agent asks the usual ports of these runners on `127.0.0.1` (or `::1`), plus 
 
 Ollama, LM Studio, vLLM, SGLang, llama.cpp's server, llamafile, llama-swap, LocalAI, text-generation-webui, TGI, Jan, KoboldCpp, Xinference, MLX LM, TabbyAPI, Aphrodite, LMDeploy, Docker Model Runner, NVIDIA NIM, MLC LLM and Lemonade.
 
-Another server that answers `GET /v1/models` the way OpenAI's API does shows up as **OpenAI-compatible**. It only asks GETs that change nothing and load no model, and it sends no key. A runner on a port it doesn't look at, under a process name it doesn't know, isn't found.
+Another server that answers `GET /v1/models` the way OpenAI's API does shows up as **OpenAI-compatible**. It only asks GETs that change nothing and load no model, and it sends no key. A runner on a port it doesn't look at, under a process name it doesn't know, isn't found until an admin [adds the port](#a-runner-on-another-port).
 
 Ollama, llama.cpp's server, vLLM, llama-swap, LocalAI, KoboldCpp and Docker Model Runner have been run for real. The others were worked out from their source code and docs, and [`agent/testdata/inference/README.md`](../agent/testdata/inference/README.md) has what was found for each.
 
 Bield leaves out what looks like a proxy to paid cloud APIs, such as LiteLLM, Open WebUI or AnythingLLM, by the name of its process, service or container. It never sends requests there.
+
+### A runner on another port
+
+The agent can miss a runner that listens on its own port and starts through a wrapper script. An admin can add the port: open the machine's page, choose **Edit**, and put it in **Extra ports for model runners**, with commas between ports. From the command line:
+
+```sh
+bield devices set desktop --runner-ports 9000,9001
+```
+
+A machine can have 10 extra ports. The agent hears of them with its next heartbeat, and treats them as it does the usual ones: it only asks GETs that change nothing, only on the machine's own loopback address, and with no key. It still leaves out proxies to paid cloud APIs.
+
+This needs agent 1.8.0 or newer. An older one ignores the ports, and the Inference page says which machines to update.
 
 ## The Inference page
 
