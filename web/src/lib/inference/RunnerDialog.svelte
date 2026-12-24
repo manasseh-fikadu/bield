@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import { mutate } from '#lib/api/client.js';
-	import type { InferenceActionResult } from '#lib/api/types.js';
+	import type { InferenceAction, InferenceActionResult } from '#lib/api/types.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -52,7 +52,8 @@
 			const { runner: r, action } = target;
 			const res = await mutate<InferenceActionResult>(
 				'POST',
-				`devices/${encodeURIComponent(r.device)}/inference/${r.port}/${action}`
+				`devices/${encodeURIComponent(r.device)}/inference/${r.port}/${action}`,
+				{ unit: r.unit, unitUser: r.unitUser, container: r.container } satisfies InferenceAction
 			);
 			toast(`${action === 'start' ? 'Started' : 'Stopped'} ${res.name} on ${r.deviceName}`);
 			if (shown === target) {

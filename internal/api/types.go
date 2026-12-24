@@ -3430,6 +3430,15 @@ const (
 	InferenceControlContainer InferenceControl = "container"
 )
 
+// InferenceAction is the body of POST /api/devices/{id}/inference/{port}/start
+// and /stop: what the runner on the port runs as, as in its InferenceRunner.
+// Bield refuses if something else is there by then.
+type InferenceAction struct {
+	Unit      string `json:"unit,omitempty"`
+	UnitUser  string `json:"unitUser,omitempty"`
+	Container string `json:"container,omitempty"`
+}
+
 // InferenceActionResult is the response to POST
 // /api/devices/{id}/inference/{port}/start and /stop.
 type InferenceActionResult struct {

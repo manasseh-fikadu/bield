@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -539,9 +540,13 @@ func TestRunnerAction_service(t *testing.T) {
 	if r := runnerOn(t, e.h, "laptop", 11434); r.Control != api.InferenceControlService || r.ControlReason != "" {
 		t.Errorf("a service = %+v, want it controlled as one", r)
 	}
+	units := map[int]string{
+		11434: `{"unit":"ollama.service"}`, 11500: `{"unit":"postgresql.service"}`, 11502: `{"container":"ollama"}`,
+		11600: `{"unit":"ollama.service","unitUser":"alice"}`,
+	}
 	act := func(device string, port int, action string, from netip.Addr) *httptest.ResponseRecorder {
 		t.Helper()
-		return send(t, e.h, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/%s", device, port, action), from, "")
+		return send(t, e.h, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/%s", device, port, action), from, cmp.Or(units[port], "{}"))
 	}
 	for _, tt := range []struct {
 		action, status, served, event string
@@ -603,6 +608,15 @@ func TestRunnerAction_service(t *testing.T) {
 		}
 	}
 
+	// Another runner took the port while the admin was asked.
+	for _, body := range []string{`{"unit":"vllm.service"}`, `{"unit":"ollama.service","unitUser":"bob"}`, `{"container":"ollama"}`, `{}`} {
+		before := len(m.commands())
+		rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/inference/11434/stop", laptopIP, body)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another runner is on port 11434") || len(m.commands()) != before {
+			t.Errorf("stop of %s = %d %s, want 409 and nothing run", body, rec.Code, rec.Body)
+		}
+	}
+
 	// A stop that fails leaves the runner as it was.
 	reportRunners(t, e.opts, "laptop", runsAs(11600, `"unit":"ollama.service","unitUser":"alice"`))
 	m.mu.Lock()
@@ -645,7 +659,7 @@ func TestRunnerAction_container(t *testing.T) {
 			t.Errorf("%s: a container = %+v, want it controlled as one", device, r)
 		}
 		for _, tt := range []struct{ action, status string }{{"stop", "stopped"}, {"start", "starting"}} {
-			rec := e.do(t, http.MethodPost, "/api/devices/"+device+"/inference/11434/"+tt.action, laptopIP)
+			rec := send(t, e.h, http.MethodPost, "/api/devices/"+device+"/inference/11434/"+tt.action, laptopIP, `{"container":"ollama"}`)
 			if rec.Code != http.StatusOK || engine.hit("POST /containers/ollama/"+tt.action) != 1 {
 				t.Fatalf("%s: %s = %d %s, want 200 from Docker", device, tt.action, rec.Code, rec.Body)
 			}
@@ -655,13 +669,13 @@ func TestRunnerAction_container(t *testing.T) {
 		}
 		for _, tt := range []struct {
 			port, want int
-			says       string
+			name, says string
 		}{
-			{8080, http.StatusConflict, "web on " + device + " doesn't look like a model runner"},
-			{8081, http.StatusNotFound, "No such container"},
-			{8082, http.StatusBadRequest, ""},
+			{8080, http.StatusConflict, "web", "web on " + device + " doesn't look like a model runner"},
+			{8081, http.StatusNotFound, "ghost", "No such container"},
+			{8082, http.StatusBadRequest, "../info", ""},
 		} {
-			rec := e.do(t, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/stop", device, tt.port), laptopIP)
+			rec := send(t, e.h, http.MethodPost, fmt.Sprintf("/api/devices/%s/inference/%d/stop", device, tt.port), laptopIP, fmt.Sprintf(`{"container":%q}`, tt.name))
 			if rec.Code != tt.want || !strings.Contains(errorOf(t, rec), tt.says) {
 				t.Errorf("%s: stop on port %d = %d %s, want %d saying %q", device, tt.port, rec.Code, rec.Body, tt.want, tt.says)
 			}
@@ -678,7 +692,7 @@ func TestRunnerAction_container(t *testing.T) {
 	r := inference.Runner{Port: 8081, Kind: "ollama", Status: inference.Up, Container: "ghost"}
 	reportRunners(t, e.opts, "laptop")
 	e.opts.Inference.Stopped("laptop", r, time.Now())
-	if rec := e.do(t, http.MethodPost, "/api/devices/laptop/inference/8081/start", laptopIP); rec.Code != http.StatusNotFound {
+	if rec := send(t, e.h, http.MethodPost, "/api/devices/laptop/inference/8081/start", laptopIP, `{"container":"ghost"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("start of a removed container = %d %s, want 404", rec.Code, rec.Body)
 	}
 	if r := runnerOn(t, e.h, "laptop", 8081); r.Status == "stopped" {

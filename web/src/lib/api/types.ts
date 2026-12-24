@@ -4837,6 +4837,16 @@ export const InferenceControlContainer = "container";
  */
 export type InferenceControl = typeof InferenceControlService | typeof InferenceControlContainer;
 /**
+ * InferenceAction is the body of POST /api/devices/{id}/inference/{port}/start
+ * and /stop: what the runner on the port runs as, as in its InferenceRunner.
+ * Bield refuses if something else is there by then.
+ */
+export interface InferenceAction {
+  unit?: string;
+  unitUser?: string;
+  container?: string;
+}
+/**
  * InferenceActionResult is the response to POST
  * /api/devices/{id}/inference/{port}/start and /stop.
  */

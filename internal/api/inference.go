@@ -231,6 +231,10 @@ func (h *handler) runnerAction(start bool) http.HandlerFunc {
 			refuse(http.StatusBadRequest, "a port is 1-65535")
 			return
 		}
+		var body InferenceAction
+		if !h.readJSON(w, r, &body) {
+			return
+		}
 		var run *inference.Runner
 		if h.findRunners(r) {
 			if v, ok := h.opts.Inference.Device(key, time.Now()); ok && !v.Stale {
@@ -244,6 +248,10 @@ func (h *handler) runnerAction(start bool) http.HandlerFunc {
 			return
 		}
 		label := inference.Labels[run.Kind]
+		if body != (InferenceAction{Unit: run.Unit, UnitUser: run.UnitUser, Container: run.Container}) {
+			refuse(http.StatusConflict, "Another runner is on port "+strconv.Itoa(port)+" of "+device+" now, so Bield didn't touch it")
+			return
+		}
 		if stopped := run.Status == inference.Stopped; start != stopped {
 			refuse(http.StatusConflict, label+" on "+device+map[bool]string{true: " is stopped already", false: " is running already"}[stopped])
 			return
