@@ -156,6 +156,14 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 	if r.temp > 0 {
 		metrics["temp"] = r.temp
 	}
+	var sensors, fans []map[string]any
+	for _, o := range s.Sensors {
+		sensors = append(sensors, map[string]any{"name": o.Name, "temp": o.Temp})
+	}
+	for _, o := range s.Fans {
+		fans = append(fans, map[string]any{"name": o.Name, "rpm": o.RPM})
+	}
+	metrics["sensors"], metrics["fans"] = sensors, fans
 	if m.battery {
 		metrics["battery"] = map[string]any{"pct": r.battery, "charging": r.charging, "onAc": r.charging || r.battery > 95}
 	}

@@ -329,12 +329,12 @@ func (d *Demo) metricsBucket(m *machine, step time.Duration, at time.Time) store
 		sum.rx, sum.tx, sum.temp, sum.battery = sum.rx+r.rx, sum.tx+r.tx, sum.temp+r.temp, sum.battery+r.battery
 	}
 	k := float64(samples)
-	mean := reading{cpu: sum.cpu / k, rx: sum.rx / k, tx: sum.tx / k}
+	mean := reading{cpu: sum.cpu / k, rx: sum.rx / k, tx: sum.tx / k, temp: sum.temp / k}
 	b := store.MetricsRollup{
 		DeviceID: historyID(m), Step: step, At: at, N: int(step / metricsEvery),
 		CPU: new(sum.cpu / k), Mem: new(sum.mem / k), Disk: new(sum.disk / k), Load1: new(sum.load[0] / k),
 		NetRx: new(sum.rx / k), NetTx: new(sum.tx / k), Disks: m.disksAt(at.Add(step / 2)),
-		Drives: m.drivesAt(at.Add(step/2), mean),
+		Drives: m.drivesAt(at.Add(step/2), mean), Sensors: m.sensorsAt(at.Add(step/2), mean),
 	}
 	if m.temp > 0 {
 		b.Temp = new(sum.temp / k)
@@ -350,7 +350,7 @@ func (d *Demo) metricsRow(m *machine, t time.Time) store.MetricsRow {
 	r := m.at(t, d.start)
 	row := store.MetricsRow{
 		DeviceID: historyID(m), At: t, CPU: &r.cpu, Mem: &r.mem, Disk: &r.disk, Load1: &r.load[0], NetRx: &r.rx, NetTx: &r.tx,
-		Disks: m.disksAt(t), Drives: m.drivesAt(t, r),
+		Disks: m.disksAt(t), Drives: m.drivesAt(t, r), Sensors: m.sensorsAt(t, r),
 	}
 	if r.temp > 0 {
 		row.Temp = &r.temp

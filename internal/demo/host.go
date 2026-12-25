@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/store"
 )
 
 // Host stands in for hostmetrics.Collector in a demo: it measures the machine
@@ -111,6 +112,13 @@ func (d *Demo) sample(m *machine, r reading, now time.Time) hostmetrics.Sample {
 	}
 	if r.temp > 0 {
 		s.Temp = &r.temp
+	}
+	for _, v := range m.sensorsAt(now, r) {
+		if v.Kind == store.SensorFan {
+			s.Fans = append(s.Fans, hostmetrics.Fan{Name: v.Sensor, RPM: v.Value})
+		} else {
+			s.Sensors = append(s.Sensors, hostmetrics.Sensor{Name: v.Sensor, Temp: v.Value})
+		}
 	}
 	return s
 }

@@ -589,6 +589,12 @@ func metricsRow(id string, s hostmetrics.Sample, b *agents.Battery) store.Metric
 	for _, d := range s.Drives {
 		row.Drives = append(row.Drives, store.DriveIO{Drive: d.Name, Read: d.Read, Write: d.Write})
 	}
+	for _, v := range s.Sensors {
+		row.Sensors = append(row.Sensors, store.SensorValue{Kind: store.SensorTemp, Sensor: v.Name, Value: v.Temp})
+	}
+	for _, v := range s.Fans {
+		row.Sensors = append(row.Sensors, store.SensorValue{Kind: store.SensorFan, Sensor: v.Name, Value: v.RPM})
+	}
 	if s.Load != nil {
 		row.Load1 = new(s.Load[0])
 	}

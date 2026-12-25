@@ -1011,8 +1011,13 @@ type Metrics struct {
 	// NetRx and NetTx are bytes per second received and sent lately.
 	NetRx *float64 `json:"netRx,omitempty"`
 	NetTx *float64 `json:"netTx,omitempty"`
-	// Temp is the hottest sensor, in degrees Celsius.
+	// Temp is how hot the CPU is, or another part if no sensor says, in
+	// degrees Celsius.
 	Temp *float64 `json:"temp,omitempty"`
+	// Sensors are a Linux machine's temperature sensors, and Fans its fans, by
+	// name. They need agent 1.9.0.
+	Sensors []SensorTemp `json:"sensors,omitempty"`
+	Fans    []FanSpeed   `json:"fans,omitempty"`
 	// Battery is missing if the machine has none.
 	Battery *Battery `json:"battery,omitempty"`
 	// Uptime is how long since the machine booted, in seconds.
@@ -1050,6 +1055,23 @@ type DriveIO struct {
 	Name  string  `json:"name"`
 	Read  float64 `json:"read"`
 	Write float64 `json:"write"`
+}
+
+// SensorTemp is how hot one of a machine's temperature sensors is.
+type SensorTemp struct {
+	// Name says what it measures: CPU, a drive such as nvme0, or the driver of
+	// its chip, and then the sensor's own label if it has one.
+	Name string `json:"name"`
+	// Temp is in degrees Celsius.
+	Temp float64 `json:"temp"`
+}
+
+// FanSpeed is how fast one of a machine's fans turns.
+type FanSpeed struct {
+	// Name is as in SensorTemp, such as "nct6798 fan2".
+	Name string `json:"name"`
+	// RPM is in turns a minute, and 0 if the fan stopped.
+	RPM float64 `json:"rpm"`
 }
 
 // DeviceInfo is what a machine is.
@@ -1158,6 +1180,10 @@ type DeviceHistory struct {
 	// Drives are the average bytes per second read from and written to the
 	// device's drives, by name.
 	Drives []DriveHistory `json:"drives"`
+	// Sensors are the average temperatures of the device's sensors, and Fans
+	// the average speeds of its fans, by name.
+	Sensors []SensorHistory `json:"sensors"`
+	Fans    []FanHistory    `json:"fans"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`
@@ -1183,6 +1209,21 @@ type DriveHistory struct {
 	Name  string  `json:"name"`
 	Read  []Point `json:"read"`
 	Write []Point `json:"write"`
+}
+
+// SensorHistory is a sensor's temperature, for each step in which the device
+// reported it.
+type SensorHistory struct {
+	// Name is as in SensorTemp.
+	Name string  `json:"name"`
+	Temp []Point `json:"temp"`
+}
+
+// FanHistory is a fan's speed, for each step in which the device reported it.
+type FanHistory struct {
+	// Name is as in FanSpeed.
+	Name string  `json:"name"`
+	RPM  []Point `json:"rpm"`
 }
 
 // Point is a value at a time.

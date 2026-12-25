@@ -168,6 +168,26 @@ test('a device page shows every disk and its history', async ({ page }) => {
 	expect(problems).toEqual([]);
 });
 
+test('a device page shows its temperature sensors and fans', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const main = page.getByRole('main');
+	await expect(main.getByRole('heading', { name: 'Sensors', exact: true })).toBeVisible();
+	for (const name of ['CPU Package id 0', 'nvme0', 'nct6798 SYSTIN']) {
+		await expect(main.locator('dl > div', { hasText: name }).getByText(/^\d+°C$/)).toBeVisible();
+	}
+	await expect(
+		main.locator('dl > div', { hasText: 'nct6798 fan2' }).getByText(/^\d+ rpm$/)
+	).toBeVisible();
+
+	await expect(main.getByRole('slider', { name: /^Temperature, CPU, over/ })).toBeVisible();
+	await main.getByLabel('Temperature to show').selectOption('sda');
+	await expect(main.getByRole('slider', { name: /^Temperature, sda, over/ })).toBeVisible();
+	await expect(main.getByRole('slider', { name: /^Fan, nct6798 fan1, over/ })).toBeVisible();
+	expect(problems).toEqual([]);
+});
+
 test('the AI usage page adds up what the AI tools used, and a device has a card', async ({
 	page
 }) => {

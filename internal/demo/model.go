@@ -2,6 +2,7 @@ package demo
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -56,6 +57,36 @@ func (m *machine) drivesAt(t time.Time, r reading) []store.DriveIO {
 		read := (0.5*r.tx + 12e3*r.cpu) * math.Max(0.05, 1+0.8*wave(m.seed(30+uint64(i)), t, 15*time.Minute))
 		write := (0.7*r.rx + 20e3*r.cpu) * math.Max(0.05, 1+0.5*wave(m.seed(40+uint64(i)), t, 9*time.Minute))
 		out = append(out, store.DriveIO{Drive: name, Read: share * read, Write: share * write})
+	}
+	return out
+}
+
+// sensorsAt returns what the temperature sensors and fans of a Linux machine
+// say at t, when it is doing r. The fans follow the CPU, and the drives barely.
+func (m *machine) sensorsAt(t time.Time, r reading) []store.SensorValue {
+	if r.temp <= 0 || m.os != "linux" {
+		return nil
+	}
+	temp := func(name string, v float64) store.SensorValue {
+		return store.SensorValue{Kind: store.SensorTemp, Sensor: name, Value: math.Round(v*10) / 10}
+	}
+	cpu := "CPU Package id 0"
+	if m.arch == "aarch64" {
+		cpu = "CPU"
+	}
+	out := []store.SensorValue{temp(cpu, r.temp)}
+	for i, name := range m.drives {
+		if nvme, _, ok := strings.Cut(name, "n1"); ok {
+			name = nvme
+		}
+		out = append(out, temp(name, 34+2*float64(i)+0.03*r.cpu+1.5*wave(m.seed(50+uint64(i)), t, 50*time.Minute)))
+	}
+	for i, name := range m.fans {
+		rpm := (700 + 250*float64(i) + 9*r.cpu) * (1 + 0.02*wave(m.seed(60+uint64(i)), t, 6*time.Minute))
+		out = append(out, store.SensorValue{Kind: store.SensorFan, Sensor: name, Value: math.Round(rpm)})
+	}
+	if len(m.fans) > 0 {
+		out = append(out, temp("nct6798 SYSTIN", 31+0.05*r.cpu+wave(m.seed(70), t, 2*time.Hour)))
 	}
 	return out
 }

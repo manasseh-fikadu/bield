@@ -543,6 +543,18 @@
 				<p class="px-4 py-4 text-[13px] text-fg-faint">No system details without the agent.</p>
 			{/if}
 		</Card>
+		{#if show.stats && (m?.sensors || m?.fans)}
+			<Card title="Sensors">
+				<dl class={['max-h-80 overflow-y-auto', stale(device) && 'opacity-60']}>
+					{#each m.sensors ?? [] as s (s.name)}
+						<DataRow label={s.name}>{s.temp.toFixed(0)}°C</DataRow>
+					{/each}
+					{#each m.fans ?? [] as f (f.name)}
+						<DataRow label={f.name}>{f.rpm.toFixed(0)} rpm</DataRow>
+					{/each}
+				</dl>
+			</Card>
+		{/if}
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />

@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperature and battery over time",
+			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -225,6 +225,15 @@ func runDeviceShow(c *Call) error {
 			for _, o := range m.Drives {
 				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
 			}
+			if m.Temp != nil && len(m.Sensors) == 0 {
+				v.Field("Temperature", num(m.Temp, "°C"))
+			}
+			for _, o := range m.Sensors {
+				v.Field("Temperature "+o.Name, num(&o.Temp, "°C"))
+			}
+			for _, o := range m.Fans {
+				v.Field("Fan "+o.Name, num(&o.RPM, "rpm"))
+			}
 			if m.Uptime > 0 {
 				v.Field("Uptime", age(time.Duration(m.Uptime)*time.Second))
 			}
@@ -314,6 +323,8 @@ func num(f *float64, unit string) string {
 		return bytesLabel(uint64(max(*f, 0))) + "/s"
 	case "%":
 		return fmt.Sprintf("%.0f%%", *f)
+	case "rpm":
+		return fmt.Sprintf("%.0f rpm", *f)
 	case "":
 		return fmt.Sprintf("%.2f", *f)
 	}
@@ -349,7 +360,14 @@ func runDeviceHistory(c *Call) error {
 		}
 		series = append(series, summarize("Load", "", h.Load),
 			summarize("Received", "B/s", h.NetRx), summarize("Sent", "B/s", h.NetTx), summarize("Latency", "ms", h.RTT),
-			summarize("Temperature", "°C", h.Temp), summarize("Battery", "%", h.Battery))
+			summarize("Temperature", "°C", h.Temp))
+		for _, o := range h.Sensors {
+			series = append(series, summarize("Temperature "+o.Name, "°C", o.Temp))
+		}
+		for _, o := range h.Fans {
+			series = append(series, summarize("Fan "+o.Name, "rpm", o.RPM))
+		}
+		series = append(series, summarize("Battery", "%", h.Battery))
 		for _, s := range series {
 			if s.Points == 0 {
 				t.Row(s.Name, "-", "-", "-", "-")
