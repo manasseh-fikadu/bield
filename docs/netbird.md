@@ -130,7 +130,7 @@ NetBird doesn't issue certificates for its names, so by default Bield serves pla
 - copying from the terminal with Ctrl+Shift+C
 - decoding H.264 video, which [KDE desktops on Wayland](desktop.md#wayland) need and GNOME ones look best with
 
-To get them back, [use a certificate of your own](tailscale.md#use-your-own-certificate) for the machine's NetBird name. Set `BIELD_TLS_CERT_FILE` and `BIELD_TLS_KEY_FILE`.
+To get them back, [use a certificate of your own](tailscale.md#use-your-own-certificate) for the machine's NetBird name. Set `BIELD_TLS_CERT_FILE` and `BIELD_TLS_KEY_FILE`. Agents that enrolled before that keep sending to the `http://` address and stop reporting, so change `SERVER_URL` in their settings to the `https://` one, or enroll them again.
 
 ## What differs from Tailscale
 
@@ -163,7 +163,7 @@ Bield reads the lists of peers and users about twice a minute, however many peop
 
 It was tried against NetBird 0.86.0 on a server of its own: with a service user's auditor token, people who signed in, machines that joined with a setup key, direct and relayed paths, an agent, OpenID Connect sign-in over HTTPS, a policy that cuts a machine off, and the server going away and coming back.
 
-It was tried on NetBird Cloud as well, with NetBird 0.86.0: with an auditor token, someone who signed in with Google, machines that joined with a setup key, direct and relayed paths, IPv4 and IPv6, a machine that NetBird had put to sleep, a wrong token, and the management API going away and coming back.
+It was tried on NetBird Cloud as well, with NetBird 0.85.2 and 0.86.0: with an auditor token, someone who signed in with Google, machines that joined with a setup key, direct and relayed paths, IPv4 and IPv6, a machine that NetBird had put to sleep, a wrong token, and the management API going away and coming back. So were the install script on Debian 13, with an upgrade and a restart of the machine, an agent, and OpenID Connect sign-in.
 
 ## When something's wrong
 
