@@ -403,6 +403,15 @@ function login(act: Act) {
 	stagger(act, [...act.content.querySelectorAll('li')], sweep, [0, 1]);
 }
 
+/** The numbers light together, then each quote's source as the line reaches it. */
+function press(act: Act) {
+	copy(act);
+	dressStop(act);
+	for (const el of act.content.querySelectorAll('dl > div, figcaption')) {
+		scrub(el, light, reached(act, el), settle);
+	}
+}
+
 /** The window comes up, and the commands print in it. */
 function install(act: Act) {
 	copy(act);
@@ -430,6 +439,7 @@ const sceneOf: Record<string, (act: Act) => void> = {
 	shell,
 	alerts,
 	login,
+	press,
 	install,
 	cloud
 };

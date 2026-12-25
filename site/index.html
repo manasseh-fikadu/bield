@@ -66,7 +66,7 @@
 							>Bield</span
 						>
 					</a>
-					<div class="flex items-center gap-7 text-[14px] leading-5 text-fg-muted">
+					<div class="flex items-center gap-4 text-[14px] leading-5 text-fg-muted sm:gap-7">
 						<a href="docs/" class="transition-colors hover:text-fg">Docs</a>
 						<a href="pricing/" class="transition-colors hover:text-fg">Pricing</a>
 						<a href="changelog/" class="transition-colors hover:text-fg">Changelog</a>
@@ -78,6 +78,7 @@
 								<use href="#github" />
 							</svg>
 							<span class="max-sm:sr-only">GitHub</span>
+							<!-- @stars -->
 						</a>
 					</div>
 				</nav>
@@ -429,6 +430,66 @@
 										has the full threat model.
 									</li>
 								</ul>
+							</div>
+						</div>
+					</section>
+
+					<section class="flex gap-10 px-5 lg:px-20" aria-labelledby="press">
+						<div class="hidden w-6 shrink-0 flex-col items-center lg:flex" aria-hidden="true">
+							<span
+								class="relative mt-23 size-3 rounded-full border-2 border-track bg-ground transition-[background-color,border-color,box-shadow] duration-200 data-lit:border-lamp data-lit:bg-lamp data-lit:shadow-[0_0_16px_2px_rgb(221_231_243/0.5)] xl:mt-44"
+								data-stop
+							></span>
+						</div>
+						<div class="flex min-w-0 flex-1 flex-col gap-10 pt-20 xl:gap-14 xl:pt-40">
+							<div
+								class="flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between xl:gap-16"
+							>
+								<h2
+									id="press"
+									class="text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:text-[44px] xl:leading-12"
+								>
+									What people say about it.
+								</h2>
+								<!-- @numbers -->
+							</div>
+							<div class="grid gap-10 lg:grid-cols-2 lg:gap-12 xl:gap-20">
+								<figure class="flex flex-col gap-5 border-t border-line pt-6">
+									<blockquote
+										cite="https://www.xda-developers.com/replaced-tailscales-admin-console-free-open-source-dashboard/"
+									>
+										<p class="text-[20px] leading-7.5 tracking-[-0.01em] text-fg">
+											“Where Bield differs is the fact that it brings all of these disconnected
+											functions into one single interface. And it does it surprisingly well.”
+										</p>
+									</blockquote>
+									<figcaption class="text-[14px] leading-5.5 text-fg-faint">
+										Dhruv Bhutani,
+										<a
+											href="https://www.xda-developers.com/replaced-tailscales-admin-console-free-open-source-dashboard/"
+											class="text-fg-muted underline decoration-track underline-offset-2 transition-colors hover:text-fg"
+											>XDA Developers</a
+										>
+									</figcaption>
+								</figure>
+								<figure class="flex flex-col gap-5 border-t border-line pt-6">
+									<blockquote
+										cite="https://korben.info/en/bield-manage-tailscale-headscale-machines.html"
+									>
+										<p class="text-[20px] leading-7.5 tracking-[-0.01em] text-fg">
+											“This page is therefore your single entry point that gathers everything and
+											from which you can take action.”
+										</p>
+									</blockquote>
+									<figcaption class="text-[14px] leading-5.5 text-fg-faint">
+										Korben,
+										<a
+											href="https://korben.info/en/bield-manage-tailscale-headscale-machines.html"
+											class="text-fg-muted underline decoration-track underline-offset-2 transition-colors hover:text-fg"
+											>korben.info</a
+										>, translated from French
+									</figcaption>
+								</figure>
 							</div>
 						</div>
 					</section>
