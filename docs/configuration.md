@@ -75,6 +75,8 @@ Only members of `/operators` can sign in with this configuration. To give anothe
 | `BIELD_MCP_ENABLED` | Enable [Streamable HTTP](mcp.md#streamable-http) on `/mcp` with `BIELD_AUTH_MODE=oidc` or `both`. Requires an OAuth access token. Defaults to `false`. |
 | `BIELD_MCP_ALLOW_CHANGES` | Offer admin tools to admins with both `bield:read` and `bield:write`. Requires `BIELD_MCP_ENABLED`. Defaults to `false`. |
 
+There's a step-by-step guide for [Tinyauth](tinyauth.md).
+
 Match group names exactly, including case and any leading slash. Subjects are the issuer's `sub` values. Email addresses and tailnet ownership never grant an OIDC role. Make sure the provider includes the configured groups in ID tokens at sign-in and renewal.
 
 Bield still joins the tailnet. If your proxy connects to Bield's tailnet port, use `oidc`. With `both`, people behind that proxy could sign in as the owner of the proxy machine. To keep Tailscale sign-in for direct connections, point the proxy at the [extra HTTP listener](#a-reverse-proxy-outside-the-tailnet) instead. Keep the setup page private.

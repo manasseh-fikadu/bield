@@ -10,6 +10,7 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [Bield in Docker](docker.md) | Compose files, data, the Docker socket, measuring the host |
 | [Bield and Tailscale](tailscale.md) | Embedded and host mode, HTTPS, the tailnet policy, signing in, admins and viewers |
 | [Bield and Headscale](headscale.md) | Running Bield against a Headscale server |
+| [Sign in with Tinyauth](tinyauth.md) | Tinyauth as the OpenID Connect provider: the client, roles, sessions |
 | [Demo mode](demo.md) | A made-up tailnet to try Bield without one |
 
 ## Use it
