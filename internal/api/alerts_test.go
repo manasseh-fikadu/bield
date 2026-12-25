@@ -288,6 +288,64 @@ func TestFeed_alertsOpenAndResolve(t *testing.T) {
 	})
 }
 
+// Each disk has an alert of its own, which resolves when that disk is cleaned
+// up or unplugged.
+func TestFeed_otherDisks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := checksStore(t)
+		synctest.Wait()
+		status := &tailnet.Status{
+			State: tailnet.StateRunning,
+			Self:  tailnet.Device{ID: "bield", HostName: "bield", Online: true},
+			Peers: []tailnet.Device{{ID: "laptop", HostName: "laptop", Online: true}},
+		}
+		reg := agents.NewRegistry(st, nil)
+		feed := api.NewFeed(api.FeedOptions{
+			Tailnet: func() tailnet.Snapshot { return tailnet.Snapshot{Status: status, StatusAt: time.Now()} },
+			Agents:  reg, Alerts: alerts.NewEngine(st, nil), Store: st,
+		})
+		go feed.Run(t.Context())
+		// beat reports the machine's disks for a while, and returns its state then.
+		beat := func(metrics string, wait time.Duration) api.Device {
+			t.Helper()
+			var hb agents.Heartbeat
+			if err := json.Unmarshal([]byte(`{"v":1,"metrics":`+metrics+`}`), &hb); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(15 * time.Second) {
+				if _, err := reg.Record(t.Context(), "laptop", hb, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, d := range feed.Latest().Devices {
+				if d.ID == "laptop" {
+					return d
+				}
+			}
+			t.Fatal("the laptop is gone")
+			return api.Device{}
+		}
+
+		d := beat(`{"diskUsed":10,"diskTotal":100,"disks":[{"mount":"/data","used":91,"total":100},{"mount":"/mnt/backup","used":97,"total":100},{"mount":"/srv","used":20,"total":100}]}`, time.Minute)
+		if want := []api.MountedDisk{{Mount: "/data", Used: 91, Total: 100}, {Mount: "/mnt/backup", Used: 97, Total: 100}, {Mount: "/srv", Used: 20, Total: 100}}; !slices.Equal(d.Metrics.Disks, want) {
+			t.Errorf("disks = %+v, want %+v", d.Metrics.Disks, want)
+		}
+		if d.Status != api.StatusAttention || d.StatusReason != "Disk /data 91% full · Disk /mnt/backup 97% full" {
+			t.Errorf("status = %s, %q, want it to name both full disks", d.Status, d.StatusReason)
+		}
+		want := []string{"critical: Disk /mnt/backup 97% full on laptop", "warning: Disk /data 91% full on laptop"}
+		if got := alertSummary(feed.Latest().Alerts); !slices.Equal(got, want) {
+			t.Fatalf("alerts = %q, want %q", got, want)
+		}
+
+		// /data was cleaned up, and the backup disk was unplugged.
+		d = beat(`{"diskUsed":10,"diskTotal":100,"disks":[{"mount":"/data","used":40,"total":100}]}`, 2*time.Minute)
+		if got := alertSummary(feed.Latest().Alerts); len(got) != 0 || d.Status != api.StatusOnline {
+			t.Errorf("after the cleanup, alerts = %q and the status is %s, %q, want none and online", got, d.Status, d.StatusReason)
+		}
+	})
+}
+
 // A device's metric alerts wait for its agent while it's stopped, and
 // resolve once the agent is revoked, since nothing measures the device then.
 func TestFeed_metricAlertsAfterRevoke(t *testing.T) {

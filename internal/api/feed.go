@@ -581,6 +581,11 @@ func metricsRow(id string, s hostmetrics.Sample, b *agents.Battery) store.Metric
 			row.Disk = &pct
 		}
 	}
+	for _, d := range s.Disks {
+		if pct, ok := percent(&Usage{Used: d.Used, Total: d.Total}); ok {
+			row.Disks = append(row.Disks, store.DiskUse{Mount: d.Mount, Used: pct})
+		}
+	}
 	if s.Load != nil {
 		row.Load1 = new(s.Load[0])
 	}

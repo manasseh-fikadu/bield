@@ -96,6 +96,12 @@ func (d *Demo) sample(m *machine, r reading, now time.Time) hostmetrics.Sample {
 		NetTx:  &r.tx,
 		Uptime: m.uptime + now.Sub(d.start),
 	}
+	for i, u := range m.disksAt(now) {
+		size := uint64(m.disks[i].gb * gib)
+		s.Disks = append(s.Disks, hostmetrics.Disk{
+			Mount: u.Mount, Used: uint64(float64(size) * u.Used / 100), Total: size,
+		})
+	}
 	if m.swapGB > 0 {
 		swap := uint64(m.swapGB * gib)
 		s.Swap = &hostmetrics.Usage{Used: uint64(float64(swap) * clamp((r.mem-70)/30, 0, 0.6)), Total: swap}

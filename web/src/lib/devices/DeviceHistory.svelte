@@ -1,6 +1,6 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
-	network, its round trip from the hub, and its disk, load, temperature and
+	network, its round trip from the hub, and its disks, load, temperature and
 	battery if it reports them. Pointing at the first says what
 	was running then, if Bield measures the machine. It loads again every
 	minute.
@@ -277,6 +277,9 @@
 				</div>
 			{/if}
 			{@render small('Disk', 'Disk', h.disk, percent, 100)}
+			{#each h.disks as d (d.mount)}
+				{@render small(`Disk ${d.mount}`, `Disk ${d.mount}`, d.used, percent, 100)}
+			{/each}
 			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
 			{@render small('Temperature', 'Temperature', h.temp, (v) => `${v.toFixed(0)}°C`)}
 			{@render small('Battery', 'Battery', h.battery, percent, 100)}

@@ -1,7 +1,8 @@
 <!--
 	A device's file systems and how full they are, read with df over SSH.
-	Admins can open one to see which folders fill it. It shows nothing for a
-	machine Bield can't read, and tells an admin to set up SSH there.
+	Admins can open one to see which folders fill it. For a machine Bield can't
+	read, it shows the disks the machine reports, if there's more than one, and
+	tells an admin to set up SSH.
 -->
 <script lang="ts">
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -29,8 +30,14 @@
 	const deviceId = $derived(device.id);
 	const admin = $derived(isAdmin(page.data.me));
 	// Only admins get device.ssh, so viewers ask, and see nothing if Bield
-	// can't read the machine. A demo has no disks to read.
-	const ask = $derived(!live.demo && (!admin || sshReady(device.ssh)));
+	// can't read the machine. A demo has no disks to read, and Bield reads
+	// them with sh scripts, which Windows doesn't run.
+	const windows = $derived(device.os.toLowerCase() === 'windows');
+	const ask = $derived(!live.demo && !windows && (!admin || sshReady(device.ssh)));
+
+	const fileSystems = $derived(data?.fileSystems.length ? data.fileSystems : reported(device));
+	/** Whether an admin can open a disk, which takes SSH too. */
+	const opens = $derived(admin && !!data?.fileSystems.length);
 
 	$effect(() => {
 		const id = deviceId;
@@ -56,6 +63,25 @@
 			clearInterval(timer);
 		};
 	});
+
+	/** The disks in a device's metrics, or none if it only has the one its Disk tile shows. */
+	function reported(d: Device): DiskFileSystem[] {
+		const m = d.metrics;
+		if (!m?.disks?.length) {
+			return [];
+		}
+		const main = m.disk ? [{ mount: windows ? 'System drive' : '/', ...m.disk }] : [];
+		return [...main, ...m.disks].map(({ mount, used, total }) => ({
+			mount,
+			device: '',
+			type: '',
+			size: total,
+			used,
+			free: total - used,
+			inodes: 0,
+			inodesUsed: 0
+		}));
+	}
 
 	function show(fs: DiskFileSystem) {
 		picked = fs.mount;
@@ -93,18 +119,24 @@
 		{inodes === null ? '—' : percent(inodes)}
 	</span>
 	<span class="flex justify-end text-fg-faint">
-		{#if admin}<ChevronRight class="size-4" />{/if}
+		{#if opens}<ChevronRight class="size-4" />{/if}
 	</span>
 {/snippet}
 
-{#if data && data.fileSystems.length > 0}
+{#if fileSystems.length > 0}
 	{@const grid =
 		'grid grid-cols-[minmax(0,1fr)_48px_72px_20px] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_48px_150px_80px_56px_20px]'}
 	<section class="border-t border-line" aria-label="Disks">
 		<header class="flex h-12 items-center justify-between px-4 sm:px-6">
 			<h2 class="text-[13px] leading-5 font-medium text-fg">Disks</h2>
-			{#if admin}
+			{#if opens}
 				<span class="text-[12px] leading-4 text-fg-faint">Open one to see what fills it</span>
+			{:else if admin && device.ssh && !windows && !live.demo && !sshReady(device.ssh)}
+				<span class="text-[12px] leading-4 text-fg-faint">
+					<a href="#ssh" class="text-fg-muted underline underline-offset-4 hover:text-fg">
+						Set up SSH access
+					</a> to see what fills them
+				</span>
 			{/if}
 		</header>
 		<div
@@ -117,8 +149,8 @@
 			<span class="text-right max-sm:hidden">Inodes</span>
 			<span></span>
 		</div>
-		{#each data.fileSystems as fs (fs.mount)}
-			{#if admin}
+		{#each fileSystems as fs (fs.mount)}
+			{#if opens}
 				<button
 					type="button"
 					class={[
@@ -137,7 +169,7 @@
 			{/if}
 		{/each}
 	</section>
-{:else if admin && !sshReady(device.ssh) && device.ssh}
+{:else if admin && !windows && !sshReady(device.ssh) && device.ssh}
 	<section class="border-t border-line px-4 py-3 sm:px-6" aria-label="Disks">
 		<p class="text-[12.5px] text-fg-subtle">
 			<span class="font-medium text-fg">Disks</span> · Bield reads a machine's disks over SSH.

@@ -3,6 +3,8 @@ package demo
 import (
 	"math"
 	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/store"
 )
 
 // A reading is what a machine was doing at one moment. All of its values
@@ -24,6 +26,17 @@ type reading struct {
 // seed returns a number that tells the machine's noise from the others'.
 func (m *machine) seed(salt uint64) uint64 {
 	return mix(uint64(m.index)*7919 + salt) //nolint:gosec // G115: a machine number is small.
+}
+
+// disksAt returns how full the machine's other disks are at t. They fill and
+// empty by a few percent, over days.
+func (m *machine) disksAt(t time.Time) []store.DiskUse {
+	var out []store.DiskUse
+	for i, d := range m.disks {
+		used := d.used + 2*wave(m.seed(20+uint64(i)), t, 30*time.Hour)
+		out = append(out, store.DiskUse{Mount: d.mount, Used: clamp(used, 1, 99.5)})
+	}
+	return out
 }
 
 // at works out what the machine is doing at t. start is when the demo

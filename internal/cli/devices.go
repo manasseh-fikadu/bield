@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, disk, load, network, latency, temperature and battery over time",
+			Summary: "show a device's CPU, memory, disks, load, network, latency, temperature and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -219,6 +219,9 @@ func runDeviceShow(c *Call) error {
 			if m.Disk != nil {
 				v.Field("Disk", fmt.Sprintf("%s of %s (%s)", bytesLabel(m.Disk.Used), bytesLabel(m.Disk.Total), share(m.Disk.Used, m.Disk.Total)))
 			}
+			for _, o := range m.Disks {
+				v.Field("Disk "+o.Mount, fmt.Sprintf("%s of %s (%s)", bytesLabel(o.Used), bytesLabel(o.Total), share(o.Used, o.Total)))
+			}
 			if m.Uptime > 0 {
 				v.Field("Uptime", age(time.Duration(m.Uptime)*time.Second))
 			}
@@ -334,12 +337,14 @@ func runDeviceHistory(c *Call) error {
 	return c.Print(h, func(v *View) {
 		v.Printf("%s, %s to %s\n\n", v.Paint(bold, d.Name), clock(h.From), clock(h.To))
 		t := v.Table("METRIC", "LATEST", "MIN", "AVG", "MAX")
-		for _, s := range []seriesSummary{
-			summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory),
-			summarize("Disk", "%", h.Disk), summarize("Load", "", h.Load),
+		series := []seriesSummary{summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory), summarize("Disk", "%", h.Disk)}
+		for _, o := range h.Disks {
+			series = append(series, summarize("Disk "+o.Mount, "%", o.Used))
+		}
+		series = append(series, summarize("Load", "", h.Load),
 			summarize("Received", "B/s", h.NetRx), summarize("Sent", "B/s", h.NetTx), summarize("Latency", "ms", h.RTT),
-			summarize("Temperature", "°C", h.Temp), summarize("Battery", "%", h.Battery),
-		} {
+			summarize("Temperature", "°C", h.Temp), summarize("Battery", "%", h.Battery))
+		for _, s := range series {
 			if s.Points == 0 {
 				t.Row(s.Name, "-", "-", "-", "-")
 				continue

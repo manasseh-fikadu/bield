@@ -8,9 +8,20 @@ The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends 
 
 ## What you get
 
-With an agent, a machine's page shows its CPU, memory, swap, disk, network traffic, temperature, battery, load, uptime and process count, with history charts of CPU, memory, disk, network, load, temperature and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disk, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
+With an agent, a machine's page shows its CPU, memory, swap, disks, network traffic, temperature, battery, load, uptime and process count, with history charts of CPU, memory, each disk, network, load, temperature and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
 
 Bield doesn't need an agent for the machine it runs on. On Linux it measures that machine itself, and the Agents page lists it as **Built in**. If Bield runs on a Mac, it can't measure that machine, so install the agent on it like any other.
+
+### Which disks
+
+The main disk is the one that holds `/`, or the Windows system drive. From 1.9.0 the agent reports the machine's other disks too, up to 32, each by where it's mounted, such as `/data`, `/Volumes/Photos` or `D:`. A disk that's mounted in several places counts once, and so does a ZFS pool, whatever datasets it has. The agent leaves out:
+
+- Network shares, such as NFS and SMB, and FUSE mounts such as `sshfs` and `mergerfs`. The disks under a `mergerfs` pool do count.
+- Read-only disks, such as a DVD or a snap, since they're always full.
+- The EFI partition, the mounts of Docker, Podman and Kubernetes, and what isn't on a disk, such as `tmpfs`.
+- On a Mac, Time Machine's disks, which fill up on purpose. On Windows, a removable drive, a drive with no letter, and one that BitLocker has locked.
+
+Bield picks the disks of its own machine the same way. Its systemd service can't see into home directories, so a separate disk for `/home` doesn't show there.
 
 ## What it sends
 

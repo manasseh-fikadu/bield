@@ -1000,8 +1000,11 @@ type Metrics struct {
 	Procs  int    `json:"procs,omitempty"`
 	Memory *Usage `json:"memory,omitempty"`
 	Swap   *Usage `json:"swap,omitempty"`
-	// Disk is the file system that holds /.
+	// Disk is the file system that holds /, or the Windows system drive.
 	Disk *Usage `json:"disk,omitempty"`
+	// Disks are the machine's other disks, by mount point: not read-only
+	// ones or network shares. They need agent 1.9.0.
+	Disks []MountedDisk `json:"disks,omitempty"`
 	// NetRx and NetTx are bytes per second received and sent lately.
 	NetRx *float64 `json:"netRx,omitempty"`
 	NetTx *float64 `json:"netTx,omitempty"`
@@ -1023,6 +1026,15 @@ type Battery struct {
 
 // Usage is how much of something is used, in bytes.
 type Usage struct {
+	Used  uint64 `json:"used"`
+	Total uint64 `json:"total"`
+}
+
+// MountedDisk is a disk of a machine other than the one that holds /, and how
+// much of it is used, in bytes.
+type MountedDisk struct {
+	// Mount is where it's mounted, such as /data or D:.
+	Mount string `json:"mount"`
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
 }
@@ -1127,6 +1139,9 @@ type DeviceHistory struct {
 	Load    []Point `json:"load"`
 	Temp    []Point `json:"temp"`
 	Battery []Point `json:"battery"`
+	// Disks are the average percentages used of the device's other disks, by
+	// mount point. A disk that's gone stays for as long as the range has it.
+	Disks []DiskHistory `json:"disks"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`
@@ -1135,6 +1150,14 @@ type DeviceHistory struct {
 	// each step in which the device was pinged. The value is null if no
 	// ping in the step got a reply.
 	RTT []Point `json:"rtt"`
+}
+
+// DiskHistory is how full a disk was, for each step in which the device
+// reported it.
+type DiskHistory struct {
+	// Mount is as in MountedDisk.
+	Mount string  `json:"mount"`
+	Used  []Point `json:"used"`
 }
 
 // Point is a value at a time.

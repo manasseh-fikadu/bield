@@ -105,15 +105,26 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 				Title: title, Detail: detail,
 			})
 		}
-		if u := d.Metrics.Disk; u != nil && rules.Disk {
-			if pct, ok := percent(u); ok && pct >= t.DiskWarn {
-				sev := alerts.Warning
-				if pct >= t.DiskCritical {
-					sev = alerts.Critical
-				}
-				metrics("disk", sev, fmt.Sprintf("Disk %.0f%% full on %s", pct, d.Name),
-					fmt.Sprintf("%s of %s left on /.", sizeText(u.Total-u.Used), sizeText(u.Total)))
+		// The disk that holds / has no mount in its key or title. A Windows
+		// machine's is the system drive.
+		disk := func(u *Usage, key, name, mount string) {
+			pct, ok := percent(u)
+			if !ok || !rules.Disk || pct < t.DiskWarn {
+				return
 			}
+			sev := alerts.Warning
+			if pct >= t.DiskCritical {
+				sev = alerts.Critical
+			}
+			add(alerts.Condition{
+				Key: key, Source: string(AlertSourceMetrics), DeviceID: d.ID, Severity: sev,
+				Title:  fmt.Sprintf("%s %.0f%% full on %s", name, pct, d.Name),
+				Detail: fmt.Sprintf("%s of %s left on %s.", sizeText(u.Total-u.Used), sizeText(u.Total), mount),
+			})
+		}
+		disk(d.Metrics.Disk, "disk:"+d.ID, "Disk", "/")
+		for _, o := range d.Metrics.Disks {
+			disk(o.usage(), "disk:"+d.ID+":"+o.Mount, "Disk "+o.Mount, o.Mount)
 		}
 		if u := d.Metrics.Memory; u != nil && rules.Memory {
 			if pct, ok := percent(u); ok && pct >= t.MemoryWarn {

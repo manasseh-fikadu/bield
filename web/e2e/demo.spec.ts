@@ -146,6 +146,21 @@ test('a laptop shows its battery, temperature and swap, and their history', asyn
 	expect(problems).toEqual([]);
 });
 
+test('a device page shows every disk and its history', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const main = page.getByRole('main');
+	await expect(main.getByRole('heading', { name: 'Disks', exact: true })).toBeVisible();
+	for (const mount of ['/', '/mnt/backup', '/mnt/photos']) {
+		await expect(main.getByText(mount, { exact: true }).first()).toBeVisible();
+	}
+	for (const title of ['Disk', 'Disk /mnt/backup', 'Disk /mnt/photos']) {
+		await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible();
+	}
+	expect(problems).toEqual([]);
+});
+
 test('the AI usage page adds up what the AI tools used, and a device has a card', async ({
 	page
 }) => {

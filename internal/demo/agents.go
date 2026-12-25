@@ -137,6 +137,11 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 		"netRxTotal": uint64(rx), "netTxTotal": uint64(tx),
 		"uptime": int64(s.Uptime / time.Second), "procs": s.Procs,
 	}
+	var disks []map[string]any
+	for _, o := range s.Disks {
+		disks = append(disks, map[string]any{"mount": o.Mount, "used": o.Used, "total": o.Total})
+	}
+	metrics["disks"] = disks
 	if s.Swap != nil {
 		metrics["swapUsed"], metrics["swapTotal"] = s.Swap.Used, s.Swap.Total
 	}
