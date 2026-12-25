@@ -21,6 +21,8 @@
 #   BIELD_NETBIRD_URL the address of your own NetBird server (default: NetBird Cloud's)
 #   BIELD_NETBIRD_TOKEN
 #                     an access token of a NetBird service user with the auditor role
+#   BIELD_NETBIRD_SOCKET
+#                     the socket of the NetBird daemon (default: /var/run/netbird.sock)
 #   BIELD_ADMINS      logins to make admins, separated by commas
 #   TS_AUTHKEY        a Tailscale or Headscale auth key, to skip logging Bield in by hand
 #
@@ -58,7 +60,7 @@ case "$(uname -m)" in
 esac
 
 # The values go into a systemd environment file, so keep them to one plain word.
-for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
+for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_NETBIRD_SOCKET BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
   value=${!var-}
   case $value in
     *[[:space:]\"\'\\\$]*) die "$var can't have spaces, quotes, backslashes or \$ in it" ;;
@@ -159,7 +161,7 @@ if [ ! -e "$ENV_FILE" ]; then
       say "# Bield's settings, which systemd reads when it starts the service. After a change,"
       say "# run: sudo systemctl restart bield"
       say "# The list is in docs/configuration.md, and bield serve -h."
-      for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
+      for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_NETBIRD_SOCKET BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
         if [ -n "${!var-}" ]; then
           say "$var=${!var}"
         fi
