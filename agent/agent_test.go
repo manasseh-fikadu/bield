@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,6 +125,94 @@ func TestHeartbeat_hostnameWithControlCharacters(t *testing.T) {
 	}
 	if want := "web - [31m1  "; beat.Hostname != want {
 		t.Errorf("hostname = %q, want %q, with the control characters turned into spaces", beat.Hostname, want)
+	}
+}
+
+// On Linux, the ZFS cache that ZFS gives back isn't used memory. The machine has 8 GiB, of which
+// 2 GiB are available, and 2 GiB of swap, half of it used.
+func TestLinuxMemory(t *testing.T) {
+	t.Parallel()
+	requireShell(t)
+	raw, err := os.ReadFile("agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, _, ok := strings.Cut(string(raw), "\nwhile true; do\n  delay=")
+	if !ok {
+		t.Fatal("agent.sh has no loop that sends heartbeats")
+	}
+	const gib = 1 << 30
+	const meminfo = "MemTotal:        8388608 kB\nMemFree:          100000 kB\nMemAvailable:    2097152 kB\n" +
+		"SwapTotal:       2097152 kB\nSwapFree:        1048576 kB\n"
+	arcstats := func(size, cMin int) string {
+		return "13 1 0x01 147 39984 3537295718 1290843902384\n" +
+			"name                            type data\n" +
+			"hits                            4    6489164\n" +
+			fmt.Sprintf("c                               4    %d\n", size) +
+			fmt.Sprintf("c_min                           4    %d\n", cMin) +
+			"c_max                           4    16777216000\n" +
+			fmt.Sprintf("size                            4    %d\n", size) +
+			"compressed_size                 4    1999999999\n"
+	}
+	for _, tt := range []struct {
+		name     string
+		files    map[string]string
+		wantUsed int
+	}{
+		{name: "no ZFS", wantUsed: 6 * gib},
+		{
+			name:     "4 GiB of cache, 1 GiB of it the minimum",
+			files:    map[string]string{"spl/kstat/zfs/arcstats": arcstats(4*gib, gib)},
+			wantUsed: 3 * gib,
+		},
+		{
+			name:     "the cache at its minimum",
+			files:    map[string]string{"spl/kstat/zfs/arcstats": arcstats(gib, gib)},
+			wantUsed: 6 * gib,
+		},
+		{
+			name:     "more cache than is used",
+			files:    map[string]string{"spl/kstat/zfs/arcstats": arcstats(7*gib, 0)},
+			wantUsed: 0,
+		},
+		{
+			name: "a container whose meminfo lxcfs makes up",
+			files: map[string]string{
+				"spl/kstat/zfs/arcstats": arcstats(4*gib, gib),
+				"self/mounts": "/dev/loop0 / ext4 rw,relatime 0 0\n" +
+					"lxcfs /proc/meminfo fuse.lxcfs rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other 0 0\n",
+			},
+			wantUsed: 6 * gib,
+		},
+		{
+			name: "a container that shows the machine's meminfo",
+			files: map[string]string{
+				"spl/kstat/zfs/arcstats": arcstats(4*gib, gib),
+				"self/mounts":            "overlay / overlay rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n",
+			},
+			wantUsed: 3 * gib,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			proc := filepath.Join(dir, "proc")
+			writeFile(t, filepath.Join(proc, "meminfo"), meminfo)
+			for name, text := range tt.files {
+				writeFile(t, filepath.Join(proc, name), text)
+			}
+			file := filepath.Join(dir, "agent.sh")
+			writeFile(t, file, start+"\nlinux_memory \"$PROC\"\n")
+			cmd := exec.CommandContext(t.Context(), "bash", file) //nolint:gosec // G204: a copy of agent.sh.
+			cmd.Env = agentEnv(dir, filepath.Join(dir, "state"), "SERVER_URL=http://127.0.0.1:1", "PROC="+proc)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("linux_memory: %v\n%s", err, out)
+			}
+			if want := fmt.Sprintf("%d %d %d %d", 8*gib, tt.wantUsed, 2*gib, gib); string(out) != want {
+				t.Errorf("linux_memory = %q, want %q (total, used, swap total, swap used)", out, want)
+			}
+		})
 	}
 }
 

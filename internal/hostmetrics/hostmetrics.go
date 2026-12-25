@@ -275,7 +275,8 @@ func (r *reader) cpu() (cpuTimes, error) {
 }
 
 // memory reads memory and swap from /proc/meminfo. Used memory is what isn't
-// available, so the page cache doesn't count.
+// available, so the page cache doesn't count, and neither does the ZFS cache
+// that ZFS would give back.
 func (r *reader) memory() (mem Usage, swap *Usage, err error) {
 	text, err := r.read("proc/meminfo")
 	if err != nil {
@@ -300,11 +301,60 @@ func (r *reader) memory() (mem Usage, swap *Usage, err error) {
 	if !ok || !ok2 || total == 0 {
 		return Usage{}, nil, errors.New("no MemTotal or MemAvailable in /proc/meminfo")
 	}
-	mem = Usage{Used: (total - min(avail, total)) * 1024, Total: total * 1024}
+	used := (total - min(avail, total)) * 1024
+	mem = Usage{Used: used - min(r.zfsCache(), used), Total: total * 1024}
 	if st, sf := kb["SwapTotal"], kb["SwapFree"]; st > 0 {
 		swap = &Usage{Used: (st - min(sf, st)) * 1024, Total: st * 1024}
 	}
 	return mem, swap, nil
+}
+
+// zfsCache returns the bytes of the ZFS cache, the ARC, that ZFS gives back
+// when programs need the memory: all of it above its minimum, c_min. The
+// kernel doesn't count the ARC as available, as it does the page cache. It's 0
+// without ZFS, and in a container whose /proc/meminfo lxcfs makes up, where
+// the ARC is the host's but the memory is the container's.
+func (r *reader) zfsCache() uint64 {
+	text, err := r.read("proc/spl/kstat/zfs/arcstats")
+	if err != nil {
+		return 0
+	}
+	// After two header lines, each line is "name type data".
+	var size, cMin uint64
+	for line := range strings.Lines(text) {
+		f := strings.Fields(line)
+		if len(f) != 3 || (f[0] != "size" && f[0] != "c_min") {
+			continue
+		}
+		v, err := strconv.ParseUint(f[2], 10, 64)
+		if err != nil {
+			return 0
+		}
+		if f[0] == "size" {
+			size = v
+		} else {
+			cMin = v
+		}
+	}
+	if size <= cMin || r.meminfoMadeUp() {
+		return 0
+	}
+	return size - cMin
+}
+
+// meminfoMadeUp reports whether something such as lxcfs is mounted over
+// /proc/meminfo, to show a container's memory rather than the machine's.
+func (r *reader) meminfoMadeUp() bool {
+	mounts, err := r.read("proc/self/mounts")
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(mounts) {
+		if f := strings.Fields(line); len(f) > 1 && strings.HasSuffix(f[1], "/proc/meminfo") {
+			return true
+		}
+	}
+	return false
 }
 
 // load reads the load averages and the number of processes from

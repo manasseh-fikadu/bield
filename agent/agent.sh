@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.8.0"
+AGENT_VERSION="1.8.1"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -181,6 +181,23 @@ cpu_sample() {
   awk '/^cpu / { idle = $5 + $6; total = 0; for (i = 2; i <= 9; i++) total += $i; print total, idle }' /proc/stat
 }
 
+# Prints the bytes of memory and swap, total and used, from the /proc in $1. Used memory is what
+# isn't available, less the ZFS cache (ARC) above its minimum, c_min, which ZFS gives back when
+# programs need it but the kernel doesn't count as available. In a container whose meminfo lxcfs
+# makes up, the ARC is the host's and the memory the container's, so used memory is as meminfo says.
+linux_memory() {
+  local arc="$1/spl/kstat/zfs/arcstats"
+  if [ ! -r "$arc" ] || grep -qs ' [^ ]*/proc/meminfo ' "$1/self/mounts"; then arc=/dev/null; fi
+  awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } /^SwapTotal:/ { st = $2 } /^SwapFree:/ { sf = $2 }
+  $1 == "size" { arc = $3 } $1 == "c_min" { arcmin = $3 }
+  END {
+    u = (t - a) * 1024
+    if (arc > arcmin) u -= arc - arcmin
+    if (u < 0) u = 0
+    printf "%.0f %.0f %.0f %.0f", t * 1024, u, st * 1024, (st - sf) * 1024
+  }' "$1/meminfo" "$arc"
+}
+
 collect_linux() {
   local t1 i1 t2 i2 p1 p2
   read -r t1 i1 <<EOF
@@ -196,8 +213,7 @@ EOF
   cpu=$(awk -v t=$((t2 - t1)) -v i=$((i2 - i1)) 'BEGIN { if (t > 0) printf "%.1f", (1 - i / t) * 100 }')
   cores=$(grep -c '^processor' /proc/cpuinfo)
   read -r mem_total mem_used swap_total swap_used <<EOF
-$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } /^SwapTotal:/ { st = $2 } /^SwapFree:/ { sf = $2 }
-  END { printf "%.0f %.0f %.0f %.0f", t * 1024, (t - a) * 1024, st * 1024, (st - sf) * 1024 }' /proc/meminfo)
+$(linux_memory /proc)
 EOF
   read -r disk_total disk_used <<EOF
 $(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", $2 * 1024, $3 * 1024 }')

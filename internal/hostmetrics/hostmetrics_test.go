@@ -236,6 +236,84 @@ func TestCollector_missing(t *testing.T) {
 	}
 }
 
+// arcstats is /proc/spl/kstat/zfs/arcstats with an ARC of size bytes that
+// won't shrink below cMin.
+func arcstats(size, cMin uint64) string {
+	return "13 1 0x01 147 39984 3537295718 1290843902384\n" +
+		"name                            type data\n" +
+		"hits                            4    6489164\n" +
+		fmt.Sprintf("c                               4    %d\n", size) +
+		fmt.Sprintf("c_min                           4    %d\n", cMin) +
+		"c_max                           4    16777216000\n" +
+		fmt.Sprintf("size                            4    %d\n", size) +
+		"compressed_size                 4    1999999999\n"
+}
+
+// The part of the ZFS cache that ZFS gives back isn't used memory. The
+// machine has 8 GiB, of which 2 GiB are available.
+func TestCollector_zfsCache(t *testing.T) {
+	t.Parallel()
+	const meminfo = "MemTotal:        8388608 kB\nMemFree:          100000 kB\nMemAvailable:    2097152 kB\n"
+	for _, tt := range []struct {
+		name     string
+		files    map[string]string
+		wantUsed uint64
+	}{
+		{name: "no ZFS", wantUsed: 6 * gib},
+		{
+			name:     "4 GiB of cache, 1 GiB of it the minimum",
+			files:    map[string]string{"proc/spl/kstat/zfs/arcstats": arcstats(4*gib, gib)},
+			wantUsed: 3 * gib,
+		},
+		{
+			name:     "the cache at its minimum",
+			files:    map[string]string{"proc/spl/kstat/zfs/arcstats": arcstats(gib, gib)},
+			wantUsed: 6 * gib,
+		},
+		{
+			name:     "more cache than is used",
+			files:    map[string]string{"proc/spl/kstat/zfs/arcstats": arcstats(7*gib, 0)},
+			wantUsed: 0,
+		},
+		{
+			name: "a container whose meminfo lxcfs makes up",
+			files: map[string]string{
+				"proc/spl/kstat/zfs/arcstats": arcstats(4*gib, gib),
+				"proc/self/mounts": "/dev/loop0 / ext4 rw,relatime 0 0\n" +
+					"lxcfs /proc/meminfo fuse.lxcfs rw,nosuid,nodev,relatime,user_id=0,group_id=0,allow_other 0 0\n",
+			},
+			wantUsed: 6 * gib,
+		},
+		{
+			name: "a container that shows the machine's meminfo",
+			files: map[string]string{
+				"proc/spl/kstat/zfs/arcstats": arcstats(4*gib, gib),
+				"proc/self/mounts":            "overlay / overlay rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n",
+			},
+			wantUsed: 3 * gib,
+		},
+		{
+			name:     "arcstats it can't read",
+			files:    map[string]string{"proc/spl/kstat/zfs/arcstats": "size 4 lots\n"},
+			wantUsed: 6 * gib,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sys := newFake()
+			sys.change(map[string]string{"proc/meminfo": meminfo})
+			sys.change(tt.files)
+			r := collect(t, sys, 1, nil)[0]
+			if r.Err != nil || r.Sample == nil {
+				t.Fatalf("reading = %+v, want a sample", r)
+			}
+			if want := (hostmetrics.Usage{Used: tt.wantUsed, Total: 8 * gib}); r.Sample.Mem != want {
+				t.Errorf("memory = %+v, want %+v", r.Sample.Mem, want)
+			}
+		})
+	}
+}
+
 // A failed sample keeps the last one that worked, until one works again.
 func TestCollector_recovers(t *testing.T) {
 	t.Parallel()
