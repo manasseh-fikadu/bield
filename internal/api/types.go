@@ -1120,6 +1120,13 @@ type DeviceHistory struct {
 	// measured the device. A value is null if the device didn't report it.
 	CPU    []Point `json:"cpu"`
 	Memory []Point `json:"memory"`
+	// Disk is the average percentage used of the file system that holds /,
+	// Load the average 1-minute load, Temp the average temperature in degrees
+	// Celsius, and Battery the average charge in percent, for the same steps.
+	Disk    []Point `json:"disk"`
+	Load    []Point `json:"load"`
+	Temp    []Point `json:"temp"`
+	Battery []Point `json:"battery"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`

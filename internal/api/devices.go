@@ -207,15 +207,21 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	out := DeviceHistory{
 		From: from, To: to, Step: step.Milliseconds(),
-		CPU:    make([]Point, len(metrics)),
-		Memory: make([]Point, len(metrics)),
-		NetRx:  make([]Point, len(metrics)),
-		NetTx:  make([]Point, len(metrics)),
-		RTT:    make([]Point, 0, len(pings)),
+		CPU:     make([]Point, len(metrics)),
+		Memory:  make([]Point, len(metrics)),
+		Disk:    make([]Point, len(metrics)),
+		Load:    make([]Point, len(metrics)),
+		Temp:    make([]Point, len(metrics)),
+		Battery: make([]Point, len(metrics)),
+		NetRx:   make([]Point, len(metrics)),
+		NetTx:   make([]Point, len(metrics)),
+		RTT:     make([]Point, 0, len(pings)),
 	}
 	for i, b := range metrics {
 		ts := b.Start.UnixMilli()
 		out.CPU[i], out.Memory[i] = Point{ts, b.CPU}, Point{ts, b.Mem}
+		out.Disk[i], out.Load[i] = Point{ts, b.Disk}, Point{ts, b.Load1}
+		out.Temp[i], out.Battery[i] = Point{ts, b.Temp}, Point{ts, b.Battery}
 		out.NetRx[i], out.NetTx[i] = Point{ts, b.NetRx}, Point{ts, b.NetTx}
 	}
 	for _, b := range pings {

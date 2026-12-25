@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, network and latency over time",
+			Summary: "show a device's CPU, memory, disk, load, network, latency, temperature and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -308,6 +308,8 @@ func num(f *float64, unit string) string {
 		return bytesLabel(uint64(max(*f, 0))) + "/s"
 	case "%":
 		return fmt.Sprintf("%.0f%%", *f)
+	case "":
+		return fmt.Sprintf("%.2f", *f)
 	}
 	return fmt.Sprintf("%.1f %s", *f, unit)
 }
@@ -334,7 +336,9 @@ func runDeviceHistory(c *Call) error {
 		t := v.Table("METRIC", "LATEST", "MIN", "AVG", "MAX")
 		for _, s := range []seriesSummary{
 			summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory),
+			summarize("Disk", "%", h.Disk), summarize("Load", "", h.Load),
 			summarize("Received", "B/s", h.NetRx), summarize("Sent", "B/s", h.NetTx), summarize("Latency", "ms", h.RTT),
+			summarize("Temperature", "°C", h.Temp), summarize("Battery", "%", h.Battery),
 		} {
 			if s.Points == 0 {
 				t.Row(s.Name, "-", "-", "-", "-")

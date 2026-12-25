@@ -66,7 +66,7 @@ type MetricsBucket struct {
 	// Start is when the span starts.
 	Start time.Time
 	// The values are as in MetricsRow.
-	CPU, Mem, Disk, NetRx, NetTx *float64
+	CPU, Mem, Disk, Load1, NetRx, NetTx, Temp, Battery *float64
 }
 
 // MetricsHistory averages a device's metrics since a time, in buckets of the
@@ -86,8 +86,8 @@ func (s *Store) MetricsHistory(ctx context.Context, deviceID string, since time.
 	if sp.step > 0 && since.Before(sp.cut) {
 		var err error
 		out, err = s.metricsBuckets(ctx, `
-			SELECT ts / ?1 * ?1 AS bucket, `+weighted("cpu")+`, `+weighted("mem")+`, `+weighted("disk")+`,
-				`+weighted("net_rx")+`, `+weighted("net_tx")+`
+			SELECT ts / ?1 * ?1 AS bucket, `+weighted("cpu")+`, `+weighted("mem")+`, `+weighted("disk")+`, `+weighted("load1")+`,
+				`+weighted("net_rx")+`, `+weighted("net_tx")+`, `+weighted("temp")+`, `+weighted("battery")+`
 			FROM metrics_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
 			GROUP BY bucket ORDER BY bucket`,
 			size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(sp.step).UnixMilli(), sp.cut.UnixMilli())
@@ -96,7 +96,8 @@ func (s *Store) MetricsHistory(ctx context.Context, deviceID string, since time.
 		}
 	}
 	raw, err := s.metricsBuckets(ctx, `
-		SELECT ts / ?1 * ?1 AS bucket, AVG(cpu), AVG(mem), AVG(disk), AVG(net_rx), AVG(net_tx)
+		SELECT ts / ?1 * ?1 AS bucket, AVG(cpu), AVG(mem), AVG(disk), AVG(load1),
+			AVG(net_rx), AVG(net_tx), AVG(temp), AVG(battery)
 		FROM metrics WHERE device_id = ?2 AND ts >= ?3
 		GROUP BY bucket ORDER BY bucket`,
 		size.Milliseconds(), deviceID, sp.cut.UnixMilli())
@@ -106,7 +107,7 @@ func (s *Store) MetricsHistory(ctx context.Context, deviceID string, since time.
 	return append(out, raw...), nil
 }
 
-// metricsBuckets runs a query for buckets: each has its start and the five
+// metricsBuckets runs a query for buckets: each has its start and the
 // values of a MetricsBucket.
 func (s *Store) metricsBuckets(ctx context.Context, query string, args ...any) ([]MetricsBucket, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -117,16 +118,16 @@ func (s *Store) metricsBuckets(ctx context.Context, query string, args ...any) (
 	var out []MetricsBucket
 	for rows.Next() {
 		var (
-			start                        int64
-			cpu, mem, disk, netRx, netTx sql.NullFloat64
+			start                                              int64
+			cpu, mem, disk, load1, netRx, netTx, temp, battery sql.NullFloat64
 		)
-		if err := rows.Scan(&start, &cpu, &mem, &disk, &netRx, &netTx); err != nil {
+		if err := rows.Scan(&start, &cpu, &mem, &disk, &load1, &netRx, &netTx, &temp, &battery); err != nil {
 			return nil, fmt.Errorf("read the metrics history: %w", err)
 		}
 		out = append(out, MetricsBucket{
 			Start: time.UnixMilli(start),
-			CPU:   floatPtr(cpu), Mem: floatPtr(mem), Disk: floatPtr(disk),
-			NetRx: floatPtr(netRx), NetTx: floatPtr(netTx),
+			CPU:   floatPtr(cpu), Mem: floatPtr(mem), Disk: floatPtr(disk), Load1: floatPtr(load1),
+			NetRx: floatPtr(netRx), NetTx: floatPtr(netTx), Temp: floatPtr(temp), Battery: floatPtr(battery),
 		})
 	}
 	if err := rows.Err(); err != nil {

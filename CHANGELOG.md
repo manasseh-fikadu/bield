@@ -12,6 +12,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - `bield inference start` and `bield inference stop` start and stop model runners from the command line, and `inference_start` and `inference_stop` do the same over MCP with `--allow-changes`. `stop` needs `--yes` ([#227](https://github.com/manasseh-fikadu/bield/issues/227)).
 - Admins can hide the features they don't use, such as Docker, Terminal, VS Code or the stats on a device's page, in Settings under [Features](https://manasseh-fikadu.github.io/bield/docs/settings/#features). A hidden feature leaves the sidebar, the search and the device pages for everyone. Everything stays on until you turn it off ([#305](https://github.com/manasseh-fikadu/bield/issues/305)).
 - If Bield misses a model runner because it listens on an unusual port, an admin can add the port in the machine's settings, or with `bield devices set <device> --runner-ports 9000`. This needs agent 1.8.0, so update the agent on that machine ([#226](https://github.com/manasseh-fikadu/bield/issues/226)).
+- A machine's history has charts of its disk, load, temperature and battery, next to CPU, memory and network. They go back as far as Bield has kept device history, and `bield devices history` sums them up too ([#332](https://github.com/manasseh-fikadu/bield/issues/332)).
 
 ### Fixed
 

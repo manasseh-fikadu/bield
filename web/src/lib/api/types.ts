@@ -1646,6 +1646,15 @@ export interface DeviceHistory {
   cpu: Point[];
   memory: Point[];
   /**
+   * Disk is the average percentage used of the file system that holds /,
+   * Load the average 1-minute load, Temp the average temperature in degrees
+   * Celsius, and Battery the average charge in percent, for the same steps.
+   */
+  disk: Point[];
+  load: Point[];
+  temp: Point[];
+  battery: Point[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */

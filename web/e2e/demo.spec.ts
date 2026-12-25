@@ -131,6 +131,21 @@ test('a device page shows its numbers and what it can do', async ({ page }) => {
 	expect(problems).toEqual([]);
 });
 
+test('a laptop shows its battery, temperature and swap, and their history', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'MacBook Pro').click();
+
+	await expect(page.getByRole('heading', { name: 'MacBook Pro' }).first()).toBeVisible();
+	const main = page.getByRole('main');
+	for (const label of ['Battery', 'Temperature', 'Swap']) {
+		await expect(main.locator('span').getByText(label, { exact: true })).toBeVisible();
+	}
+	for (const title of ['Disk', 'Load, 1 minute', 'Temperature', 'Battery']) {
+		await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible();
+	}
+	expect(problems).toEqual([]);
+});
+
 test('the AI usage page adds up what the AI tools used, and a device has a card', async ({
 	page
 }) => {

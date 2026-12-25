@@ -9,7 +9,7 @@ Bield is a self-hosted control plane for the machines on your tailnet. It's one 
 ## What it does
 
 - **Devices.** Every machine on the tailnet, on a live map, with how traffic reaches it (direct, through a relay) and the round-trip time.
-- **Health.** CPU, memory, disk, network and what's using them, for each machine, with charts of CPU, memory and network for up to 90 days. The machine Bield runs on is measured by Bield itself, if it's Linux, and the others by a small bash [agent](docs/agent.md).
+- **Health.** CPU, memory, disk, network and what's using them, for each machine, with charts for up to 90 days. The machine Bield runs on is measured by Bield itself, if it's Linux, and the others by a small bash [agent](docs/agent.md).
 - **Checks.** Website, port and DNS checks, and a ping of every device, rolled up into a health score.
 - **AI usage.** Tokens, estimated cost and limits for Claude Code, Codex, OpenCode, Pi, Gemini CLI, Grok, Muse and Antigravity on each machine, read from the files they already write, with nothing but counts leaving the machine ([AI usage](docs/coding.md)).
 - **Alerts.** For offline machines, full disks, expiring Tailscale keys, failing checks, crashed containers and failed services. They reach your phone through ntfy, Pushover, Telegram, email, Discord, Slack or any webhook ([Notifications](docs/notifications.md)).

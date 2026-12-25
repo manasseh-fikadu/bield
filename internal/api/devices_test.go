@@ -196,8 +196,8 @@ func TestDeviceHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = st.AddMetrics(t.Context(), []store.MetricsRow{
-		{DeviceID: "laptop", At: minute.Add(-20 * time.Minute), CPU: new(10.0), Mem: new(40.0), NetRx: new(100.0)},
-		{DeviceID: "laptop", At: minute.Add(-20*time.Minute + 30*time.Second), CPU: new(20.0), Mem: new(60.0), NetRx: new(300.0)},
+		{DeviceID: "laptop", At: minute.Add(-20 * time.Minute), CPU: new(10.0), Mem: new(40.0), NetRx: new(100.0), Disk: new(70.0), Load1: new(1.0), Temp: new(40.0)},
+		{DeviceID: "laptop", At: minute.Add(-20*time.Minute + 30*time.Second), CPU: new(20.0), Mem: new(60.0), NetRx: new(300.0), Disk: new(72.0), Load1: new(2.0), Temp: new(50.0)},
 		// Bield's own machine.
 		{DeviceID: store.HubID, At: minute.Add(-5 * time.Minute), CPU: new(50.0)},
 	})
@@ -233,10 +233,14 @@ func TestDeviceHistory(t *testing.T) {
 		points []api.Point
 		want   string
 	}{
-		"CPU":      {got.CPU, pointString(at, new(15.0))},
-		"memory":   {got.Memory, pointString(at, new(50.0))},
-		"received": {got.NetRx, pointString(at, new(200.0))},
-		"sent":     {got.NetTx, pointString(at, nil)},
+		"CPU":         {got.CPU, pointString(at, new(15.0))},
+		"memory":      {got.Memory, pointString(at, new(50.0))},
+		"disk":        {got.Disk, pointString(at, new(71.0))},
+		"load":        {got.Load, pointString(at, new(1.5))},
+		"temperature": {got.Temp, pointString(at, new(45.0))},
+		"battery":     {got.Battery, pointString(at, nil)},
+		"received":    {got.NetRx, pointString(at, new(200.0))},
+		"sent":        {got.NetTx, pointString(at, nil)},
 	} {
 		if len(tt.points) != 1 || pointString(time.UnixMilli(tt.points[0].TS), tt.points[0].V) != tt.want {
 			t.Errorf("%s = %+v, want one point, %s", name, tt.points, tt.want)

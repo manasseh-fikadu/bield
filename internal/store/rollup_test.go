@@ -298,7 +298,8 @@ func TestStore_rollupsRoundTrip(t *testing.T) {
 	var pings []store.PingRollup
 	for i := range 48 {
 		at := end.Add(-time.Duration(i+1) * time.Hour)
-		rows = append(rows, store.MetricsRollup{DeviceID: "laptop", Step: store.CoarseStep, At: at, N: 120, CPU: new(float64(i)), Mem: new(50.0)})
+		rows = append(rows, store.MetricsRollup{DeviceID: "laptop", Step: store.CoarseStep, At: at, N: 120, CPU: new(float64(i)), Mem: new(50.0),
+			Disk: new(70.0), Load1: new(float64(i)), Temp: new(40.0), Battery: new(80.0)})
 		pings = append(pings, store.PingRollup{DeviceID: "laptop", Step: store.CoarseStep, At: at, Pings: 60, Replies: 30, RTT: 8 * time.Millisecond})
 	}
 	if err := s.AddMetricsRollups(t.Context(), rows); err != nil {
@@ -319,6 +320,8 @@ func TestStore_rollupsRoundTrip(t *testing.T) {
 	// The newest bucket has the hours i = 0 and 1, which averaged 0.5.
 	if last := got[len(got)-1]; !near(last.CPU, new(0.5)) || !near(last.Mem, new(50.0)) {
 		t.Errorf("newest bucket = %+v, want CPU 0.5 and memory 50", last)
+	} else if !near(last.Disk, new(70.0)) || !near(last.Load1, new(0.5)) || !near(last.Temp, new(40.0)) || !near(last.Battery, new(80.0)) {
+		t.Errorf("newest bucket = %+v, want disk 70, load 0.5, temperature 40 and battery 80", last)
 	}
 	rtt, err := s.RTTHistory(t.Context(), "laptop", end.Add(-48*time.Hour), time.Hour)
 	if err != nil || len(rtt) != 48 || rtt[0].Pings != 60 || rtt[0].Replies != 30 || rtt[0].RTT != 8*time.Millisecond {

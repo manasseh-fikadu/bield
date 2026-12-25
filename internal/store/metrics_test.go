@@ -19,7 +19,8 @@ func TestStore_MetricsHistory(t *testing.T) {
 	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
 	start := time.UnixMilli(1_800_000_000_000).Truncate(5 * time.Minute)
 	row := func(device string, at time.Duration, cpu, mem *float64) store.MetricsRow {
-		return store.MetricsRow{DeviceID: device, At: start.Add(at), CPU: cpu, Mem: mem, NetRx: new(100.0), Temp: new(40.0)}
+		return store.MetricsRow{DeviceID: device, At: start.Add(at), CPU: cpu, Mem: mem, NetRx: new(100.0), Temp: new(40.0),
+			Disk: new(70.0), Load1: new(1.5), Battery: new(80.0)}
 	}
 	err := s.AddMetrics(t.Context(), []store.MetricsRow{
 		row("laptop", -time.Minute, new(99.0), new(99.0)), // before the history starts
@@ -38,8 +39,8 @@ func TestStore_MetricsHistory(t *testing.T) {
 		t.Fatalf("MetricsHistory() error = %v", err)
 	}
 	want := []store.MetricsBucket{
-		{Start: start, CPU: new(15.0), Mem: new(50.0), NetRx: new(100.0)},
-		{Start: start.Add(10 * time.Minute), NetRx: new(100.0)},
+		{Start: start, CPU: new(15.0), Mem: new(50.0), Disk: new(70.0), Load1: new(1.5), NetRx: new(100.0), Temp: new(40.0), Battery: new(80.0)},
+		{Start: start.Add(10 * time.Minute), Disk: new(70.0), Load1: new(1.5), NetRx: new(100.0), Temp: new(40.0), Battery: new(80.0)},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("MetricsHistory() = %+v, want %+v", got, want)
@@ -68,6 +69,7 @@ func bucketString(b store.MetricsBucket) string {
 	}
 	return fmt.Sprint(map[string]any{
 		"start": b.Start, "cpu": v(b.CPU), "mem": v(b.Mem), "disk": v(b.Disk), "rx": v(b.NetRx), "tx": v(b.NetTx),
+		"load1": v(b.Load1), "temp": v(b.Temp), "battery": v(b.Battery),
 	})
 }
 

@@ -1,6 +1,7 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
-	network and its round trip from the hub. Pointing at the first says what
+	network, its round trip from the hub, and its disk, load, temperature and
+	battery if it reports them. Pointing at the first says what
 	was running then, if Bield measures the machine. It loads again every
 	minute.
 -->
@@ -148,6 +149,31 @@
 	</div>
 {/snippet}
 
+{#snippet small(
+	title: string,
+	name: string,
+	points: Point[],
+	format: (v: number) => string,
+	yMax?: number
+)}
+	{#if hasData(points)}
+		<div class="flex min-w-0 flex-col gap-2">
+			<h3 class="text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+			<AreaChart
+				label="{name} over the last {rangeName(range)}"
+				series={[{ key: 'value', label: name, color: 'var(--color-lamp)', points }]}
+				{from}
+				{to}
+				{yMax}
+				{format}
+				height={64}
+				fill={false}
+				compact
+			/>
+		</div>
+	{/if}
+{/snippet}
+
 <div class="flex flex-col gap-3.5">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<div class="flex items-center gap-4">
@@ -250,6 +276,10 @@
 					</div>
 				</div>
 			{/if}
+			{@render small('Disk', 'Disk', h.disk, percent, 100)}
+			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
+			{@render small('Temperature', 'Temperature', h.temp, (v) => `${v.toFixed(0)}°C`)}
+			{@render small('Battery', 'Battery', h.battery, percent, 100)}
 		</div>
 	{:else if failed}
 		<p class="grid h-40 place-items-center text-[13px] text-fg-faint">
