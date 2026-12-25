@@ -29,7 +29,7 @@ Saved runs are lines in [internal/perf/history.jsonl](../internal/perf/history.j
 
 A change is called better or worse only if it's more than two runs of the same code differ by. A goal that isn't met doesn't fail the command.
 
-CI does fail when the binary is over 42 MB, or when a first visit to the home page downloads more than 250 KB. `go run ./internal/perf -only size,pages -check` does the same on your machine, after `make web`. If a change is worth its size, raise the limit in [internal/perf/report.go](../internal/perf/report.go) in the same pull request.
+CI does fail when the binary is over 42.5 MB, or when a first visit to the home page downloads more than 250 KB. `go run ./internal/perf -only size,pages -check` does the same on your machine, after `make web`. If a change is worth its size, raise the limit in [internal/perf/report.go](../internal/perf/report.go) in the same pull request.
 
 | Part | What it measures |
 | --- | --- |
