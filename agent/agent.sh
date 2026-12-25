@@ -284,6 +284,109 @@ linux_drives() {
   printf '[%s]' "$out"
 }
 
+# Reads the first line of a file in /sys into REPLY, trimmed, and says whether there was anything.
+# Some files are there but can't be read, such as those of a sensor that's off.
+sys_line() {
+  REPLY=""
+  [ -r "$1" ] && { read -r REPLY < "$1"; } 2>/dev/null
+  [ -n "$REPLY" ]
+}
+
+# Reads the number in a sensor's input file into REPLY, unless the chip says that the sensor is
+# broken or missing.
+sensor() {
+  if sys_line "${1%_input}_fault" && [ "$REPLY" = 1 ]; then return 1; fi
+  sys_line "$1" && [[ "$REPLY" =~ ^-?[0-9]{1,9}$ ]]
+}
+
+# Reads the temperature sensors and fans in $1/class/hwmon into sensors and fans, for the heartbeat,
+# and into cpu_temp how hot the CPU is, if a sensor says. Must read and name them the same way the
+# hub does (sensors in internal/hostmetrics). FANS_TURNED is the fans that have turned since the
+# agent started, one a line: a header with no fan on it reads 0, so a fan counts once it has turned,
+# and then also when it stops.
+FANS_TURNED=$'\n'
+linux_sensors() {
+  local LC_ALL=C dir driver chip first input label name t f n nt=0 nf=0 die="" cpu="" seen=$'\n'
+  sensors="" fans=""
+  for dir in "$1"/class/hwmon/hwmon*; do
+    sys_line "$dir/name" || continue
+    driver=$REPLY chip=$REPLY
+    case "$driver" in
+      coretemp | k10temp | k8temp | zenpower | via_cputemp | cputemp | cpu_thermal) chip=CPU ;;
+      nvme)
+        # The device is the drive's controller, or its PCI device on kernels before 5.16.
+        for f in "$dir"/device/nvme[0-9]* "$dir"/device/nvme/nvme[0-9]*; do
+          if [ -e "$f" ] && [[ "${f##*/}" =~ ^nvme[0-9]+ ]]; then chip=${BASH_REMATCH[0]}; break; fi
+        done ;;
+      drivetemp)
+        for f in "$dir"/device/block/*; do
+          if [ -e "$f" ]; then chip=${f##*/}; break; fi
+        done ;;
+    esac
+    sys_line "$dir/temp1_label"
+    first=$REPLY
+    for input in "$dir"/temp*_input; do
+      sys_line "${input%_input}_label"
+      label=$REPLY
+      # The package's sensor is as hot as its hottest core.
+      case "$first/$label" in "Package id"*"/Core "[0-9]*) continue ;; esac
+      sensor "$input" || continue
+      t=$REPLY
+      # A header with nothing on it reads 0, or a number that no part of a machine has.
+      if [ "$t" -eq 0 ] || [ "$t" -lt -40000 ] || [ "$t" -ge 125000 ]; then continue; fi
+      if [ "$chip" = CPU ]; then
+        # Some of AMD's CPUs add an offset to Tctl, for the fans, and have the real temperature in
+        # Tdie.
+        if [ "$label" = Tdie ]; then
+          if [ -z "$die" ] || [ "$t" -gt "$die" ]; then die=$t; fi
+        elif [ -z "$cpu" ] || [ "$t" -gt "$cpu" ]; then cpu=$t; fi
+      fi
+      if [ "$label" = Composite ]; then label="" # the drive as a whole
+      elif [ -z "$label" ] && [ "${input##*/}" != temp1_input ]; then label=${input##*/} label=${label%_input}; fi
+      sensor_name temp "$chip${label:+ $label}"
+      [ "$nt" -lt 32 ] || continue
+      nt=$((nt + 1))
+      sensors="$sensors${sensors:+,}{\"name\":$(json_str "$name"),\"temp\":$(milli "$t")}"
+    done
+    for input in "$dir"/fan*_input; do
+      sensor "$input" || continue
+      t=$REPLY
+      [ "$t" -ge 0 ] || continue
+      sys_line "${input%_input}_label"
+      label=$REPLY
+      if [ -z "$label" ]; then label=${input##*/} label=${label%_input}; fi
+      sensor_name fan "$chip $label"
+      case "$FANS_TURNED" in
+        *$'\n'"$name"$'\n'*) ;;
+        *) [ "$t" -gt 0 ] || continue; FANS_TURNED="$FANS_TURNED$name"$'\n' ;;
+      esac
+      [ "$nf" -lt 16 ] || continue
+      nf=$((nf + 1))
+      fans="$fans${fans:+,}{\"name\":$(json_str "$name"),\"rpm\":$t}"
+    done
+  done
+  sensors="[$sensors]" fans="[$fans]" cpu_temp=""
+  if [ -n "$die$cpu" ]; then cpu_temp=$(milli "${die:-$cpu}"); fi
+}
+
+# Sets name to $2 for a sensor of kind $1, with a number if linux_sensors had that name already, such
+# as for the sensors of two memory modules.
+sensor_name() {
+  local n=1
+  name=$2
+  while case "$seen" in *$'\n'"$1 $name"$'\n'*) true ;; *) false ;; esac; do
+    n=$((n + 1)) name="$2 $n"
+  done
+  seen="$seen$1 $name"$'\n'
+}
+
+# Prints thousandths of a degree as degrees, to a tenth.
+milli() {
+  local t=${1#-} sign=""
+  [ "$1" = "$t" ] || sign=-
+  printf '%s%d.%d' "$sign" $((t / 1000)) $((t % 1000 / 100))
+}
+
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
 # $1. Must pick them the same way the hub does (disks in internal/hostmetrics): not read-only disks,
 # network shares, whose server may not answer, or what holds no disk's files, such as tmpfs. A disk
@@ -388,9 +491,10 @@ EOF
   uptime_s=$(awk '{ printf "%d", $1 }' /proc/uptime)
   procs=$(awk '{ split($4, a, "/"); print a[2] }' /proc/loadavg)
 
-  temp=""
+  linux_sensors /sys
+  temp="$cpu_temp"
   local z t type
-  for z in /sys/class/thermal/thermal_zone*; do
+  [ -n "$temp" ] || for z in /sys/class/thermal/thermal_zone*; do
     [ -r "$z/temp" ] || continue
     type=$(cat "$z/type" 2>/dev/null)
     t=$(cat "$z/temp" 2>/dev/null)
@@ -528,7 +632,7 @@ END {
 }
 
 build_payload() {
-  usage=null
+  usage=null sensors="[]" fans="[]"
   case "$OS" in
     Darwin) collect_macos ;;
     Linux) collect_linux ;;
@@ -536,14 +640,14 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
     "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
-    "$(num "$temp")" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
+    "$(num "$temp")" "$sensors" "$fans" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub

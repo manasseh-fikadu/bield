@@ -48,6 +48,7 @@ func TestRegistry_Record(t *testing.T) {
 				"metrics":{"cpu":12.5,"cores":8,"load":[0.5,0.25,0.1],"memUsed":4000,"memTotal":16000,"swapUsed":0,"swapTotal":2000,
 				"diskUsed":100,"diskTotal":500,"disks":[{"mount":"/mnt/b","used":30,"total":40},{"mount":"/data","used":10,"total":20}],
 				"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
+				"sensors":[{"name":"nvme0","temp":38.5},{"name":"CPU Tctl","temp":45.5}],"fans":[{"name":"thinkpad fan1","rpm":2400}],
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -55,6 +56,8 @@ func TestRegistry_Record(t *testing.T) {
 					CPU: new(12.5), Load: &[3]float64{0.5, 0.25, 0.1}, Procs: 250,
 					Mem: hostmetrics.Usage{Used: 4000, Total: 16000}, Swap: &hostmetrics.Usage{Total: 2000},
 					Disk: &hostmetrics.Usage{Used: 100, Total: 500}, Temp: new(45.5), Uptime: time.Hour,
+					Sensors: []hostmetrics.Sensor{{Name: "CPU Tctl", Temp: 45.5}, {Name: "nvme0", Temp: 38.5}},
+					Fans:    []hostmetrics.Fan{{Name: "thinkpad fan1", RPM: 2400}},
 					Disks: []hostmetrics.Disk{
 						{Mount: "/data", Used: 10, Total: 20},
 						{Mount: "/mnt/b", Used: 30, Total: 40},
@@ -215,6 +218,40 @@ func TestRegistry_Record_drives(t *testing.T) {
 	if err != nil || len(r.Sample.Drives) != hostmetrics.MaxDrives {
 		t.Errorf("%d drives, %v, want %d at most", len(r.Sample.Drives), err, hostmetrics.MaxDrives)
 	}
+}
+
+func TestRegistry_Record_sensors(t *testing.T) {
+	t.Parallel()
+	list := func(field, value string, n int) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(`{"name":"s%02d","%s":%s}`, i, field, value))
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	for _, tt := range []struct {
+		name, sensors, fans string
+		temps, speeds       int
+	}{
+		{"of the wrong type", `"hot"`, `{"name":"fan1"}`, 0, 0},
+		{"what it can't read", `[{"name":"","temp":1},{"name":"a","temp":"hot"},{"name":"b","temp":5000},{"name":"c","temp":-5},{"name":"c","temp":9}]`,
+			`[{"name":"","rpm":1},{"name":"a","rpm":null},{"name":"b","rpm":-5},{"name":"b","rpm":9}]`, 1, 1},
+		{"too many", list("temp", "40", hostmetrics.MaxSensors+3), list("rpm", "900", hostmetrics.MaxFans+3), hostmetrics.MaxSensors, hostmetrics.MaxFans},
+	} {
+		s := record(t, `{"v":1,"metrics":{"cpu":1,"sensors":`+tt.sensors+`,"fans":`+tt.fans+`}}`)
+		if s.CPU == nil || len(s.Sensors) != tt.temps || len(s.Fans) != tt.speeds {
+			t.Errorf("%s: sensors = %+v, fans = %+v, want %d and %d", tt.name, s.Sensors, s.Fans, tt.temps, tt.speeds)
+		}
+	}
+}
+
+func record(t *testing.T, body string) hostmetrics.Sample {
+	t.Helper()
+	r, err := agents.NewRegistry(openStore(t), nil).Record(t.Context(), "nas", heartbeat(t, body), time.Unix(1_800_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Sample
 }
 
 func TestRegistry_SetWindow(t *testing.T) {
