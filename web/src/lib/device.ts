@@ -85,7 +85,7 @@ export function relayedByDefault(kind: DeviceKind): boolean {
 	return kind === 'server';
 }
 
-/** A Tailscale tag without its "tag:" start, such as server for tag:server. */
+/** A Tailscale tag without its "tag:" start, such as server for tag:server, or a NetBird group as it is. */
 export function tagName(tag: string): string {
 	return tag.replace(/^tag:/, '');
 }

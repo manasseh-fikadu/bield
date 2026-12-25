@@ -25,6 +25,7 @@
 		type PendingRunner
 	} from '#lib/inference/inference.js';
 	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import type { Tone } from '#lib/status.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -125,11 +126,11 @@
 		error: 'red'
 	};
 	const stateLabel = (s: string) => states[s as keyof typeof states] ?? (s === 'up' ? 'Up' : s);
-	const servedLabels: Record<string, string> = {
+	const servedLabels: Record<string, string> = $derived({
 		ssh: 'served over SSH',
-		tailnet: 'served on the tailnet',
+		tailnet: `served on ${networkPlace(live.snapshot?.hub.network)}`,
 		local: 'served here'
-	};
+	});
 </script>
 
 <PageHeader

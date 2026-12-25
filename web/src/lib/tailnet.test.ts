@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { Device, Path, Status, Uplink } from './api/types.js';
 import {
-	derpStatus,
 	nearestFirst,
 	routeLabel,
+	networkName,
+	networkPlace,
+	relayStatus,
 	routeName,
 	slowLink,
 	tailnetIP,
@@ -60,6 +62,18 @@ describe('routeLabel and routeName', () => {
 			path: { kind: 'peer-relay', rttMs: 12 },
 			label: 'via peer · 12 ms',
 			route: 'Peer relay'
+		},
+		{
+			name: 'through a NetBird relay',
+			path: { kind: 'relay', relayServer: 'relay.example.com', rttMs: 12 },
+			label: 'via relay · 12 ms',
+			route: 'Relay'
+		},
+		{
+			name: 'cut off on NetBird',
+			path: { kind: 'none' },
+			label: 'no connection',
+			route: 'No connection'
 		},
 		{ name: 'offline', path: { kind: 'offline' }, label: 'not observed', route: 'Not observed' }
 	])('$name', ({ path, label, route }) => {
@@ -134,6 +148,18 @@ describe('uplink', () => {
 			derp: 'offline'
 		},
 		{
+			name: 'NetBird relays',
+			uplink: { checkedAt, udp: true, ipv4: true, ipv6: false, relays: { total: 2, up: 1 } },
+			internet: 'online',
+			derp: 'online'
+		},
+		{
+			name: 'no NetBird relay answers',
+			uplink: { checkedAt, udp: true, ipv4: true, ipv6: false, relays: { total: 2, up: 0 } },
+			internet: 'online',
+			derp: 'offline'
+		},
+		{
 			name: 'no internet',
 			uplink: { checkedAt, udp: false, ipv4: false, ipv6: false },
 			internet: 'offline',
@@ -141,6 +167,11 @@ describe('uplink', () => {
 		}
 	])('$name', ({ uplink, internet, derp }) => {
 		expect(uplinkStatus(uplink)).toBe(internet);
-		expect(derpStatus(uplink)).toBe(derp);
+		expect(relayStatus(uplink)).toBe(derp);
 	});
+});
+
+test('the network has its own name, and Tailscale is the one without', () => {
+	expect([networkName(undefined), networkPlace('tailscale')]).toEqual(['Tailscale', 'the tailnet']);
+	expect([networkName('netbird'), networkPlace('netbird')]).toEqual(['NetBird', 'NetBird']);
 });

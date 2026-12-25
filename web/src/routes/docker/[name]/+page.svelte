@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import Detail from '#lib/docker/detail/Detail.svelte';
 	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import { crumb } from '#lib/shell/header.svelte.js';
 	import { listedDeviceId, terminalDevices } from '#lib/terminal.js';
 	import { buttonClass } from '#lib/ui/button.js';
@@ -51,7 +52,7 @@
 	<Card>
 		<EmptyState title={deviceId ? 'No device here' : 'Which machine?'} icon={Container}>
 			{#if deviceId}
-				It may have left the tailnet.
+				It may have left {networkPlace(live.snapshot?.hub.network)}.
 			{:else}
 				This link doesn't say which machine {name} runs on.
 			{/if}

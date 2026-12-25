@@ -41,6 +41,52 @@ function byId(checks: ReturnType<typeof setupChecks>) {
 	return Object.fromEntries(checks.map((c) => [c.id, c]));
 }
 
+describe('setupChecks on NetBird', () => {
+	const netbird = (over: Partial<Snapshot> = {}) =>
+		snapshot({
+			hub: {
+				name: 'Bield',
+				setupDone: false,
+				network: 'netbird',
+				tailnet: 'netbird.cloud',
+				controlUrl: 'https://nb.example.com'
+			} as Snapshot['hub'],
+			collectors: [ok('NetBird status')],
+			...over
+		});
+
+	test('everything works', () => {
+		const c = byId(setupChecks(netbird(), { ...alice, network: 'netbird' }, 'host'));
+		expect(c.tailscale).toBeUndefined();
+		expect(c.netbird).toEqual({
+			id: 'netbird',
+			label: 'NetBird',
+			status: 'online',
+			detail:
+				"Using this machine's NetBird · management server nb.example.com · 2 other devices found"
+		});
+	});
+
+	test('the management API is down', () => {
+		const failing: Collector = { name: 'NetBird status', state: 'failing', error: 'it’s down' };
+		const c = byId(setupChecks(netbird({ collectors: [failing] }), alice, 'host')).netbird;
+		expect(c.status).toBe('attention');
+		expect(c.detail).toContain('it’s down');
+		expect(c.hint).toContain('netbird status');
+	});
+
+	test('no other machine', () => {
+		const c = byId(setupChecks(netbird({ devices: [device('bield', true)] }), alice, 'host'));
+		expect(c.netbird.status).toBe('attention');
+		expect(c.netbird.hint).toContain('Install NetBird');
+	});
+
+	test('nobody is signed in', () => {
+		const c = byId(setupChecks(netbird(), { signedIn: false, network: 'netbird' }, 'host'));
+		expect(c.signin.hint).toContain('on NetBird');
+	});
+});
+
 describe('setupChecks', () => {
 	test('everything works', () => {
 		const c = byId(setupChecks(snapshot(), alice, 'embedded'));

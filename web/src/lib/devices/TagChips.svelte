@@ -1,6 +1,6 @@
 <!--
-	A device's Tailscale tags as small chips, without their "tag:" start, which
-	wrap onto more lines when they don't fit.
+	A device's Tailscale tags, without their "tag:" start, or NetBird groups, as
+	small chips, which wrap onto more lines when they don't fit.
 -->
 <script lang="ts">
 	import { tagName } from '#lib/device.js';
