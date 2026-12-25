@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 
 	"github.com/manasseh-fikadu/bield/internal/api"
@@ -443,7 +444,30 @@ func (c *Client) UploadFile(ctx context.Context, device, dir, name, conflict str
 	if err != nil {
 		return u, err
 	}
+	// A proxy that doesn't take files this big can only refuse one at the
+	// start if it knows the size. The limit is for a file that grows.
+	if size := fileSize(r); size > 0 {
+		req.Body, req.ContentLength = io.NopCloser(io.LimitReader(r, size)), size
+	}
 	return u, c.finish(req, &u)
+}
+
+// fileSize returns how much is left to read of r, or 0 if r isn't a regular
+// file.
+func fileSize(r io.Reader) int64 {
+	f, ok := r.(*os.File)
+	if !ok {
+		return 0
+	}
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return 0
+	}
+	at, err := f.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return 0
+	}
+	return fi.Size() - at
 }
 
 // WriteFile saves r as the text of a file on a device, which Bield limits to

@@ -3,8 +3,12 @@ package client_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -264,5 +268,116 @@ func TestClient_inference(t *testing.T) {
 	}
 	if _, err := admin.InferenceAction(ctx, "laptop", 11434, "stop", api.InferenceAction{Unit: "ollama.service"}); err == nil || !strings.Contains(err.Error(), "Another runner") {
 		t.Errorf("InferenceAction(stop) of another service = %v, want it refused", err)
+	}
+}
+
+func TestClient_webPage(t *testing.T) {
+	t.Parallel()
+	const page = "<html><head><title>413 Request Entity Too Large</title></head></html>"
+	for _, tt := range []struct {
+		name        string
+		status      int
+		disposition string
+		wantMessage string
+		wantHint    string
+	}{
+		{"too large", http.StatusRequestEntityTooLarge, "", "too large", "something smaller"},
+		{"a sign-in page", http.StatusOK, "", "sign-in page", "check the address"},
+		{"Bield is down", http.StatusBadGateway, "", "error page: 502 Bad Gateway", "Bield is running"},
+		{"a status without a name", 530, "", "error page: 530", "Bield is running"},
+		{"an HTML file", http.StatusOK, `attachment; filename="a.html"`, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+				if tt.disposition != "" {
+					w.Header().Set("Content-Disposition", tt.disposition)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, page)
+			}))
+			c, err := client.New(client.Options{URL: srv.URL, HTTP: srv.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(call string, err error) {
+				t.Helper()
+				var ce *client.Error
+				if !errors.As(err, &ce) || ce.Status != tt.status || !strings.Contains(ce.Message, tt.wantMessage) ||
+					!strings.Contains(ce.Hint, tt.wantHint) || strings.Contains(ce.Error(), "<") {
+					t.Errorf("%s error = %#v, want status %d with %q and the hint %q", call, err, tt.status, tt.wantMessage, tt.wantHint)
+				}
+			}
+			body, err := c.ReadFile(t.Context(), "nas", "/srv/a.html")
+			if tt.wantMessage == "" {
+				if err != nil {
+					t.Fatalf("ReadFile() error = %v", err)
+				}
+				got, _ := io.ReadAll(body)
+				_ = body.Close()
+				if string(got) != page {
+					t.Errorf("ReadFile() = %q, want the file", got)
+				}
+				return
+			}
+			check("ReadFile()", err)
+			_, err = c.Snapshot(t.Context())
+			check("Snapshot()", err)
+			_, err = c.UploadFile(t.Context(), "nas", "/srv", "a.bin", "", strings.NewReader("x"))
+			check("UploadFile()", err)
+			check("Watch()", c.Watch(t.Context(), func(api.Snapshot) error { return nil }))
+		})
+	}
+}
+
+func TestClient_UploadFile_size(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.bin"), []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	open := func(t *testing.T, skip int64) *os.File {
+		t.Helper()
+		f, err := os.OpenInRoot(dir, "a.bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		if _, err := f.Seek(skip, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for _, tt := range []struct {
+		name     string
+		src      func(t *testing.T) io.Reader
+		want     string
+		wantSize int64
+	}{
+		{"a file", func(t *testing.T) io.Reader { return open(t, 0) }, "0123456789", 10},
+		{"the rest of a file", func(t *testing.T) io.Reader { return open(t, 4) }, "456789", 6},
+		{"a stream", func(t *testing.T) io.Reader { return io.MultiReader(open(t, 0)) }, "0123456789", -1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got string
+			var size int64
+			srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				got, size = string(raw), r.ContentLength
+				_, _ = io.WriteString(w, "{}")
+			}))
+			c, err := client.New(client.Options{URL: srv.URL, HTTP: srv.Client()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.UploadFile(t.Context(), "nas", "/srv", "a.bin", "", tt.src(t)); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want || size != tt.wantSize {
+				t.Errorf("UploadFile() sent %q with the size %d, want %q with %d", got, size, tt.want, tt.wantSize)
+			}
+		})
 	}
 }
