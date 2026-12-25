@@ -15,6 +15,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Fixed
 
+- A Mac's desktop opens when you use Bield over plain HTTP, such as in host mode without HTTPS certificates. Signing in hung, and closed after 45 seconds.
 - [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) for the network map in Home Assistant says how to let its links open. Clicking a machine opened a blocked tab ([#321](https://github.com/manasseh-fikadu/bield/issues/321)).
 
 ## 0.12.2 - 2026-12-24
