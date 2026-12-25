@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// runDisks runs call with agent.sh's functions and the fake commands in bin,
-// and returns the disks it prints as "mount used total" lines, in KiB.
-func runDisks(t *testing.T, bin map[string]string, call string, args ...string) string {
+// runAgentFunc runs call with agent.sh's functions and the fake commands in bin, and reads the JSON it
+// prints into v.
+func runAgentFunc(t *testing.T, bin map[string]string, v any, call string, args ...string) {
 	t.Helper()
 	requireShell(t)
 	raw, err := os.ReadFile("agent.sh")
@@ -42,13 +42,20 @@ func runDisks(t *testing.T, bin map[string]string, call string, args ...string) 
 	if err != nil {
 		t.Fatalf("%s: %v", call, err)
 	}
+	if err := json.Unmarshal(out, v); err != nil {
+		t.Fatalf("%s = %q: %v", call, out, err)
+	}
+}
+
+// runDisks runs call as runAgentFunc does, and returns the disks it prints as "mount used total"
+// lines, in KiB.
+func runDisks(t *testing.T, bin map[string]string, call string, args ...string) string {
+	t.Helper()
 	var disks []struct {
 		Mount       string
 		Used, Total int64
 	}
-	if err := json.Unmarshal(out, &disks); err != nil {
-		t.Fatalf("%s = %q: %v", call, out, err)
-	}
+	runAgentFunc(t, bin, &disks, call, args...)
 	var b strings.Builder
 	for _, d := range disks {
 		fmt.Fprintln(&b, d.Mount, d.Used/1024, d.Total/1024)

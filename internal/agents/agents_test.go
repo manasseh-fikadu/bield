@@ -3,9 +3,11 @@ package agents_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +175,45 @@ func TestRegistry_Record_rates(t *testing.T) {
 	}
 	if r.Sample.CPUSustained == nil || *r.Sample.CPUSustained != 95 {
 		t.Errorf("CPUSustained = %v, want 95", r.Sample.CPUSustained)
+	}
+}
+
+func TestRegistry_Record_drives(t *testing.T) {
+	t.Parallel()
+	reg := agents.NewRegistry(openStore(t), nil)
+	start := time.Unix(1_800_000_000, 0)
+	many := make([]string, hostmetrics.MaxDrives+5)
+	for i := range many {
+		many[i] = fmt.Sprintf(`{"name":"sd%02d","read":0,"write":0}`, i)
+	}
+	for i, tt := range []struct {
+		name, drives string
+		want         []hostmetrics.Drive
+	}{
+		{"the first", `[{"name":"sdb","read":1000,"write":0},{"name":"sda","read":500,"write":500}]`, nil},
+		{
+			"ten seconds later", `[{"name":"sdb","read":2000,"write":50},{"name":"sda","read":500,"write":600},{"name":"sdc","read":1,"write":1}]`,
+			[]hostmetrics.Drive{{Name: "sda", Write: 10}, {Name: "sdb", Read: 100, Write: 5}},
+		},
+		// sdb is another drive now, and sda is gone.
+		{"a swap", `[{"name":"sdb","read":10,"write":60},{"name":"sdc","read":11,"write":1}]`, []hostmetrics.Drive{{Name: "sdc", Read: 1}}},
+		{"sda is back", `[{"name":"sda","read":900,"write":900},{"name":"sda","read":1,"write":1}]`, nil},
+		{"what it can't read", `[{"name":"sda","read":"x","write":1},{"name":"","read":1,"write":1},7]`, nil},
+		{"none", `null`, nil},
+		{"many", "[" + strings.Join(many, ",") + "]", nil},
+	} {
+		hb := heartbeat(t, `{"v":1,"metrics":{"cpu":1,"drives":`+tt.drives+`}}`)
+		r, err := reg.Record(t.Context(), "nas", hb, start.Add(time.Duration(i)*10*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Sample.CPU == nil || !reflect.DeepEqual(r.Sample.Drives, tt.want) {
+			t.Errorf("%s: drives = %+v, want %+v", tt.name, r.Sample.Drives, tt.want)
+		}
+	}
+	r, err := reg.Record(t.Context(), "nas", heartbeat(t, `{"v":1,"metrics":{"drives":[`+strings.Join(many, ",")+`]}}`), start.Add(80*time.Second))
+	if err != nil || len(r.Sample.Drives) != hostmetrics.MaxDrives {
+		t.Errorf("%d drives, %v, want %d at most", len(r.Sample.Drives), err, hostmetrics.MaxDrives)
 	}
 }
 
