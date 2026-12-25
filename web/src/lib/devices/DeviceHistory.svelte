@@ -1,9 +1,9 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
-	network, its round trip from the hub, and its disks, load, temperature and
-	battery if it reports them. Pointing at the first says what
-	was running then, if Bield measures the machine. It loads again every
-	minute.
+	network, its round trip from the hub, and its disks, disk I/O, load,
+	temperature and battery if it reports them. Pointing at the first says
+	what was running then, if Bield measures the machine. It loads again
+	every minute.
 -->
 <script lang="ts">
 	import { getDeviceHistory, getDeviceUsage } from '#lib/api/client.js';
@@ -15,6 +15,13 @@
 	import { cpuText } from '#lib/usage.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
+
+	/** One of the two lines of a chart of bytes per second. */
+	interface Rate {
+		key: string;
+		label: string;
+		points: Point[];
+	}
 
 	interface Props {
 		device: Device;
@@ -174,6 +181,42 @@
 	{/if}
 {/snippet}
 
+{#snippet rates(title: string, name: string, first: Rate, second: Rate)}
+	<div class="flex min-w-0 flex-col gap-2">
+		<div class="flex justify-between gap-3">
+			<h3 class="truncate text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+			<span class="flex shrink-0 items-center gap-3 text-[12px] leading-4 text-fg-faint">
+				<span class="flex items-center gap-1.5">
+					<span class="h-0.5 w-3 shrink-0 bg-lamp"></span>{first.label}
+				</span>
+				<span class="flex items-center gap-1.5">
+					<span class="h-0.5 w-3 shrink-0 bg-fg-faint"></span>{second.label}
+				</span>
+			</span>
+		</div>
+		<div class="relative">
+			<AreaChart
+				label="{name} over the last {rangeName(range)}"
+				series={[
+					{ ...second, color: 'var(--color-fg-faint)' },
+					{ ...first, color: 'var(--color-lamp)' }
+				]}
+				{from}
+				{to}
+				height={64}
+				fill={false}
+				compact
+				format={(v) => `${rateShort(v)}/s`}
+			/>
+			{#if !hasData(first.points, second.points)}
+				<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
+					{nothing}
+				</p>
+			{/if}
+		</div>
+	</div>
+{/snippet}
+
 <div class="flex flex-col gap-3.5">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<div class="flex items-center gap-4">
@@ -216,39 +259,12 @@
 		{/if}
 		<div class="grid gap-6 md:grid-cols-2">
 			{#if measured || hasData(h.netRx, h.netTx)}
-				<div class="flex min-w-0 flex-col gap-2">
-					<div class="flex justify-between gap-3">
-						<h3 class="text-[12px] leading-4 font-normal text-fg-muted">Network</h3>
-						<span class="flex items-center gap-3 text-[12px] leading-4 text-fg-faint">
-							<span class="flex items-center gap-1.5">
-								<span class="h-0.5 w-3 shrink-0 bg-lamp"></span>Down
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span class="h-0.5 w-3 shrink-0 bg-fg-faint"></span>Up
-							</span>
-						</span>
-					</div>
-					<div class="relative">
-						<AreaChart
-							label="Network traffic over the last {rangeName(range)}"
-							series={[
-								{ key: 'tx', label: 'Up', color: 'var(--color-fg-faint)', points: h.netTx },
-								{ key: 'rx', label: 'Down', color: 'var(--color-lamp)', points: h.netRx }
-							]}
-							{from}
-							{to}
-							height={64}
-							fill={false}
-							compact
-							format={(v) => `${rateShort(v)}/s`}
-						/>
-						{#if !hasData(h.netRx, h.netTx)}
-							<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
-								{nothing}
-							</p>
-						{/if}
-					</div>
-				</div>
+				{@render rates(
+					'Network',
+					'Network traffic',
+					{ key: 'rx', label: 'Down', points: h.netRx },
+					{ key: 'tx', label: 'Up', points: h.netTx }
+				)}
 			{/if}
 			{#if !device.self}
 				<div class="flex min-w-0 flex-col gap-2">
@@ -279,6 +295,15 @@
 			{@render small('Disk', 'Disk', h.disk, percent, 100)}
 			{#each h.disks as d (d.mount)}
 				{@render small(`Disk ${d.mount}`, `Disk ${d.mount}`, d.used, percent, 100)}
+			{/each}
+			{#each h.drives as d (d.name)}
+				{@const name = h.drives.length > 1 ? ` ${d.name}` : ''}
+				{@render rates(
+					`Disk I/O${name}`,
+					`Disk${name} reads and writes`,
+					{ key: 'read', label: 'Read', points: d.read },
+					{ key: 'write', label: 'Write', points: d.write }
+				)}
 			{/each}
 			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
 			{@render small('Temperature', 'Temperature', h.temp, (v) => `${v.toFixed(0)}°C`)}

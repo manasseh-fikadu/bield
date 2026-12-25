@@ -8,7 +8,7 @@ The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends 
 
 ## What you get
 
-With an agent, a machine's page shows its CPU, memory, swap, disks, network traffic, temperature, battery, load, uptime and process count, with history charts of CPU, memory, each disk, network, load, temperature and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
+With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperature, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperature and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
 
 Bield doesn't need an agent for the machine it runs on. On Linux it measures that machine itself, and the Agents page lists it as **Built in**. If Bield runs on a Mac, it can't measure that machine, so install the agent on it like any other.
 
@@ -22,6 +22,12 @@ The main disk is the one that holds `/`, or the Windows system drive. From 1.9.0
 - On a Mac, Time Machine's disks, which fill up on purpose. On Windows, a removable drive, a drive with no letter, and one that BitLocker has locked.
 
 Bield picks the disks of its own machine the same way. Its systemd service can't see into home directories, so a separate disk for `/home` doesn't show there.
+
+### Disk I/O
+
+From 1.9.0 the agent also reports what the machine reads from and writes to each of its physical drives, up to 32. They go by the system's name for the drive, such as `sda` or `nvme0n1`, `disk0` on a Mac, and the drive's letters on Windows, such as `C: D:`. That's by drive and not by mount point, so it counts everything the machine does with the drive, swap and the parts of a RAID, LVM or ZFS pool included. A write to a mirror of two drives shows on both.
+
+RAID, LVM, loop and zram devices don't show themselves, since what they do shows on the drives under them. Neither do optical drives, or disk images on a Mac. In a virtual machine, the drives are the virtual ones.
 
 ## What it sends
 

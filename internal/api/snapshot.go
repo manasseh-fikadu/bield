@@ -418,6 +418,9 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	for _, d := range s.Disks {
 		m.Disks = append(m.Disks, MountedDisk{Mount: d.Mount, Used: d.Used, Total: d.Total})
 	}
+	for _, d := range s.Drives {
+		m.Drives = append(m.Drives, DriveIO{Name: d.Name, Read: d.Read, Write: d.Write})
+	}
 	return m
 }
 

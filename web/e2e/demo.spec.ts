@@ -155,7 +155,14 @@ test('a device page shows every disk and its history', async ({ page }) => {
 	for (const mount of ['/', '/mnt/backup', '/mnt/photos']) {
 		await expect(main.getByText(mount, { exact: true }).first()).toBeVisible();
 	}
-	for (const title of ['Disk', 'Disk /mnt/backup', 'Disk /mnt/photos']) {
+	await expect(main.locator('span').getByText('Disk I/O', { exact: true })).toBeVisible();
+	for (const title of [
+		'Disk',
+		'Disk /mnt/backup',
+		'Disk /mnt/photos',
+		'Disk I/O nvme0n1',
+		'Disk I/O sda'
+	]) {
 		await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible();
 	}
 	expect(problems).toEqual([]);

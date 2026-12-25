@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, disks, load, network, latency, temperature and battery over time",
+			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperature and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -222,6 +222,9 @@ func runDeviceShow(c *Call) error {
 			for _, o := range m.Disks {
 				v.Field("Disk "+o.Mount, fmt.Sprintf("%s of %s (%s)", bytesLabel(o.Used), bytesLabel(o.Total), share(o.Used, o.Total)))
 			}
+			for _, o := range m.Drives {
+				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
+			}
 			if m.Uptime > 0 {
 				v.Field("Uptime", age(time.Duration(m.Uptime)*time.Second))
 			}
@@ -340,6 +343,9 @@ func runDeviceHistory(c *Call) error {
 		series := []seriesSummary{summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory), summarize("Disk", "%", h.Disk)}
 		for _, o := range h.Disks {
 			series = append(series, summarize("Disk "+o.Mount, "%", o.Used))
+		}
+		for _, o := range h.Drives {
+			series = append(series, summarize("Read "+o.Name, "B/s", o.Read), summarize("Written "+o.Name, "B/s", o.Write))
 		}
 		series = append(series, summarize("Load", "", h.Load),
 			summarize("Received", "B/s", h.NetRx), summarize("Sent", "B/s", h.NetTx), summarize("Latency", "ms", h.RTT),

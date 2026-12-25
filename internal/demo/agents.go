@@ -32,6 +32,8 @@ type Sinks struct {
 type counters struct {
 	at     time.Time
 	rx, tx float64
+	// drives are the bytes read from and written to each drive, by name.
+	drives map[string]store.DriveIO
 }
 
 // Report plays the machines' agents until ctx ends: each machine that has one
@@ -119,12 +121,18 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 	c := d.counters[m.id]
 	if c == nil {
 		// The counters have counted since the machine booted.
-		c = &counters{at: now, rx: m.rx * 0.35 * m.uptime.Seconds(), tx: m.tx * 0.35 * m.uptime.Seconds()}
+		c = &counters{at: now, rx: m.rx * 0.35 * m.uptime.Seconds(), tx: m.tx * 0.35 * m.uptime.Seconds(), drives: map[string]store.DriveIO{}}
 		d.counters[m.id] = c
 	}
-	if dt := now.Sub(c.at).Seconds(); dt > 0 {
-		c.rx += r.rx * dt
-		c.tx += r.tx * dt
+	dt := max(0, now.Sub(c.at).Seconds())
+	c.rx += r.rx * dt
+	c.tx += r.tx * dt
+	var drives []map[string]any
+	for _, o := range s.Drives {
+		had := c.drives[o.Name]
+		had.Read, had.Write = had.Read+o.Read*dt, had.Write+o.Write*dt
+		c.drives[o.Name] = had
+		drives = append(drives, map[string]any{"name": o.Name, "read": uint64(had.Read), "write": uint64(had.Write)})
 	}
 	c.at = now
 	rx, tx := c.rx, c.tx
@@ -141,7 +149,7 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 	for _, o := range s.Disks {
 		disks = append(disks, map[string]any{"mount": o.Mount, "used": o.Used, "total": o.Total})
 	}
-	metrics["disks"] = disks
+	metrics["disks"], metrics["drives"] = disks, drives
 	if s.Swap != nil {
 		metrics["swapUsed"], metrics["swapTotal"] = s.Swap.Used, s.Swap.Total
 	}
