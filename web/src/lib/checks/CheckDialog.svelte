@@ -4,6 +4,8 @@
 	import { addCheck, putCheck } from '#lib/api/client.js';
 	import type { Check, CheckInput, CheckKind } from '#lib/api/types.js';
 	import { inputOf, kindOptions } from '#lib/checks.js';
+	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import Field from '#lib/ui/Field.svelte';
@@ -91,7 +93,9 @@
 <Dialog
 	bind:open
 	title={check ? 'Edit check' : 'New check'}
-	description="Checks run from the hub. Use 127.0.0.1 for the hub's own machine, or a tailnet name or address for another."
+	description="Checks run from the hub. Use 127.0.0.1 for the hub's own machine, or a machine's name or address on {networkPlace(
+		live.snapshot?.hub.network
+	)} for another."
 >
 	<form id="{id}-form" class="grid gap-4 sm:grid-cols-2" onsubmit={save}>
 		<div class="sm:col-span-2">

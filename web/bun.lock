@@ -14,6 +14,7 @@
         "@internationalized/date": "^3.12.4",
         "@lezer/highlight": "^1.2.5",
         "@lucide/svelte": "^1.92.0",
+        "@noble/ciphers": "^2.5.0",
         "@novnc/novnc": "1.7.0",
         "@playwright/test": "^1.66.0",
         "@sveltejs/adapter-static": "^4.0.0",
@@ -161,6 +162,8 @@
     "@lucide/svelte": ["@lucide/svelte@1.92.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-dcz3GF3CRZ16nEGV4wp8XwZNvoJLr8ccqKu3+XSn2DlYbWU6AL7C1CfCGfz9txtKX/REC9D+M5fBby5piY/Big=="],
 
     "@marijn/find-cluster-break": ["@marijn/find-cluster-break@1.0.4", "", {}, "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="],
+
+    "@noble/ciphers": ["@noble/ciphers@2.5.0", "", {}, "sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww=="],
 
     "@novnc/novnc": ["@novnc/novnc@1.7.0", "", {}, "sha512-ucEJOx4T2avIRCleodk7YobZj5O2Ga2AeLfQ69A/yjG9HHba2+PDgwSkN3FttrmG+70ZGx21sElNFouK13RzyA=="],
 

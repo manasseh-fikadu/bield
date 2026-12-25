@@ -92,7 +92,7 @@ func deviceEvents(before, after map[string]seenDevice, snap Snapshot, now time.T
 	for _, d := range snap.Devices {
 		is, was := after[d.ID], before[d.ID]
 		if _, ok := before[d.ID]; !ok {
-			add(EventLevelInfo, EventKindDevice, d.ID, d.Name+" joined the tailnet")
+			add(EventLevelInfo, EventKindDevice, d.ID, d.Name+" joined "+snap.Hub.Network.place())
 			continue
 		}
 		switch {
@@ -113,7 +113,7 @@ func deviceEvents(before, after map[string]seenDevice, snap Snapshot, now time.T
 	}
 	for _, id := range slices.Sorted(maps.Keys(before)) {
 		if _, ok := after[id]; !ok {
-			add(EventLevelWarning, EventKindDevice, id, before[id].name+" left the tailnet")
+			add(EventLevelWarning, EventKindDevice, id, before[id].name+" left "+snap.Hub.Network.place())
 		}
 	}
 	return events

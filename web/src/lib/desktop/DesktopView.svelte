@@ -20,6 +20,7 @@
 		type DesktopQuality,
 		type DesktopStatus
 	} from '#lib/desktop.js';
+	import { fillSubtle } from '#lib/subtle.js';
 
 	interface Props {
 		deviceId: string;
@@ -86,6 +87,9 @@
 			}
 			send(data);
 		};
+		if (credentials) {
+			fillSubtle(crypto);
+		}
 		const r = new RFB(host, ws, credentials ? { credentials } : undefined);
 		r.scaleViewport = scale;
 		r.resizeSession = resize;

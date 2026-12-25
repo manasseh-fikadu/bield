@@ -9,6 +9,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { makeToken } from '#lib/api/client.js';
 	import {
+		NetworkNetBird,
 		DefaultTokenDays,
 		RoleAdmin,
 		RoleViewer,
@@ -98,6 +99,7 @@
 		}
 	}
 
+	const onNetBird = $derived(page.data.me?.network === NetworkNetBird);
 	const connectCommand = $derived(`bield connect ${hubUrl} --with-token`);
 	const envCommand = $derived(`BIELD_URL=${hubUrl} BIELD_TOKEN=<token> bield devices`);
 </script>
@@ -107,7 +109,7 @@
 	title={made ? `Copy the token ${made.token.name}` : 'Make an API token'}
 	description={made
 		? "Bield keeps only a hash of it, so this is the only time it's shown. If you lose it, revoke it and make another."
-		: "For a script, a CI job or an AI agent on a tagged machine, which Tailscale has no person for, or an OpenAI client of Bield's /v1."}
+		: `For a script, a CI job or an AI agent on a ${onNetBird ? 'machine that joined NetBird with a setup key' : 'tagged machine, which Tailscale has no person for'}, or an OpenAI client of Bield's /v1.`}
 >
 	{#if made}
 		<div class="space-y-4">

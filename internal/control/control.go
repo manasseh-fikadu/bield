@@ -95,7 +95,7 @@ const (
 // protected are the names of what Bield refuses to stop without being told
 // twice: Bield itself, and what Bield needs to reach the machine. PID 1 is
 // refused too, by its number.
-var protected = []string{"bield", "tailscaled", "tailscale", "ssh", "sshd", "sshd-session", "systemd"}
+var protected = []string{"bield", "tailscaled", "tailscale", "netbird", "ssh", "sshd", "sshd-session", "systemd"}
 
 // Protected reports whether stopping what's called name would cut Bield off
 // from the machine, or stop Bield: a unit or container such as

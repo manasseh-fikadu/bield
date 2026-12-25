@@ -40,7 +40,7 @@ func adminCommands() []*Command {
 		{Name: "access", Admin: true, ReadOnly: true, Run: runAccess, Summary: "show who has a role in Bield, and who else can view it"},
 		{
 			Name: "access set", Args: "<login> <admin|viewer>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: runAccessSet,
-			Summary: "give a Tailscale login a role",
+			Summary: "give a login on the tailnet a role",
 			What:    "Admins can open shells and change files on every device. So this needs --yes.",
 		},
 		{

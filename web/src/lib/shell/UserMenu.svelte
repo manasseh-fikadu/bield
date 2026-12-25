@@ -79,7 +79,7 @@
 	<MenuItem icon={Keyboard} onSelect={onshortcuts}>Keyboard shortcuts</MenuItem>
 	{#if isAdmin(me)}
 		<!-- An API URL, not an app route, so the browser loads it, not SvelteKit's router. -->
-		<MenuItem href="/api/debug/tailnet" reload icon={Bug}>Tailnet debug info</MenuItem>
+		<MenuItem href="/api/debug/tailnet" reload icon={Bug}>Network debug info</MenuItem>
 	{/if}
 	{#if me?.auth_mode === 'oidc' || me?.auth_mode === 'both'}
 		<MenuItem

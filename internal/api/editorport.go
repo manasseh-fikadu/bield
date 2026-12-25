@@ -144,7 +144,7 @@ func (h *handler) editorPort(accessID string) http.Handler {
 		case c.level < admins:
 			msg := "Only Bield's admins can open VS Code, since it runs commands on the machine."
 			if c.who == nil && c.session == nil {
-				msg += " Tailscale didn't say who you are."
+				msg += " " + h.networkName() + " didn't say who you are."
 			}
 			h.editorPage(w, r, http.StatusForbidden, editorPageData{Title: "You can't open this editor", Message: msg})
 			return

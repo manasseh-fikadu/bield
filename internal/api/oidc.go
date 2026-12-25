@@ -147,7 +147,7 @@ func (h *handler) dashboardCaller(w http.ResponseWriter, r *http.Request, selfID
 		if isOpenAIPath(r) {
 			gatewayError(w, r, status, code, msg)
 		} else {
-			h.writeJSON(w, r, status, ErrorBody{Error: msg, Code: code, AuthMode: h.authMode(r)})
+			h.writeJSON(w, r, status, ErrorBody{Error: msg, Code: code, AuthMode: h.authMode(r), Network: h.otherNetwork()})
 		}
 		return caller{}, false
 	}

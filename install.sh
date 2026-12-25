@@ -16,6 +16,13 @@
 #   BIELD_TAILSCALE   "embedded" (default) or "host"
 #   BIELD_HOSTNAME    the name of Bield's node on the tailnet in embedded mode
 #   BIELD_CONTROL_URL the address of a Headscale server to log in to, in embedded mode
+#   BIELD_NETWORK     "tailscale" (default, for Headscale too) or "netbird", for the NetBird
+#                     that already runs on this machine
+#   BIELD_NETBIRD_URL the address of your own NetBird server (default: NetBird Cloud's)
+#   BIELD_NETBIRD_TOKEN
+#                     an access token of a NetBird service user with the auditor role
+#   BIELD_NETBIRD_SOCKET
+#                     the socket of the NetBird daemon (default: /var/run/netbird.sock)
 #   BIELD_ADMINS      logins to make admins, separated by commas
 #   TS_AUTHKEY        a Tailscale or Headscale auth key, to skip logging Bield in by hand
 #
@@ -53,12 +60,17 @@ case "$(uname -m)" in
 esac
 
 # The values go into a systemd environment file, so keep them to one plain word.
-for var in BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
+for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_NETBIRD_SOCKET BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
   value=${!var-}
   case $value in
     *[[:space:]\"\'\\\$]*) die "$var can't have spaces, quotes, backslashes or \$ in it" ;;
   esac
 done
+case ${BIELD_NETWORK:-tailscale} in
+  tailscale) ;;
+  netbird) [ -n "${BIELD_NETBIRD_TOKEN-}" ] || [ -e "$ENV_FILE" ] || die "BIELD_NETWORK=netbird needs BIELD_NETBIRD_TOKEN too: see docs/netbird.md" ;;
+  *) die "BIELD_NETWORK is \"$BIELD_NETWORK\", but it has to be tailscale or netbird" ;;
+esac
 case ${BIELD_TAILSCALE:-embedded} in
   embedded | host) ;;
   *) die "BIELD_TAILSCALE is \"$BIELD_TAILSCALE\", but it has to be embedded or host" ;;
@@ -148,17 +160,21 @@ if [ ! -e "$ENV_FILE" ]; then
     {
       say "# Bield's settings, which systemd reads when it starts the service. After a change,"
       say "# run: sudo systemctl restart bield"
-      say "# The list is in docs/tailscale.md, and bield serve -h."
-      for var in BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
+      say "# The list is in docs/configuration.md, and bield serve -h."
+      for var in BIELD_NETWORK BIELD_NETBIRD_URL BIELD_NETBIRD_TOKEN BIELD_NETBIRD_SOCKET BIELD_TAILSCALE BIELD_HOSTNAME BIELD_CONTROL_URL BIELD_ADMINS TS_AUTHKEY; do
         if [ -n "${!var-}" ]; then
           say "$var=${!var}"
         fi
       done
-      [ -n "${BIELD_TAILSCALE-}" ] || say "#BIELD_TAILSCALE=host"
-      [ -n "${BIELD_HOSTNAME-}" ] || say "#BIELD_HOSTNAME=bield"
-      [ -n "${BIELD_CONTROL_URL-}" ] || say "#BIELD_CONTROL_URL=https://headscale.example.com"
+      if [ "${BIELD_NETWORK:-tailscale}" = netbird ]; then
+        [ -n "${BIELD_NETBIRD_URL-}" ] || say "#BIELD_NETBIRD_URL=https://netbird.example.com"
+      else
+        [ -n "${BIELD_TAILSCALE-}" ] || say "#BIELD_TAILSCALE=host"
+        [ -n "${BIELD_HOSTNAME-}" ] || say "#BIELD_HOSTNAME=bield"
+        [ -n "${BIELD_CONTROL_URL-}" ] || say "#BIELD_CONTROL_URL=https://headscale.example.com"
+        [ -n "${TS_AUTHKEY-}" ] || say "#TS_AUTHKEY=tskey-auth-..."
+      fi
       [ -n "${BIELD_ADMINS-}" ] || say "#BIELD_ADMINS=alice@example.com"
-      [ -n "${TS_AUTHKEY-}" ] || say "#TS_AUTHKEY=tskey-auth-..."
     } >"$ENV_FILE.new"
   )
   mv -f "$ENV_FILE.new" "$ENV_FILE"
@@ -168,7 +184,7 @@ cat >"$UNIT.new" <<EOF
 [Unit]
 Description=Bield, a control plane for the machines on your tailnet
 Documentation=https://github.com/manasseh-fikadu/bield
-After=network-online.target tailscaled.service
+After=network-online.target tailscaled.service netbird.service
 Wants=network-online.target
 
 [Service]
@@ -260,7 +276,16 @@ else
 fi
 if [ -n "$fresh" ]; then
   say
-  if [ -n "${TS_AUTHKEY-}" ]; then
+  if [ "${BIELD_NETWORK:-tailscale}" = netbird ]; then
+    say "Bield uses this machine's NetBird. Its address is in the log:"
+    say "  journalctl -u bield -n 20"
+    if [[ $(netbird profile --help 2>/dev/null) == *" claim "* ]]; then
+      say "NetBird 0.83 and newer only shows its peers to the owner of its profile, so let Bield be that:"
+      say "  sudo netbird profile claim default --owner bield"
+    fi
+    [ -n "${BIELD_ADMINS-}" ] ||
+      say "It has no admins if a setup key added this machine. To add one: sudo -u bield BIELD_DATA_DIR=$DATA_DIR $BIN admin add <email>"
+  elif [ -n "${TS_AUTHKEY-}" ]; then
     say "Bield is logging in to Tailscale with the auth key. Its address is in the log:"
     say "  journalctl -u bield -n 20"
   elif [ "${BIELD_TAILSCALE:-embedded}" = host ]; then

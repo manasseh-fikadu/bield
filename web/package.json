@@ -28,6 +28,7 @@
 		"@internationalized/date": "^3.12.4",
 		"@lezer/highlight": "^1.2.5",
 		"@lucide/svelte": "^1.92.0",
+		"@noble/ciphers": "^2.5.0",
 		"@novnc/novnc": "1.7.0",
 		"@playwright/test": "^1.66.0",
 		"@sveltejs/adapter-static": "^4.0.0",

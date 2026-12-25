@@ -449,3 +449,37 @@ func TestSnapshot_PathTo(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshot_PathTo_netBird(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	snap := tailnet.Snapshot{
+		Status: &tailnet.Status{Network: tailnet.NetworkNetBird, Self: tailnet.Device{ID: "self"}},
+		Pings: map[string]tailnet.PingRecord{
+			"relayed": {At: now, Result: &tailnet.PingResult{Latency: 9 * time.Millisecond, RelayServer: "relay.example.com"}},
+		},
+	}
+	for _, tt := range []struct {
+		name   string
+		device tailnet.Device
+		want   tailnet.Path
+	}{
+		{
+			"relayed ping", tailnet.Device{ID: "relayed", Online: true, CurAddr: "203.0.113.3:51820"},
+			tailnet.Path{Kind: tailnet.PathRelay, Relay: "relay.example.com", Latency: 9 * time.Millisecond, PingedAt: now},
+		},
+		{
+			"never pinged, relayed", tailnet.Device{ID: "new", Online: true, RelayServer: "relay.example.com"},
+			tailnet.Path{Kind: tailnet.PathRelay, Relay: "relay.example.com"},
+		},
+		{"no connection", tailnet.Device{ID: "cut-off", Online: true}, tailnet.Path{Kind: tailnet.PathNone}},
+		{"offline", tailnet.Device{ID: "off"}, tailnet.Path{Kind: tailnet.PathOffline}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := snap.PathTo(tt.device, now); got != tt.want {
+				t.Errorf("PathTo() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

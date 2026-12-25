@@ -645,7 +645,7 @@ func TestInstallScript(t *testing.T) {
 		return nil, errors.New("tailscaled went away")
 	}
 	script := serve(api.New(opts), newRequest(t, http.MethodGet, "/api/agent/install/"+used, laptopIP)).Body.String()
-	if want := "Tailscale which machine this is, so run the command again"; !strings.Contains(script, want) || strings.Contains(script, "agent.sh") {
+	if want := "find out which machine this is, so run the command again"; !strings.Contains(script, want) || strings.Contains(script, "agent.sh") {
 		t.Errorf("the install script when Tailscale fails doesn't refuse with %q:\n%.300s", want, script)
 	}
 }

@@ -70,10 +70,19 @@ func serve(ctx context.Context, args []string, stderr io.Writer) error {
 	return runServe(ctx, cfg, stderr, openNode)
 }
 
-// openNode starts the embedded node, or connects to the machine's tailscaled,
-// as cfg says.
+// openNode starts the embedded node, or connects to the machine's tailscaled
+// or NetBird, as cfg says.
 func openNode(ctx context.Context, cfg config.Config, logger *slog.Logger) (tailnet.Node, error) {
 	files := tailnet.TLSFiles{CertFile: cfg.TLSCertFile, KeyFile: cfg.TLSKeyFile}
+	if cfg.Network == config.NetBird {
+		if strings.HasPrefix(cfg.NetBirdURL, "http://") {
+			logger.Warn("BIELD_NETBIRD_URL isn't HTTPS, so anyone between Bield and the server can read the token", "url", cfg.NetBirdURL)
+		}
+		return tailnet.NewNetBird(tailnet.NetBirdOptions{
+			Port: cfg.Port, Logger: logger, TLS: files,
+			Socket: cfg.NetBirdSocket, URL: cfg.NetBirdURL, Token: cfg.NetBirdToken,
+		}), nil
+	}
 	if cfg.Tailscale == config.Host {
 		return tailnet.NewHost(ctx, tailnet.HostOptions{Port: cfg.Port, Logger: logger, TLS: files})
 	}
@@ -571,7 +580,7 @@ func addFirstAdmins(ctx context.Context, st *store.Store, tn tailnet.Tailnet, ad
 		return err
 	}
 	if !slices.ContainsFunc(users, func(u store.User) bool { return u.Role == store.Admin }) {
-		logger.Warn("Bield has no admins, since its node has no owner (it's tagged, or its tailnet hasn't said who owns it yet) " +
+		logger.Warn("Bield has no admins, since its node has no owner (it's tagged, a NetBird setup key added it, or its tailnet hasn't said who owns it yet) " +
 			"and BIELD_ADMINS is empty; restart Bield, or add one with `bield admin add <login>`")
 	}
 	return nil

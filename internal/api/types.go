@@ -22,7 +22,10 @@ type Health struct {
 type ErrorBody struct {
 	Code     string `json:"code,omitempty"`
 	AuthMode string `json:"auth_mode,omitempty"`
-	Error    string `json:"error"`
+	// Network is NetworkNetBird if the other way to sign in is NetBird, and
+	// missing if it's Tailscale.
+	Network Network `json:"network,omitempty"`
+	Error   string  `json:"error"`
 }
 
 // Me is the response to GET /api/me: who Bield thinks is asking.
@@ -31,9 +34,12 @@ type Me struct {
 	AuthMethod string `json:"auth_method,omitempty"`
 	// SignedIn is false for an anonymous caller.
 	SignedIn bool `json:"signedIn"`
-	// Login is the caller's Tailscale login, such as alice@example.com.
+	// Network is NetworkNetBird if NetBird says who the caller is, and
+	// missing if Tailscale does.
+	Network Network `json:"network,omitempty"`
+	// Login is the caller's login on the network, such as alice@example.com.
 	Login string `json:"login,omitempty"`
-	// Name is the caller's display name in Tailscale.
+	// Name is the caller's display name on the network.
 	Name string `json:"name,omitempty"`
 	// Device is the MagicDNS name of the device the request came from.
 	Device string `json:"device,omitempty"`
@@ -53,6 +59,19 @@ type Me struct {
 	TokenRole Role `json:"tokenRole,omitempty"`
 }
 
+// Network is the software that connects the machines Bield watches.
+type Network string
+
+// The kinds of Network.
+const (
+	// NetworkTailscale is Tailscale's client, with Tailscale's control server
+	// or another, such as Headscale.
+	NetworkTailscale Network = "tailscale"
+	// NetworkNetBird is NetBird. What the API calls a tailnet is then a
+	// NetBird network, and the tags are groups.
+	NetworkNetBird Network = "netbird"
+)
+
 // Why a caller is anonymous, or has no role, in Me.Reason.
 const (
 	// ReasonUnknownDevice means the request didn't come from a device that
@@ -60,7 +79,8 @@ const (
 	ReasonUnknownDevice = "unknown-device"
 	// ReasonTaggedDevice means the device is tagged, so it belongs to no one.
 	ReasonTaggedDevice = "tagged-device"
-	// ReasonNoUser means Tailscale named the device but no user.
+	// ReasonNoUser means the network named the device but no user, or a user
+	// Bield can't go by, such as one that's blocked in NetBird.
 	ReasonNoUser = "no-user"
 	// ReasonBieldMachine means the request came from Bield's own node, which
 	// in host mode is the machine Bield runs on. Any process there could
@@ -635,12 +655,14 @@ type Hub struct {
 	// DNSName is the MagicDNS name of Bield's node, such as
 	// bield.example.ts.net.
 	DNSName string `json:"dnsName"`
+	// Network is the network the hub is on.
+	Network Network `json:"network"`
 	// Tailnet is the tailnet's name, such as example.com. Only admins get
 	// it: a personal tailnet is named after its owner's email address.
 	Tailnet string `json:"tailnet" bield:"secret"`
 	// ControlURL is the control server the tailnet is on when it isn't
-	// Tailscale's, such as a Headscale server's, and "" when it is. Only
-	// admins get it, like the tailnet's name.
+	// Tailscale's, such as a Headscale server's or NetBird's, and "" when it
+	// is. Only admins get it, like the tailnet's name.
 	ControlURL string `json:"controlUrl" bield:"secret"`
 	// Thresholds are when a device needs attention, unless it has some of
 	// its own, as the settings have them now.
@@ -757,6 +779,15 @@ type Uplink struct {
 	PublicIP string `json:"publicIp,omitempty" bield:"secret"`
 	// DERP is the relay region with the lowest latency, if any answered.
 	DERP *DERPRegion `json:"derp,omitempty"`
+	// Relays are NetBird's relay servers, on a NetBird network.
+	Relays *RelayServers `json:"relays,omitempty"`
+}
+
+// RelayServers counts NetBird's relay servers.
+type RelayServers struct {
+	Total int `json:"total"`
+	// Up is how many of them answer Bield's machine.
+	Up int `json:"up"`
 }
 
 // DERPRegion is a region of Tailscale's DERP relay servers.
@@ -789,8 +820,9 @@ type Device struct {
 	Kind DeviceKind `json:"kind"`
 	IPs  []string   `json:"ips"`
 	// Tags are all of the node's Tailscale tags, such as "tag:server", in
-	// alphabetical order, or none. A tagged node belongs to no user. Viewers
-	// see them too.
+	// alphabetical order, or none. A tagged node belongs to no user. On
+	// NetBird they're the names of its groups, without All, and say nothing
+	// about who it belongs to. Viewers see them too.
 	Tags []string `json:"tags"`
 	// Online reports whether the node is connected to Tailscale.
 	Online bool `json:"online"`
@@ -916,6 +948,9 @@ type Path struct {
 	// PeerRelay is the ip:port:vni of the node that relays traffic, on a
 	// peer relay path. Only admins get it.
 	PeerRelay string `json:"peerRelay,omitempty" bield:"secret"`
+	// RelayServer is the name of the NetBird relay server that relays traffic,
+	// on a relay path. Only admins get it.
+	RelayServer string `json:"relayServer,omitempty" bield:"secret"`
 	// HomeDERP is the code of the device's home DERP region, such as "fra".
 	HomeDERP string `json:"homeDerp,omitempty"`
 	// RTTMs is the round trip of the latest ping in milliseconds, if that
@@ -944,6 +979,11 @@ const (
 	PathKindDERP PathKind = "derp"
 	// PathKindPeerRelay is relayed through another node on the tailnet.
 	PathKindPeerRelay PathKind = "peer-relay"
+	// PathKindRelay is relayed through a NetBird relay server.
+	PathKindRelay PathKind = "relay"
+	// PathKindNone means the device is online, but NetBird has no connection
+	// from Bield to it, such as when no policy allows one.
+	PathKindNone PathKind = "none"
 	// PathKindOffline means the device isn't connected.
 	PathKindOffline PathKind = "offline"
 )

@@ -403,7 +403,7 @@ export function readUnitName(input: string): { name: string; problem: string } {
 
 /**
  * What is wrong with a login typed into the add form, in a sentence, or ''
- * if nothing is. Tailscale logins are email addresses, but Headscale names a
+ * if nothing is. Tailscale and NetBird logins are email addresses, but Headscale names a
  * user without an email by name, so a login is just one word.
  */
 export function loginProblem(login: string): string {

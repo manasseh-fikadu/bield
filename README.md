@@ -1,6 +1,6 @@
 # Bield
 
-Bield is a self-hosted control plane for the machines on your tailnet. It's one binary. Run it on a server, and it joins your [Tailscale](https://tailscale.com) tailnet (or a [Headscale](https://github.com/juanfont/headscale) one) and shows every machine in one place: how healthy it is, what's wrong with it, what runs on it. From the same page, you can open a terminal on it, browse its files and restart its containers. By default your tailnet is the login. You can also use [OpenID Connect](docs/configuration.md#openid-connect).
+Bield is a self-hosted control plane for the machines on your tailnet. It's one binary. Run it on a server, and it joins your [Tailscale](https://tailscale.com) tailnet (or a [Headscale](https://github.com/juanfont/headscale) one, or a [NetBird](docs/netbird.md) network) and shows every machine in one place: how healthy it is, what's wrong with it, what runs on it. From the same page, you can open a terminal on it, browse its files and restart its containers. By default your tailnet is the login. You can also use [OpenID Connect](docs/configuration.md#openid-connect).
 
 [Website and demo](https://manasseh-fikadu.github.io/bield/) · [Documentation](https://manasseh-fikadu.github.io/bield/docs/) · [Releases](https://github.com/manasseh-fikadu/bield/releases)
 
@@ -112,7 +112,7 @@ Bield has had an outside review, and v0.1.1 fixes what it found. It's a young pr
 | | |
 | --- | --- |
 | [Installing Bield](docs/install.md), [Docker](docs/docker.md) | The ways to run it |
-| [Tailscale](docs/tailscale.md), [Headscale](docs/headscale.md) | Joining the tailnet, signing in, admins and viewers |
+| [Tailscale](docs/tailscale.md), [Headscale](docs/headscale.md), [NetBird](docs/netbird.md) | Joining the tailnet, signing in, admins and viewers |
 | [The agent](docs/agent.md) | Per-machine metrics |
 | [SSH access](docs/ssh.md) | Terminals, files and Docker on other machines |
 | [VS Code](docs/vscode.md) | VS Code in the browser on a machine |
@@ -135,7 +135,7 @@ make build      # builds ./bield with the web UI inside
 ./bield serve   # joins your tailnet as a new machine named bield
 ```
 
-The first time, open <http://127.0.0.1:4700> on the same machine to log Bield in to Tailscale. After that, Bield is at `https://bield.<your-tailnet>.ts.net`. To use the machine's own Tailscale instead, run `./bield serve --tailscale host`. To use Headscale, add `--control-url https://headscale.example.com`.
+The first time, open <http://127.0.0.1:4700> on the same machine to log Bield in to Tailscale. After that, Bield is at `https://bield.<your-tailnet>.ts.net`. To use the machine's own Tailscale instead, run `./bield serve --tailscale host`. To use Headscale, add `--control-url https://headscale.example.com`. NetBird takes a token and a command more, which [Bield and NetBird](docs/netbird.md) has.
 
 By default Bield asks Tailscale who each connection comes from. Whoever logs Bield in to Tailscale becomes its first admin, and `bield admin add <login>` adds more. Viewers get a read-only dashboard: add them with `bield admin add-viewer <login>`, or let anyone on the tailnet view with `bield admin who-can-view tailnet`. See [Signing in](docs/tailscale.md#signing-in) and [Admins and viewers](docs/tailscale.md#admins-and-viewers).
 

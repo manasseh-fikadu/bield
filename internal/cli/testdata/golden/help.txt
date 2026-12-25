@@ -67,7 +67,7 @@ Commands that talk to a running Bield:
   settings set <name=value>...          change settings; only the ones you name change (admins)
   upgrade                               install the newer release of Bield that's out (admins)
   access                                show who has a role in Bield, and who else can view it (admins)
-  access set <login> <admin|viewer>     give a Tailscale login a role (admins)
+  access set <login> <admin|viewer>     give a login on the tailnet a role (admins)
   access remove <login>                 take a login's role away (admins)
   access who-can-view [tailnet|listed]  show or set who can view Bield besides the users with a role (admins)
   tokens                                list the API tokens, revoked ones too, without the tokens themselves (admins)

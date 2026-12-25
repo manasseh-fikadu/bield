@@ -428,12 +428,14 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
+	network := h.otherNetwork()
 	if c.token != nil {
 		tokenRole := RoleViewer
 		if c.token.Role == store.Admin {
 			tokenRole = RoleAdmin
 		}
 		h.writeJSON(w, r, http.StatusOK, Me{
+			Network:   network,
 			SignedIn:  true,
 			Login:     c.token.CreatedBy,
 			Device:    c.device,
@@ -448,16 +450,16 @@ func (h *handler) me(w http.ResponseWriter, r *http.Request) {
 	if h.oidcEnabled() {
 		mode, method = h.authMode(r), "tailscale"
 		if c.session != nil {
-			h.writeJSON(w, r, http.StatusOK, Me{AuthMode: mode, AuthMethod: "oidc", SignedIn: true, Login: c.login(), Name: c.session.id.Name, Role: c.role()})
+			h.writeJSON(w, r, http.StatusOK, Me{Network: network, AuthMode: mode, AuthMethod: "oidc", SignedIn: true, Login: c.login(), Name: c.session.id.Name, Role: c.role()})
 			return
 		}
 	}
 	if c.who == nil {
-		h.writeJSON(w, r, http.StatusOK, Me{Reason: c.reason, AuthMode: mode, AuthMethod: method})
+		h.writeJSON(w, r, http.StatusOK, Me{Network: network, Reason: c.reason, AuthMode: mode, AuthMethod: method})
 		return
 	}
 	h.writeJSON(w, r, http.StatusOK, Me{
-		AuthMode: mode, AuthMethod: method, SignedIn: true,
+		Network: network, AuthMode: mode, AuthMethod: method, SignedIn: true,
 		Login:  c.who.LoginName,
 		Name:   c.who.DisplayName,
 		Device: c.who.NodeName,

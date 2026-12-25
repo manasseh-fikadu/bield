@@ -1,7 +1,8 @@
 // Package tailnet is Bield's connection to the tailnet. Bield either joins the
-// tailnet as its own node with tsnet (Embedded), or uses the tailscaled that
-// already runs on the machine (Host). Both answer the same questions through
-// the Tailnet interface, and package tailnettest fakes it for tests.
+// tailnet as its own node with tsnet (Embedded), or uses the tailscaled or the
+// NetBird that already runs on the machine (Host and NetBird). They answer the
+// same questions through the Tailnet interface, and package tailnettest fakes
+// it for tests. A NetBird network counts as a tailnet here.
 package tailnet
 
 import (
@@ -12,8 +13,8 @@ import (
 	"time"
 )
 
-// Tailnet answers Bield's questions about the tailnet. Embedded, Host and
-// tailnettest.Tailnet implement it.
+// Tailnet answers Bield's questions about the tailnet. Embedded, Host, NetBird
+// and tailnettest.Tailnet implement it.
 type Tailnet interface {
 	// Status returns this node, its peers and whether it's logged in.
 	Status(ctx context.Context) (*Status, error)
@@ -64,8 +65,29 @@ const (
 	StateNeedsLogin = "NeedsLogin"
 )
 
+// Network is the software that connects a tailnet.
+type Network string
+
+// The kinds of Network.
+const (
+	// NetworkTailscale is Tailscale's client, whoever runs the control server.
+	NetworkTailscale Network = "tailscale"
+	NetworkNetBird   Network = "netbird"
+)
+
+// Name returns the network's name for people. The zero Network is Tailscale.
+func (n Network) Name() string {
+	if n == NetworkNetBird {
+		return "NetBird"
+	}
+	return "Tailscale"
+}
+
 // Status is the node's view of the tailnet at one moment.
 type Status struct {
+	// Network is NetworkNetBird on a NetBird network, and "" or
+	// NetworkTailscale on any other.
+	Network Network
 	// State is the node's backend state, such as StateRunning.
 	State string
 	// LoginURL is where to log the node in while State is StateNeedsLogin.
@@ -74,7 +96,8 @@ type Status struct {
 	// Tailnet is the tailnet's name, such as example.com or user@github.
 	Tailnet string
 	// ControlURL is the control server the node is logged in to when it
-	// isn't Tailscale's, such as a Headscale server's, and "" when it is.
+	// isn't Tailscale's, such as a Headscale server's or NetBird's, and ""
+	// when it is.
 	ControlURL string
 	// Self is the node Bield runs as: its own node in embedded mode, or the
 	// machine's in host mode.
@@ -99,7 +122,9 @@ type Device struct {
 	// Owner is the login name of the user who owns the node, or "" for a
 	// tagged node, which belongs to no user.
 	Owner string
-	Tags  []string
+	// Tags are the node's ACL tags, or its groups on NetBird, where a node can
+	// have both groups and an owner.
+	Tags []string
 	// Online reports whether the node is connected to the control server.
 	// Bield's own node is online while the State is StateRunning.
 	Online bool
@@ -114,6 +139,9 @@ type Device struct {
 	// PeerRelay is the ip:port:vni of the peer relay that carries traffic to
 	// the node, if one does.
 	PeerRelay string
+	// RelayServer is the NetBird relay server that carries traffic to the
+	// node, if one does.
+	RelayServer string
 	// RxBytes and TxBytes count the traffic with the node since this node
 	// started.
 	RxBytes, TxBytes int64
@@ -145,12 +173,15 @@ type PingResult struct {
 	// PeerRelay is the ip:port:vni of the peer relay that carried the ping, if
 	// one did.
 	PeerRelay string
+	// RelayServer is the NetBird relay server that carried the ping, if one
+	// did.
+	RelayServer string
 }
 
-// Relayed reports whether the ping went through a DERP server or a peer relay
-// rather than straight to the peer.
+// Relayed reports whether the ping went through a relay of any kind rather
+// than straight to the peer.
 func (r *PingResult) Relayed() bool {
-	return r.DERPRegion != "" || r.PeerRelay != ""
+	return r.DERPRegion != "" || r.PeerRelay != "" || r.RelayServer != ""
 }
 
 // Identity is who is at the other end of a connection.
@@ -159,8 +190,9 @@ type Identity struct {
 	NodeID string
 	// NodeName is the node's MagicDNS name without the final dot.
 	NodeName string
-	// Tags are the node's ACL tags. A tagged node belongs to no user, so
-	// LoginName is empty when there are tags.
+	// Tags are the node's ACL tags, or on NetBird the groups of a node that no
+	// user enrolled. A tagged node belongs to no user, so LoginName is empty
+	// when there are tags.
 	Tags []string
 	// LoginName is the login of the user who owns the node, such as
 	// alice@example.com, or "" if it has none.
@@ -192,4 +224,7 @@ type Connectivity struct {
 	PreferredDERP DERPRegion
 	// DERPLatency is the latency to PreferredDERP.
 	DERPLatency time.Duration
+	// RelayServers is how many relay servers NetBird has, and RelayServersUp
+	// how many of them answer.
+	RelayServers, RelayServersUp int
 }

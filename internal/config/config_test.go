@@ -14,6 +14,7 @@ import (
 func TestParse(t *testing.T) {
 	t.Parallel()
 	defaults := config.Config{
+		Network:     config.DefaultNetwork,
 		Tailscale:   config.DefaultTailscale,
 		Hostname:    config.DefaultHostname,
 		SetupListen: config.DefaultSetupListen,
@@ -63,6 +64,7 @@ func TestParse(t *testing.T) {
 				"BIELD_RELEASES_URL": "https://mirror.example/bield/releases",
 			},
 			want: config.Config{
+				Network:     config.Tailscale,
 				Tailscale:   config.Host,
 				Hostname:    "hub",
 				SetupListen: ":9000",
@@ -306,6 +308,51 @@ func TestParse(t *testing.T) {
 			name: "demo doesn't check the Tailscale settings",
 			args: []string{"--demo", "--tailscale", "funnel", "--hostname", ""},
 			want: with(func(c *config.Config) { c.Demo, c.Tailscale, c.Hostname = true, "funnel", "" }),
+		},
+		{
+			name: "NetBird Cloud",
+			env:  map[string]string{"BIELD_NETWORK": "netbird", "BIELD_NETBIRD_TOKEN": " example\n"},
+			want: with(func(c *config.Config) {
+				c.Network, c.NetBirdToken, c.Tailscale = config.NetBird, "example", config.Host
+			}),
+		},
+		{
+			name: "NetBird with flags",
+			args: []string{"--network", "netbird", "--netbird-url", "https://nb.example.com", "--netbird-socket", "/run/nb.sock", "--tailscale", "host"},
+			env:  map[string]string{"BIELD_NETBIRD_TOKEN": "example", "BIELD_NETBIRD_URL": "https://other.example.com"},
+			want: with(func(c *config.Config) {
+				c.Network, c.NetBirdToken, c.Tailscale = config.NetBird, "example", config.Host
+				c.NetBirdURL, c.NetBirdSocket = "https://nb.example.com", "/run/nb.sock"
+			}),
+		},
+		{name: "NetBird without a token", args: []string{"--network", "netbird"}, wantErr: true},
+		{
+			name: "NetBird with a token of two words", args: []string{"--network", "netbird"},
+			env: map[string]string{"BIELD_NETBIRD_TOKEN": "two words"}, wantErr: true,
+		},
+		{
+			name: "NetBird URL with a path", args: []string{"--network", "netbird", "--netbird-url", "https://nb.example.com/api"},
+			env: map[string]string{"BIELD_NETBIRD_TOKEN": "example"}, wantErr: true,
+		},
+		{
+			name: "a NetBird peer of Bield's own", args: []string{"--network", "netbird", "--tailscale", "embedded"},
+			env: map[string]string{"BIELD_NETBIRD_TOKEN": "example"}, wantErr: true,
+		},
+		{
+			name: "NetBird with a Headscale server", args: []string{"--network", "netbird", "--control-url", "https://hs.example.com"},
+			env: map[string]string{"BIELD_NETBIRD_TOKEN": "example"}, wantErr: true,
+		},
+		{
+			name: "NetBird with Tailscale client metrics", args: []string{"--network", "netbird"},
+			env:     map[string]string{"BIELD_NETBIRD_TOKEN": "example", "BIELD_TAILSCALE_METRICS_ENABLED": "true"},
+			wantErr: true,
+		},
+		{name: "NetBird settings on Tailscale", env: map[string]string{"BIELD_NETBIRD_TOKEN": "example"}, wantErr: true},
+		{name: "unknown network", args: []string{"--network", "zerotier"}, wantErr: true},
+		{
+			name: "the demo is always a tailnet", args: []string{"--demo"},
+			env:  map[string]string{"BIELD_NETWORK": "netbird"},
+			want: with(func(c *config.Config) { c.Demo = true }),
 		},
 		{
 			name:      "help",

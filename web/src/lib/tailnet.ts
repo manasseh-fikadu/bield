@@ -1,8 +1,24 @@
 // How the UI describes the tailnet: the path to each device, and how the hub
 // reaches the internet.
 
-import type { Device, Status, Uplink } from './api/types.js';
+import {
+	NetworkNetBird,
+	type Device,
+	type Network,
+	type Status,
+	type Uplink
+} from './api/types.js';
 import { latency } from './format.js';
+
+/** What the software that connects the machines is called. Without one, it's Tailscale. */
+export function networkName(network: Network | undefined): string {
+	return network === NetworkNetBird ? 'NetBird' : 'Tailscale';
+}
+
+/** The machines' network in a sentence, such as "on the tailnet" or "on NetBird". */
+export function networkPlace(network: Network | undefined): string {
+	return network === NetworkNetBird ? 'NetBird' : 'the tailnet';
+}
 
 /** A round trip slow enough to point out, in milliseconds. */
 export const slowRTT = 400;
@@ -20,6 +36,10 @@ export function routeLabel(d: Device): string {
 			return `via ${p.derp ?? 'relay'}${rtt}`;
 		case 'peer-relay':
 			return `via peer${rtt}`;
+		case 'relay':
+			return `via relay${rtt}`;
+		case 'none':
+			return 'no connection';
 		case 'offline':
 			return 'not observed';
 	}
@@ -37,6 +57,10 @@ export function routeName(d: Device): string {
 			return p.derp ? `Relay ${p.derp}` : 'Relay';
 		case 'peer-relay':
 			return 'Peer relay';
+		case 'relay':
+			return 'Relay';
+		case 'none':
+			return 'No connection';
 		case 'offline':
 			return 'Not observed';
 	}
@@ -74,9 +98,9 @@ export function uplinkStatus(u: Uplink): Status {
 	return u.udp ? 'online' : 'attention';
 }
 
-/** Whether the hub reaches one of Tailscale's DERP relays. */
-export function derpStatus(u: Uplink): Status {
-	if (u.derp) {
+/** Whether the hub reaches one of Tailscale's DERP relays, or of NetBird's relay servers. */
+export function relayStatus(u: Uplink): Status {
+	if (u.derp || u.relays?.up) {
 		return 'online';
 	}
 	return u.checkedAt ? 'offline' : 'unknown';

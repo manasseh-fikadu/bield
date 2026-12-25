@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/base64"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/manasseh-fikadu/bield/internal/config"
@@ -53,6 +54,25 @@ func TestMetricsConfig(t *testing.T) {
 				t.Fatalf("auth=%q err=%v", cfg.Metrics.Auth, err)
 			}
 		})
+	}
+}
+
+// On NetBird the tags are the names of groups, which have no "tag:" start.
+func TestMetricsConfig_netBird(t *testing.T) {
+	t.Parallel()
+	for _, auth := range []string{"tailscale", "netbird"} {
+		env := map[string]string{
+			"BIELD_NETWORK": "netbird", "BIELD_NETBIRD_TOKEN": "example",
+			"BIELD_METRICS_AUTH": auth, "BIELD_METRICS_AUTH_TAGS": "monitoring, My servers",
+		}
+		cfg, err := config.Parse(nil, func(k string) string { return env[k] }, io.Discard)
+		if err != nil || cfg.Metrics.Auth != "tailscale" || !slices.Equal(cfg.Metrics.Tags, []string{"monitoring", "My servers"}) {
+			t.Errorf("auth %s = %+v, %v", auth, cfg.Metrics, err)
+		}
+	}
+	env := map[string]string{"BIELD_METRICS_AUTH": "netbird", "BIELD_METRICS_AUTH_TAGS": "tag:monitor"}
+	if _, err := config.Parse(nil, func(k string) string { return env[k] }, io.Discard); err == nil {
+		t.Error("a tailnet takes BIELD_METRICS_AUTH=netbird")
 	}
 }
 
