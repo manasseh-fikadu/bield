@@ -19,13 +19,17 @@ type Metrics struct {
 	Subjects              []string
 }
 
-func parseMetrics(getenv func(string) string, demo, clients bool) (Metrics, error) {
+func parseMetrics(getenv func(string) string, network string, demo, clients bool) (Metrics, error) {
 	m := Metrics{
 		Auth: getenv("BIELD_METRICS_AUTH"), Listen: getenv("BIELD_METRICS_LISTEN"),
 		Key:  getenv("BIELD_METRICS_KEY"),
 		Tags: splitList(getenv("BIELD_METRICS_AUTH_TAGS")), Logins: splitList(getenv("BIELD_METRICS_AUTH_LOGINS")),
 		Issuer: getenv("BIELD_METRICS_OIDC_ISSUER"), Audience: getenv("BIELD_METRICS_OIDC_AUDIENCE"),
 		Subjects: splitList(getenv("BIELD_METRICS_OIDC_SUBJECTS")),
+	}
+	// "tailscale" means that the network says who scrapes, whichever it is.
+	if network == NetBird && m.Auth == NetBird {
+		m.Auth = Tailscale
 	}
 	port, err := envInt(getenv, "BIELD_METRICS_PORT", 0)
 	if err != nil || port < 0 || port > 65535 || port != 0 && (demo || m.Listen != "") {
@@ -75,7 +79,8 @@ func parseMetrics(getenv func(string) string, demo, clients bool) (Metrics, erro
 			return Metrics{}, errors.New("tailscale metrics need the tailnet listener and allowed tags or logins")
 		}
 		for _, tag := range m.Tags {
-			if !strings.HasPrefix(tag, "tag:") || tag == "tag:" {
+			// On NetBird they're the names of groups.
+			if network != NetBird && (!strings.HasPrefix(tag, "tag:") || tag == "tag:") {
 				return Metrics{}, errors.New("BIELD_METRICS_AUTH_TAGS entries must start with 'tag:'")
 			}
 		}

@@ -235,7 +235,7 @@ func (h *handler) allow(r route, next http.Handler) http.Handler {
 				ctx, cancel = context.WithDeadline(ctx, c.session.id.Expires)
 				defer cancel()
 				if r.people && strings.Contains(r.pattern, " /api/access") {
-					h.deny(w, req, http.StatusForbidden, "Local role management requires Tailscale sign-in")
+					h.deny(w, req, http.StatusForbidden, "Local role management requires "+h.networkName()+" sign-in")
 					return
 				}
 			}
@@ -259,7 +259,7 @@ func (h *handler) allow(r route, next http.Handler) http.Handler {
 			status = http.StatusUnauthorized
 			w.Header().Set("WWW-Authenticate", "Bearer")
 		}
-		h.deny(w, req, status, denial(c, need, req.Method))
+		h.deny(w, req, status, denial(h.networkName(), c, need, req.Method))
 	})
 }
 
@@ -294,14 +294,14 @@ func (h *handler) checkMachine(req *http.Request, need level) (int, string) {
 		panic("api: checkMachine for a route at level " + need.String())
 	}
 	if c.node == "" {
-		return http.StatusForbidden, "Tailscale doesn't know the machine this came from"
+		return http.StatusForbidden, h.networkName() + " doesn't know the machine this came from"
 	}
 	return 0, ""
 }
 
 // Why Bield refuses a request from a machine.
 const (
-	whoIsFailed   = "Bield couldn't ask Tailscale which machine this is"
+	whoIsFailed   = "Bield couldn't find out which machine this is"
 	unknownSecret = "Bield doesn't know this agent's secret, which an admin may have revoked; " +
 		"to report again, run a new install command from Add agent on Bield's Agents page"
 )
@@ -336,7 +336,7 @@ func bearer(req *http.Request) string {
 }
 
 // denial says why c can't make a request with method that needs a level.
-func denial(c caller, need level, method string) string {
+func denial(network string, c caller, need level, method string) string {
 	if c.token != nil {
 		return tokenDenial(c, need)
 	}
@@ -352,7 +352,7 @@ func denial(c caller, need level, method string) string {
 		msg = "only Bield's admins can do this"
 	}
 	if c.who == nil && c.session == nil {
-		msg += ", and Tailscale didn't say who you are"
+		msg += ", and " + network + " didn't say who you are"
 	}
 	return msg
 }

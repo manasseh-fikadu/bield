@@ -2,13 +2,21 @@
 // with a hint for each thing it can't, and when to send an admin there.
 
 import { roleLabel } from './access.js';
-import type { Collector, Device, Me, Snapshot, TailscaleMode } from './api/types.js';
+import {
+	NetworkNetBird,
+	type Collector,
+	type Device,
+	type Me,
+	type Snapshot,
+	type TailscaleMode
+} from './api/types.js';
 import { plural } from './format.js';
 import type { Status } from './status.js';
+import { networkPlace } from './tailnet.js';
 
 /** One thing the setup checks, and what to do about it if it's not right. */
 export interface SetupCheck {
-	id: 'tailscale' | 'signin' | 'docker' | 'systemd';
+	id: 'tailscale' | 'netbird' | 'signin' | 'docker' | 'systemd';
 	label: string;
 	status: Status;
 	/** What Bield found, in a line. */
@@ -18,6 +26,7 @@ export interface SetupCheck {
 }
 
 const tailscaleCollector = 'Tailscale status';
+const netbirdCollector = 'NetBird status';
 const dockerCollector = 'Docker';
 const systemdCollector = 'systemd units';
 
@@ -25,14 +34,16 @@ function collector(s: Snapshot, name: string): Collector | undefined {
 	return s.collectors.find((c) => c.name === name);
 }
 
-/** Bield's checks of Tailscale, who's signed in, Docker and systemd, in order. */
+/** Bield's checks of Tailscale or NetBird, who's signed in, Docker and systemd, in order. */
 export function setupChecks(
 	snapshot: Snapshot | null,
 	me: Me | null | undefined,
 	mode: TailscaleMode | undefined
 ): SetupCheck[] {
 	return [
-		tailscaleCheck(snapshot, mode),
+		snapshot?.hub.network === NetworkNetBird
+			? netbirdCheck(snapshot)
+			: tailscaleCheck(snapshot, mode),
 		signInCheck(me),
 		dockerCheck(snapshot),
 		systemdCheck(snapshot)
@@ -87,6 +98,38 @@ function tailscaleCheck(s: Snapshot | null, mode: TailscaleMode | undefined): Se
 	return { ...base, status: 'online', detail: parts.join(' · ') };
 }
 
+function netbirdCheck(s: Snapshot): SetupCheck {
+	const base = { id: 'netbird', label: 'NetBird' } as const;
+	const c = collector(s, netbirdCollector);
+	if (!c || c.state === 'waiting') {
+		return { ...base, status: 'unknown', detail: checking };
+	}
+	if (c.state === 'failing') {
+		return {
+			...base,
+			status: 'attention',
+			detail: `Bield can't read your NetBird network${c.error ? `: ${c.error}` : '.'}`,
+			hint: 'Make sure NetBird is connected on this machine (netbird status), and that BIELD_NETBIRD_URL and BIELD_NETBIRD_TOKEN are right. Bield keeps trying, and needs a restart only if you change them.'
+		};
+	}
+	const others = s.devices.filter((d) => !d.self).length;
+	const parts = ["Using this machine's NetBird"];
+	if (s.hub.controlUrl) {
+		parts.push(`management server ${controlHost(s.hub.controlUrl)}`);
+	}
+	parts.push(`${plural(others, 'other device')} found`);
+	const detail = parts.join(' · ');
+	if (others === 0) {
+		return {
+			...base,
+			status: 'attention',
+			detail,
+			hint: 'Bield sees no other machine yet. Install NetBird on one and connect it to this network, and it shows up here within a minute.'
+		};
+	}
+	return { ...base, status: 'online', detail };
+}
+
 /** A control server's address without the scheme, as in headscale.example.com:8443. */
 function controlHost(url: string): string {
 	try {
@@ -103,7 +146,7 @@ function signInCheck(me: Me | null | undefined): SetupCheck {
 			...base,
 			status: 'attention',
 			detail: "Bield doesn't know who you are.",
-			hint: 'Open Bield from a device on the tailnet that you are logged in to.'
+			hint: `Open Bield from a device on ${networkPlace(me?.network)} that you are logged in to.`
 		};
 	}
 	const who = me.name && me.login ? `${me.name} (${me.login})` : (me.name ?? me.login ?? 'someone');

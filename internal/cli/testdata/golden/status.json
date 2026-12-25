@@ -4,6 +4,7 @@
     "setupDone": false,
     "version": "v0.0.0-test",
     "dnsName": "bield.example.ts.net",
+    "network": "tailscale",
     "tailnet": "example.com",
     "controlUrl": "",
     "thresholds": {

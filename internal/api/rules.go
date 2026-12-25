@@ -55,7 +55,7 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 				add(alerts.Condition{
 					Key: "offline:" + d.ID, Source: string(AlertSourceDevice), DeviceID: d.ID, Severity: alerts.Warning,
 					Title:  d.Name + " is offline",
-					Detail: "It left the tailnet " + ago(gone) + ".",
+					Detail: "It left " + snap.Hub.Network.place() + " " + ago(gone) + ".",
 				})
 			}
 		}
@@ -281,7 +281,7 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 // do, even after Bield restarts and starts counting again.
 func relayedCondition(d Device, relayed int, open bool, now time.Time) (alerts.Condition, bool) {
 	p := d.Path
-	if !replied(d) || (p.Kind != PathKindDERP && p.Kind != PathKindPeerRelay) {
+	if !replied(d) || (p.Kind != PathKindDERP && p.Kind != PathKindPeerRelay && p.Kind != PathKindRelay) {
 		return alerts.Condition{}, false
 	}
 	if !open && (relayed < relayedAfter || p.DirectAt == nil || now.Sub(*p.DirectAt) > directWithin) {
@@ -297,6 +297,9 @@ func relayedCondition(d Device, relayed int, open bool, now time.Time) (alerts.C
 		if p.DERP != "" {
 			c.Title += " (" + p.DERP + ")"
 		}
+	}
+	if p.Kind == PathKindRelay {
+		c.Title = d.Name + " is relayed through a NetBird relay"
 	}
 	if p.DirectAt != nil {
 		c.Detail = "Bield last reached it directly " + ago(now.Sub(*p.DirectAt)) + ". " + c.Detail

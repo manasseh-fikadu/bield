@@ -83,7 +83,7 @@ type PingRecord struct {
 	// answer in time. It starts again from zero while the peer is offline.
 	Misses int
 	// Relayed is how many replies in a row, up to this one, came through a
-	// DERP server or a peer relay. A direct reply sets it back to zero, a
+	// relay of any kind. A direct reply sets it back to zero, a
 	// ping with no reply leaves it as it was, and it starts again from zero
 	// while the peer is offline, since a connection starts out relayed.
 	Relayed int
@@ -325,6 +325,11 @@ const (
 	PathDERP PathKind = "derp"
 	// PathPeerRelay is relayed through another node on the tailnet.
 	PathPeerRelay PathKind = "peer-relay"
+	// PathRelay is relayed through a NetBird relay server.
+	PathRelay PathKind = "relay"
+	// PathNone means the device is online, but NetBird has no connection from
+	// Bield's node to it, such as when no policy allows one.
+	PathNone PathKind = "none"
 	// PathOffline means the device isn't connected.
 	PathOffline PathKind = "offline"
 )
@@ -334,8 +339,8 @@ type Path struct {
 	Kind PathKind
 	// Endpoint is the device's ip:port on a direct path.
 	Endpoint string
-	// Relay is the DERP region's code on a DERP path, or the relay's
-	// ip:port:vni on a peer relay path.
+	// Relay is the DERP region's code on a DERP path, the relay's ip:port:vni
+	// on a peer relay path, or the server's name on a relay path.
 	Relay string
 	// Latency is the round trip of the latest ping, if it's fresh and worked,
 	// or zero.
@@ -371,6 +376,8 @@ func (s Snapshot) PathTo(d Device, now time.Time) Path {
 			path.Kind, path.Relay = PathDERP, res.DERPRegion
 		case res.PeerRelay != "":
 			path.Kind, path.Relay = PathPeerRelay, res.PeerRelay
+		case res.RelayServer != "":
+			path.Kind, path.Relay = PathRelay, res.RelayServer
 		default:
 			path.Kind, path.Endpoint = PathDirect, res.Endpoint
 		}
@@ -381,6 +388,10 @@ func (s Snapshot) PathTo(d Device, now time.Time) Path {
 			path.Kind, path.Endpoint = PathDirect, d.CurAddr
 		case d.PeerRelay != "":
 			path.Kind, path.Relay = PathPeerRelay, d.PeerRelay
+		case d.RelayServer != "":
+			path.Kind, path.Relay = PathRelay, d.RelayServer
+		case s.Status != nil && s.Status.Network == NetworkNetBird:
+			path.Kind = PathNone
 		default:
 			path.Kind, path.Relay = PathDERP, d.Relay
 		}

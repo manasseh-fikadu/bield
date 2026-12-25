@@ -84,13 +84,15 @@ type machine struct {
 // alerts, and returns the machines Bield measures.
 func newSnapshot(src sources, now time.Time) (Snapshot, []machine) {
 	s := src.tailnet
+	network := networkOf(s.Status)
 	out := Snapshot{
 		GeneratedAt: now,
 		Hub: Hub{
-			Name: src.global.General.Name, SetupDone: src.global.General.SetupDone, Version: src.version,
+			Network: Network(network),
+			Name:    src.global.General.Name, SetupDone: src.global.General.SetupDone, Version: src.version,
 			Thresholds: Thresholds(src.global.Thresholds), Features: FeatureSettings(src.global.Features), Demo: src.demo,
 		},
-		Collectors: []Collector{newCollector("Tailscale status", s.StatusAt, s.StatusErr)},
+		Collectors: []Collector{newCollector(network.Name()+" status", s.StatusAt, s.StatusErr)},
 		Uplink:     newUplink(s),
 		Devices:    []Device{},
 		Relay:      Relay{DERP: []string{}, Candidates: []RelayCandidate{}},
@@ -102,7 +104,11 @@ func newSnapshot(src sources, now time.Time) (Snapshot, []machine) {
 		}
 		out.Collectors = append(out.Collectors, newCollector("Hub metrics", at, h.Err))
 	}
-	out.Collectors = append(out.Collectors, newCollector("Tailscale netcheck", s.ConnectivityAt, s.ConnectivityErr))
+	netcheck := " netcheck"
+	if network == tailnet.NetworkNetBird {
+		netcheck = " relays"
+	}
+	out.Collectors = append(out.Collectors, newCollector(network.Name()+netcheck, s.ConnectivityAt, s.ConnectivityErr))
 	if r := src.docker; r != nil {
 		out.Collectors = append(out.Collectors, newCollector("Docker", r.At, r.Err))
 	}
@@ -190,6 +196,23 @@ func newSnapshot(src sources, now time.Time) (Snapshot, []machine) {
 	return out, machines
 }
 
+// networkOf returns the network that st is of. It's Tailscale until Bield has
+// a status, since Bield only starts on NetBird once it has one.
+func networkOf(st *tailnet.Status) tailnet.Network {
+	if st != nil && st.Network == tailnet.NetworkNetBird {
+		return tailnet.NetworkNetBird
+	}
+	return tailnet.NetworkTailscale
+}
+
+// place is what the UI calls the network that devices join and leave.
+func (n Network) place() string {
+	if n == NetworkNetBird {
+		return "NetBird"
+	}
+	return "the tailnet"
+}
+
 // newCollector reports on a collector that last worked at lastOK, if that
 // isn't zero, and failed with err, if it isn't nil.
 func newCollector(name string, lastOK time.Time, err error) Collector {
@@ -214,6 +237,9 @@ func newUplink(s tailnet.Snapshot) Uplink {
 		u.PublicIP = c.PublicIPv4.String()
 	case c.PublicIPv6.IsValid():
 		u.PublicIP = c.PublicIPv6.String()
+	}
+	if networkOf(s.Status) == tailnet.NetworkNetBird {
+		u.Relays = &RelayServers{Total: c.RelayServers, Up: c.RelayServersUp}
 	}
 	if d := c.PreferredDERP; d.Code != "" {
 		u.DERP = &DERPRegion{Code: d.Code, Name: d.Name, LatencyMs: ms(c.DERPLatency)}
@@ -340,7 +366,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 	if !validKind(out.Settings.Kind) {
 		out.Settings.Kind = ""
 	}
-	out.Status, out.StatusReason = deviceStatus(out, m.sustained, in.thresholds, in.rules, now)
+	out.Status, out.StatusReason = deviceStatus(Network(networkOf(s.Status)), out, m.sustained, in.thresholds, in.rules, now)
 	return out, m
 }
 
@@ -356,7 +382,9 @@ func newPath(p tailnet.Path, d tailnet.Device, directAt time.Time) Path {
 		out.DERP = p.Relay
 	case tailnet.PathPeerRelay:
 		out.PeerRelay = p.Relay
-	case tailnet.PathSelf, tailnet.PathOffline:
+	case tailnet.PathRelay:
+		out.RelayServer = p.Relay
+	case tailnet.PathSelf, tailnet.PathOffline, tailnet.PathNone:
 	}
 	if p.Latency > 0 {
 		rtt := ms(p.Latency)
@@ -410,9 +438,9 @@ func historyID(d tailnet.Device, self bool) string {
 // deviceStatus works out whether d needs attention at now, by the
 // thresholds t, and why, for the rules that are on. sustained is its CPU
 // averaged over t's CPU window, if Bield knows it.
-func deviceStatus(d Device, sustained *float64, t settings.Thresholds, rules settings.Rules, now time.Time) (Status, string) {
+func deviceStatus(network Network, d Device, sustained *float64, t settings.Thresholds, rules settings.Rules, now time.Time) (Status, string) {
 	if !d.Online {
-		return StatusOffline, "Not connected to the tailnet"
+		return StatusOffline, "Not connected to " + network.place()
 	}
 	var reasons []string
 	if m := d.Metrics; m != nil {
@@ -460,6 +488,11 @@ func deviceStatus(d Device, sustained *float64, t settings.Thresholds, rules set
 		return StatusOnline, "Relayed through DERP " + p.DERP
 	case PathKindPeerRelay:
 		return StatusOnline, "Relayed through a peer relay"
+	case PathKindRelay:
+		// Viewers get this too, so it leaves out the server's name.
+		return StatusOnline, "Relayed through a NetBird relay"
+	case PathKindNone:
+		return StatusOnline, "Online, but NetBird has no connection from Bield to it"
 	case PathKindOffline:
 	}
 	return StatusOnline, "Online"

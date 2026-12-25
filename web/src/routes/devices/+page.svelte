@@ -3,13 +3,14 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import { resolve } from '$app/paths';
-	import type { PathKind, Status } from '#lib/api/types.js';
+	import { NetworkNetBird, type PathKind, type Status } from '#lib/api/types.js';
 	import { tagCounts, tagName } from '#lib/device.js';
 	import DevicesTable from '#lib/devices/DevicesTable.svelte';
 	import { featuresOf } from '#lib/features.js';
 	import { plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import { statusMeta } from '#lib/status.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import Card from '#lib/ui/Card.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
@@ -22,14 +23,23 @@
 	type Filter = 'all' | Status;
 
 	/** The routes the Route list picks between. The status list already picks the offline ones. */
-	const routes: { kind: PathKind; label: string }[] = [
+	const tailscaleRoutes: { kind: PathKind; label: string }[] = [
 		{ kind: 'direct', label: 'Direct' },
 		{ kind: 'derp', label: 'DERP relay' },
 		{ kind: 'peer-relay', label: 'Peer relay' }
 	];
+	const netbirdRoutes: { kind: PathKind; label: string }[] = [
+		{ kind: 'direct', label: 'Direct' },
+		{ kind: 'relay', label: 'Relay' },
+		{ kind: 'none', label: 'No connection' }
+	];
+	const network = $derived(live.snapshot?.hub.network);
+	const routes = $derived(network === NetworkNetBird ? netbirdRoutes : tailscaleRoutes);
+	/** What the tags are called: on NetBird they're groups. */
+	const tagWord = $derived(network === NetworkNetBird ? 'group' : 'tag');
 
 	let filter: Filter = $state('all');
-	/** The Tailscale tag to show, or '' for every device. */
+	/** The Tailscale tag or NetBird group to show, or '' for every device. */
 	let tagChoice = $state('');
 	/** The route to show, or '' for every device. */
 	let routeChoice: PathKind | '' = $state('');
@@ -68,7 +78,7 @@
 <PageHeader
 	title="Devices"
 	description={live.snapshot
-		? `${plural(all.length, 'machine')} on the tailnet, and the path from the hub to each.`
+		? `${plural(all.length, 'machine')} on ${networkPlace(network)}, and the path from the hub to each.`
 		: 'Connecting to the hub…'}
 >
 	{#snippet actions()}
@@ -85,9 +95,9 @@
 				<Select
 					bind:value={() => tag, (v) => (tagChoice = v)}
 					class="h-7.5! w-auto min-w-28 text-[13px]!"
-					aria-label="Tag"
+					aria-label={tagWord === 'group' ? 'Group' : 'Tag'}
 				>
-					<option value="">Any tag</option>
+					<option value="">Any {tagWord}</option>
 					{#each tags as t (t.tag)}
 						<option value={t.tag}>{tagName(t.tag)} ({t.count})</option>
 					{/each}
@@ -135,6 +145,7 @@
 			devices={shown}
 			{now}
 			thresholds={live.snapshot.hub.thresholds}
+			{network}
 			alerts={live.snapshot.alerts}
 			detailed
 			tags={tags.length > 0}
@@ -142,9 +153,9 @@
 	{:else}
 		<EmptyState title="No devices here" icon={Monitor}>
 			{#if !all.length}
-				Nothing is on the tailnet yet.
+				Nothing is on {networkPlace(network)} yet.
 			{:else if filter === 'all'}
-				No device has this {tag && routeChoice ? 'tag and route' : tag ? 'tag' : 'route'} now.
+				No device has this {tag && routeChoice ? `${tagWord} and route` : tag ? tagWord : 'route'} now.
 			{:else}
 				No device has this status now.
 			{/if}

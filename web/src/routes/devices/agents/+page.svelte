@@ -14,6 +14,7 @@
 	import UninstallAgent from '#lib/devices/UninstallAgent.svelte';
 	import { dateTime, osLabel, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
+	import { networkName, networkPlace } from '#lib/tailnet.js';
 	import type { Status } from '#lib/status.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
@@ -105,7 +106,9 @@
 				</div>
 			{/each}
 		{:else if devices.length === 0}
-			<EmptyState title="No machines yet" icon={Monitor}>Nothing is on the tailnet yet.</EmptyState>
+			<EmptyState title="No machines yet" icon={Monitor}>
+				Nothing is on {networkPlace(live.snapshot?.hub.network)} yet.
+			</EmptyState>
 		{:else}
 			<ul class="divide-y divide-line">
 				{#each devices as d (d.id)}
@@ -172,7 +175,8 @@
 				<span>
 					The agent trades the command's code for a secret of its own, which only its user can read,
 					or on Windows, only administrators. Bield takes its heartbeats only from the machine it
-					enrolled on, as Tailscale says, and stops taking them when an admin revokes it.
+					enrolled on, as {networkName(live.snapshot?.hub.network)} says, and stops taking them when an
+					admin revokes it.
 				</span>
 			</p>
 			<p>

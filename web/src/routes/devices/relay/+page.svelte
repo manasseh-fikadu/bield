@@ -7,7 +7,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Waypoints from '@lucide/svelte/icons/waypoints';
 	import { resolve } from '$app/paths';
-	import type { Device } from '#lib/api/types.js';
+	import { NetworkNetBird, type Device } from '#lib/api/types.js';
 	import { deviceIcon, kindLabel } from '#lib/device.js';
 	import { latency, plural, shortDuration } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
@@ -93,8 +93,13 @@
 {:else if !relay.supported}
 	<Card>
 		<EmptyState title="Peer relays need Tailscale" icon={Waypoints}>
-			This tailnet uses another coordination server, such as Headscale, which has no released
-			support for peer relays yet, so Bield doesn't suggest one.
+			{#if live.snapshot.hub.network === NetworkNetBird}
+				NetBird relays through its own servers, which its admin runs or NetBird Cloud does, so Bield
+				doesn't suggest a machine for it.
+			{:else}
+				This tailnet uses another coordination server, such as Headscale, which has no released
+				support for peer relays yet, so Bield doesn't suggest one.
+			{/if}
 		</EmptyState>
 	</Card>
 {:else}

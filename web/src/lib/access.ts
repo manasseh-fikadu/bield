@@ -2,6 +2,7 @@
 // these helpers only decide what the UI offers.
 
 import {
+	NetworkNetBird,
 	ReasonNoUser,
 	ReasonRoleLookupFailed,
 	ReasonBieldMachine,
@@ -49,6 +50,16 @@ const reasons: Record<Reason, string> = {
 		'This API token does nothing now, because the person who made it has no role in Bield.'
 };
 
+/** What the reasons that name Tailscale say on NetBird. */
+const netbirdReasons: Partial<Record<Reason, string>> = {
+	[ReasonUnknownDevice]: "This device isn't one NetBird knows on Bield's network.",
+	[ReasonTaggedDevice]:
+		"This device joined NetBird with a setup key, so it belongs to no one. Open Bield from a device you're logged in to.",
+	[ReasonNoUser]:
+		"NetBird knows this device, but Bield can't go by who uses it. Their account may be blocked, waiting for approval, or have the email address of another.",
+	[ReasonWhoIsFailed]: "Bield couldn't ask NetBird who you are. Try again in a moment."
+};
+
 function isReason(reason: string | undefined): reason is Reason {
 	return reason !== undefined && Object.hasOwn(reasons, reason);
 }
@@ -70,7 +81,11 @@ export function whyCantView(me: Me): string {
 		const as = me.login ? ` as ${me.login}` : '';
 		return `You're signed in${as}, but only Bield's admins and viewers can view it. Ask an admin to add you.`;
 	}
-	return isReason(me.reason) ? reasons[me.reason] : "Bield couldn't tell who you are.";
+	if (!isReason(me.reason)) {
+		return "Bield couldn't tell who you are.";
+	}
+	const own = me.network === NetworkNetBird ? netbirdReasons[me.reason] : undefined;
+	return own ?? reasons[me.reason];
 }
 
 /**

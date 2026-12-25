@@ -9,7 +9,7 @@ Bield is one binary with its web app inside. Pick the way that fits the machine 
 | macOS, or Linux without systemd | [A release archive](#release-archives) |
 | Anywhere with Go and Bun | [Build from source](../README.md#build-from-source) |
 
-Whichever you pick, log Bield in to Tailscale next. By default it serves the app only on your tailnet and needs no password. [Bield and Tailscale](tailscale.md) explains the two ways it joins your tailnet, who becomes its first admin and how a tailnet policy has to look.
+Whichever you pick, log Bield in to Tailscale next, or [set it up on NetBird](netbird.md). By default it serves the app only on your tailnet and needs no password. [Bield and Tailscale](tailscale.md) explains the two ways it joins your tailnet, who becomes its first admin and how a tailnet policy has to look.
 
 ## The install script
 
@@ -47,6 +47,9 @@ curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.
 | `BIELD_TAILSCALE` | `embedded` (the default) or `host`. |
 | `BIELD_HOSTNAME` | The name of Bield's node on the tailnet in embedded mode. |
 | `BIELD_CONTROL_URL` | The address of your [Headscale](headscale.md) server, to log Bield's node in to it instead of to Tailscale, in embedded mode. |
+| `BIELD_NETWORK` | `tailscale` (the default) or `netbird`, for the [NetBird](netbird.md) on this machine. |
+| `BIELD_NETBIRD_TOKEN` | An access token of a NetBird service user with the auditor role. |
+| `BIELD_NETBIRD_URL` | The address of your own NetBird server. The default is NetBird Cloud's. |
 | `BIELD_ADMINS` | Logins to make Bield's first admins, separated by commas. |
 | `TS_AUTHKEY` | A Tailscale [auth key](https://tailscale.com/kb/1085/auth-keys), or a Headscale pre-auth key, so Bield joins the tailnet without a login. |
 
@@ -78,6 +81,10 @@ curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.
 ```
 
 Bield then listens on the machine's tailnet IPs, on port 4700. For HTTPS, tailscaled has to let the `bield` user fetch the machine's certificate, so make `bield` the Tailscale operator with `sudo tailscale set --operator=bield`. Otherwise Bield serves plain HTTP, which WireGuard still encrypts. See [Host mode](tailscale.md#host-mode).
+
+### Using the machine's NetBird
+
+[Bield and NetBird](netbird.md#set-it-up) has the command, and what to set up in NetBird first.
 
 ### Docker on the same machine
 

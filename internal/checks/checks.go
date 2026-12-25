@@ -615,6 +615,8 @@ func pingResult(rec tailnet.PingRecord) Result {
 		out.Detail = "Relayed through DERP " + res.DERPRegion
 	case res.PeerRelay != "":
 		out.Detail = "Relayed through a peer relay"
+	case res.RelayServer != "":
+		out.Detail = "Relayed through a NetBird relay"
 	}
 	return out
 }

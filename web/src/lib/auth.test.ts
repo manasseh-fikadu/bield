@@ -59,9 +59,10 @@ test('only a login_required 401 starts sign-in', () => {
 	expect(prompts).toEqual([]);
 	for (const code of ['signed_out', 'choose_login']) {
 		const current = page();
-		current.handle(401, { code, auth_mode: 'both' });
+		current.handle(401, { code, auth_mode: 'both', network: 'netbird' });
 		current.handle(401, { code: 'login_required' });
 	}
 	expect(prompts.map((p) => p.both)).toEqual([true, true]);
+	expect(prompts.map((p) => p.network)).toEqual(['netbird', 'netbird']);
 	expect(urls).toEqual([]);
 });

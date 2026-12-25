@@ -89,6 +89,9 @@
 			{/if}
 			{#if derp}
 				{@render stat('Home relay', `${derp.code} ${latency(derp.latencyMs)}`)}
+			{:else if snapshot.uplink.relays}
+				{@const relays = snapshot.uplink.relays}
+				{@render stat('Relays up', `${relays.up}/${relays.total}`)}
 			{/if}
 		</dl>
 	{/if}
@@ -133,6 +136,7 @@
 				devices={rows}
 				{now}
 				thresholds={snapshot.hub.thresholds}
+				network={snapshot.hub.network}
 				alerts={snapshot.alerts}
 				containers={featuresOf(snapshot).docker ? counts.byDevice : undefined}
 			/>

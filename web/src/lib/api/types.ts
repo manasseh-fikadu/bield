@@ -22,6 +22,11 @@ export interface Health {
 export interface ErrorBody {
   code?: string;
   auth_mode?: string;
+  /**
+   * Network is NetworkNetBird if the other way to sign in is NetBird, and
+   * missing if it's Tailscale.
+   */
+  network?: Network;
   error: string;
 }
 /**
@@ -35,11 +40,16 @@ export interface Me {
    */
   signedIn: boolean;
   /**
-   * Login is the caller's Tailscale login, such as alice@example.com.
+   * Network is NetworkNetBird if NetBird says who the caller is, and
+   * missing if Tailscale does.
+   */
+  network?: Network;
+  /**
+   * Login is the caller's login on the network, such as alice@example.com.
    */
   login?: string;
   /**
-   * Name is the caller's display name in Tailscale.
+   * Name is the caller's display name on the network.
    */
   name?: string;
   /**
@@ -70,6 +80,23 @@ export interface Me {
   tokenRole?: Role;
 }
 /**
+ * Network is the software that connects the machines Bield watches.
+ */
+/**
+ * NetworkTailscale is Tailscale's client, with Tailscale's control server
+ * or another, such as Headscale.
+ */
+export const NetworkTailscale = "tailscale";
+/**
+ * NetworkNetBird is NetBird. What the API calls a tailnet is then a
+ * NetBird network, and the tags are groups.
+ */
+export const NetworkNetBird = "netbird";
+/**
+ * The kinds of Network.
+ */
+export type Network = typeof NetworkTailscale | typeof NetworkNetBird;
+/**
  * ReasonUnknownDevice means the request didn't come from a device that
  * Tailscale knows.
  */
@@ -79,7 +106,8 @@ export const ReasonUnknownDevice = "unknown-device";
  */
 export const ReasonTaggedDevice = "tagged-device";
 /**
- * ReasonNoUser means Tailscale named the device but no user.
+ * ReasonNoUser means the network named the device but no user, or a user
+ * Bield can't go by, such as one that's blocked in NetBird.
  */
 export const ReasonNoUser = "no-user";
 /**
@@ -904,14 +932,18 @@ export interface Hub {
    */
   dnsName: string;
   /**
+   * Network is the network the hub is on.
+   */
+  network: Network;
+  /**
    * Tailnet is the tailnet's name, such as example.com. Only admins get
    * it: a personal tailnet is named after its owner's email address.
    */
   tailnet: string;
   /**
    * ControlURL is the control server the tailnet is on when it isn't
-   * Tailscale's, such as a Headscale server's, and "" when it is. Only
-   * admins get it, like the tailnet's name.
+   * Tailscale's, such as a Headscale server's or NetBird's, and "" when it
+   * is. Only admins get it, like the tailnet's name.
    */
   controlUrl: string;
   /**
@@ -1093,6 +1125,20 @@ export interface Uplink {
    * DERP is the relay region with the lowest latency, if any answered.
    */
   derp?: DERPRegion;
+  /**
+   * Relays are NetBird's relay servers, on a NetBird network.
+   */
+  relays?: RelayServers;
+}
+/**
+ * RelayServers counts NetBird's relay servers.
+ */
+export interface RelayServers {
+  total: number /* int */;
+  /**
+   * Up is how many of them answer Bield's machine.
+   */
+  up: number /* int */;
 }
 /**
  * DERPRegion is a region of Tailscale's DERP relay servers.
@@ -1146,8 +1192,9 @@ export interface Device {
   ips: string[];
   /**
    * Tags are all of the node's Tailscale tags, such as "tag:server", in
-   * alphabetical order, or none. A tagged node belongs to no user. Viewers
-   * see them too.
+   * alphabetical order, or none. A tagged node belongs to no user. On
+   * NetBird they're the names of its groups, without All, and say nothing
+   * about who it belongs to. Viewers see them too.
    */
   tags: string[];
   /**
@@ -1331,6 +1378,11 @@ export interface Path {
    */
   peerRelay?: string;
   /**
+   * RelayServer is the name of the NetBird relay server that relays traffic,
+   * on a relay path. Only admins get it.
+   */
+  relayServer?: string;
+  /**
    * HomeDERP is the code of the device's home DERP region, such as "fra".
    */
   homeDerp?: string;
@@ -1374,13 +1426,22 @@ export const PathKindDERP = "derp";
  */
 export const PathKindPeerRelay = "peer-relay";
 /**
+ * PathKindRelay is relayed through a NetBird relay server.
+ */
+export const PathKindRelay = "relay";
+/**
+ * PathKindNone means the device is online, but NetBird has no connection
+ * from Bield to it, such as when no policy allows one.
+ */
+export const PathKindNone = "none";
+/**
  * PathKindOffline means the device isn't connected.
  */
 export const PathKindOffline = "offline";
 /**
  * The kinds of Path.
  */
-export type PathKind = typeof PathKindSelf | typeof PathKindDirect | typeof PathKindDERP | typeof PathKindPeerRelay | typeof PathKindOffline;
+export type PathKind = typeof PathKindSelf | typeof PathKindDirect | typeof PathKindDERP | typeof PathKindPeerRelay | typeof PathKindRelay | typeof PathKindNone | typeof PathKindOffline;
 /**
  * Metrics are what a machine was doing at one moment. A field is missing if
  * the machine doesn't say.

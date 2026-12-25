@@ -18,6 +18,7 @@
 	import RdpView from '#lib/desktop/RdpView.svelte';
 	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -189,7 +190,7 @@
 		description={mac
 			? "The Mac's screen, through Screen Sharing over SSH."
 			: windows
-				? 'The Windows desktop, through Remote Desktop and guacd over the tailnet.'
+				? `The Windows desktop, through Remote Desktop and guacd over ${networkPlace(live.snapshot?.hub.network)}.`
 				: virtual
 					? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
 					: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
