@@ -23,6 +23,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - The "Something went wrong" page has a button that reloads it, which brings back the sign-in page of a proxy such as Cloudflare Access when its session has ended.
 - On Linux with ZFS, the ZFS cache (ARC) no longer counts as used memory, so a healthy machine doesn't look nearly full and raise a memory alert. Only the part ZFS keeps no matter what, its minimum, still counts. This is on the machine Bield runs on and in agent 1.8.1, so update the agents from the Agents page ([#334](https://github.com/manasseh-fikadu/bield/issues/334)).
 - A machine's page shows its battery, temperature and swap together. It showed only the first of them that the machine had ([#333](https://github.com/manasseh-fikadu/bield/issues/333)).
+- A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 
 ## 0.12.2 - 2026-12-24
 
