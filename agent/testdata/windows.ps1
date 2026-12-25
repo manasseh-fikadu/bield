@@ -76,7 +76,13 @@ function Get-CimInstance {
       [pscustomobject]@{ Name = 'Dnscache'; ProcessId = [uint32]200 }
     }
     'Win32_PageFileUsage' { [pscustomobject]@{ AllocatedBaseSize = [uint32]2048; CurrentUsage = [uint32]512 } }
-    'Win32_LogicalDisk' { [pscustomobject]@{ DeviceID = 'C:'; Size = [uint64]500GB; FreeSpace = [uint64]200GB } }
+    'Win32_LogicalDisk' {
+      [pscustomobject]@{ DeviceID = 'C:'; Size = [uint64]500GB; FreeSpace = [uint64]200GB }
+      if ($Filter -eq 'DriveType=3') {
+        [pscustomobject]@{ DeviceID = 'E:'; Size = $null; FreeSpace = $null } # locked by BitLocker
+        [pscustomobject]@{ DeviceID = 'D:'; Size = [uint64]4TB; FreeSpace = [uint64]3TB }
+      }
+    }
     'Win32_PerfFormattedData_Counters_ThermalZoneInformation' { [pscustomobject]@{ Temperature = [uint32]321 } }
     'Win32_Battery' { [pscustomobject]@{ EstimatedChargeRemaining = [uint16]80; BatteryStatus = [uint16]2 } }
     default { throw "Invalid class: $ClassName" }

@@ -44,7 +44,8 @@ func TestRegistry_Record(t *testing.T) {
 			body: `{"v":1,"agentVersion":"1.2.0","hostname":"laptop","os":"linux",
 				"osVersion":"Debian GNU/Linux 13 (trixie)","kernel":"6.12.48+deb13-amd64","model":"ThinkPad X1","arch":"x86_64",
 				"metrics":{"cpu":12.5,"cores":8,"load":[0.5,0.25,0.1],"memUsed":4000,"memTotal":16000,"swapUsed":0,"swapTotal":2000,
-				"diskUsed":100,"diskTotal":500,"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
+				"diskUsed":100,"diskTotal":500,"disks":[{"mount":"/mnt/b","used":30,"total":40},{"mount":"/data","used":10,"total":20}],
+				"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -52,6 +53,10 @@ func TestRegistry_Record(t *testing.T) {
 					CPU: new(12.5), Load: &[3]float64{0.5, 0.25, 0.1}, Procs: 250,
 					Mem: hostmetrics.Usage{Used: 4000, Total: 16000}, Swap: &hostmetrics.Usage{Total: 2000},
 					Disk: &hostmetrics.Usage{Used: 100, Total: 500}, Temp: new(45.5), Uptime: time.Hour,
+					Disks: []hostmetrics.Disk{
+						{Mount: "/data", Used: 10, Total: 20},
+						{Mount: "/mnt/b", Used: 30, Total: 40},
+					},
 				},
 				Info: hostmetrics.Info{
 					Hostname: "laptop", OSVersion: "Debian GNU/Linux 13 (trixie)", Kernel: "6.12.48+deb13-amd64",
@@ -65,6 +70,10 @@ func TestRegistry_Record(t *testing.T) {
 			body: `{"v":1}`,
 		},
 		{
+			name: "disks of the wrong type",
+			body: `{"v":1,"metrics":{"disks":{"mount":"/data"}}}`,
+		},
+		{
 			// The agent sends null for what the machine doesn't say.
 			name: "nulls",
 			body: `{"v":1,"hostname":null,"metrics":{"cpu":null,"cores":null,"load":[null,null,null],"memUsed":null,"memTotal":null,
@@ -74,13 +83,18 @@ func TestRegistry_Record(t *testing.T) {
 			name: "values out of range or of the wrong type",
 			body: `{"v":1,"agentVersion":"1.2.0-a-very-long-version-string-indeed","hostname":"two\nlines","model":7,
 				"metrics":{"cpu":250,"cores":-2,"load":[1,2],"memUsed":9000,"memTotal":1000,"swapTotal":0,
-				"diskUsed":"lots","diskTotal":1e30,"temp":5000,"battery":{"pct":"full"},"uptime":-5,"procs":"many"}}`,
+				"diskUsed":"lots","diskTotal":1e30,
+				"disks":[{"mount":"/a","used":9,"total":5},{"mount":"/a","used":1,"total":5},{"mount":"","used":1,"total":5},
+				{"mount":7,"used":1,"total":5},{"mount":"/none","used":1,"total":null},{"mount":"/z\n","used":"x","total":5}],"temp":5000,"battery":{"pct":"full"},"uptime":-5,"procs":"many"}}`,
 			want: agents.Report{
 				Version: "1.2.0-a-very-long-version-string",
 				Sample: hostmetrics.Sample{
 					CPU:  new(100.0),
 					Mem:  hostmetrics.Usage{Used: 1000, Total: 1000},
 					Disk: &hostmetrics.Usage{Total: 1 << 60},
+					Disks: []hostmetrics.Disk{
+						{Mount: "/a", Used: 5, Total: 5}, {Mount: "/z", Total: 5},
+					},
 				},
 				Info: hostmetrics.Info{Hostname: "two lines"},
 			},
@@ -204,7 +218,7 @@ func TestRegistry_storesReports(t *testing.T) {
 		}
 	}
 	body := `{"v":1,"agentVersion":"1.2.0","hostname":"phone-ish","metrics":{"cpu":30,"memUsed":1,"memTotal":2,
-		"diskUsed":3,"diskTotal":4,"load":[1,2,3],"netRxTotal":5,"netTxTotal":6,"battery":{"pct":50},"uptime":60,"procs":9}}`
+		"diskUsed":3,"diskTotal":4,"disks":[{"mount":"/data","used":1,"total":2}],"load":[1,2,3],"netRxTotal":5,"netTxTotal":6,"battery":{"pct":50},"uptime":60,"procs":9}}`
 	phone, err := reg.Record(t.Context(), "phone", heartbeat(t, body), start)
 	if err != nil {
 		t.Fatal(err)

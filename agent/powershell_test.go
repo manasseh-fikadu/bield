@@ -28,7 +28,7 @@ import (
 var (
 	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
 	metricFields    = []string{
-		"battery", "cores", "cpu", "diskTotal", "diskUsed", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
 		"procs", "swapTotal", "swapUsed", "temp", "uptime",
 	}
 )
@@ -63,6 +63,18 @@ func checkHeartbeat(t *testing.T, out []byte) map[string]any {
 		case "load":
 			if l, ok := v.([]any); !ok || len(l) != 3 || slices.ContainsFunc(l, notNumber) {
 				t.Errorf("load = %#v, want three numbers or nulls", v)
+			}
+		case "disks":
+			disks, ok := v.([]any)
+			if !ok {
+				t.Errorf("disks = %#v, want a list", v)
+			}
+			for _, d := range disks {
+				d, _ := d.(map[string]any)
+				checkKeys(t, "disk", d, []string{"mount", "total", "used"})
+				if mount, _ := d["mount"].(string); mount == "" || d["used"] == nil || notNumber(d["used"]) || d["total"] == nil || notNumber(d["total"]) {
+					t.Errorf("disk = %v, want a mount point and two numbers", d)
+				}
 			}
 		case "battery":
 			b, ok := v.(map[string]any)
@@ -250,6 +262,9 @@ func TestPowerShellHeartbeat(t *testing.T) {
 			if m[k] != v {
 				t.Errorf("%s = %v, want %v", k, m[k], v)
 			}
+		}
+		if b, err := json.Marshal(m["disks"]); err != nil || string(b) != `[{"mount":"D:","total":4398046511104,"used":1099511627776}]` {
+			t.Errorf("disks = %s, want D:, with 1 of 4 TB used", b)
 		}
 		if up, _ := m["uptime"].(float64); up < 3590 || up > 3700 {
 			t.Errorf("uptime = %v, want about an hour", m["uptime"])

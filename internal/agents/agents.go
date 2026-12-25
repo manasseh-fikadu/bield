@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,15 +69,18 @@ type Heartbeat struct {
 }
 
 type metrics struct {
-	CPU        number   `json:"cpu"`
-	Cores      number   `json:"cores"`
-	Load       []number `json:"load"`
-	MemUsed    number   `json:"memUsed"`
-	MemTotal   number   `json:"memTotal"`
-	SwapUsed   number   `json:"swapUsed"`
-	SwapTotal  number   `json:"swapTotal"`
-	DiskUsed   number   `json:"diskUsed"`
-	DiskTotal  number   `json:"diskTotal"`
+	CPU       number   `json:"cpu"`
+	Cores     number   `json:"cores"`
+	Load      []number `json:"load"`
+	MemUsed   number   `json:"memUsed"`
+	MemTotal  number   `json:"memTotal"`
+	SwapUsed  number   `json:"swapUsed"`
+	SwapTotal number   `json:"swapTotal"`
+	DiskUsed  number   `json:"diskUsed"`
+	DiskTotal number   `json:"diskTotal"`
+	// Disks are the machine's other disks. Agents older than 1.9.0 leave them
+	// out.
+	Disks      disks    `json:"disks"`
 	NetRxTotal number   `json:"netRxTotal"`
 	NetTxTotal number   `json:"netTxTotal"`
 	Temp       number   `json:"temp"`
@@ -89,6 +93,23 @@ type battery struct {
 	Pct      number `json:"pct"`
 	Charging flag   `json:"charging"`
 	OnAC     flag   `json:"onAc"`
+}
+
+type disk struct {
+	Mount text   `json:"mount"`
+	Used  number `json:"used"`
+	Total number `json:"total"`
+}
+
+// disks is a JSON value that counts only if it's a list of disks.
+type disks []disk
+
+func (d *disks) UnmarshalJSON(b []byte) error {
+	var list []disk
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
 }
 
 // number is a JSON value that counts only if it's a number.
@@ -338,6 +359,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	}
 	s.Swap = usage(m.SwapUsed, m.SwapTotal)
 	s.Disk = usage(m.DiskUsed, m.DiskTotal)
+	s.Disks = otherDisks(m.Disks)
 	if t := m.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
 		s.Temp = t
 	}
@@ -396,6 +418,23 @@ func usage(used, total number) *hostmetrics.Usage {
 	return &hostmetrics.Usage{Used: min(t, uint64(upTo(used, maxBytes))), Total: t}
 }
 
+// otherDisks returns the disks of a heartbeat that have a mount point and a
+// size, by mount point, each once.
+func otherDisks(list []disk) []hostmetrics.Disk {
+	var out []hostmetrics.Disk
+	for _, d := range list {
+		mount, u := clean(d.Mount, maxText), usage(d.Used, d.Total)
+		if mount == "" || u == nil || slices.ContainsFunc(out, func(o hostmetrics.Disk) bool { return o.Mount == mount }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Disk{Mount: mount, Usage: *u}); len(out) == hostmetrics.MaxDisks {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Disk) int { return strings.Compare(a.Mount, b.Mount) })
+	return out
+}
+
 // upTo returns n between 0 and most, or 0 if it's missing.
 func upTo(n number, most float64) float64 {
 	if n.v == nil {
@@ -423,6 +462,7 @@ type saved struct {
 	Mem      *savedUsage   `json:"mem,omitempty"`
 	Swap     *savedUsage   `json:"swap,omitempty"`
 	Disk     *savedUsage   `json:"disk,omitempty"`
+	Disks    []savedDisk   `json:"disks,omitempty"`
 	Temp     *float64      `json:"temp,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
@@ -437,6 +477,11 @@ type saved struct {
 type savedUsage struct {
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
+}
+
+type savedDisk struct {
+	Mount string `json:"mount"`
+	savedUsage
 }
 
 type savedBattery struct {
@@ -455,6 +500,9 @@ func newSaved(r Report) saved {
 	}
 	if s.Mem.Total > 0 {
 		out.Mem = saveUsage(&s.Mem)
+	}
+	for _, d := range s.Disks {
+		out.Disks = append(out.Disks, savedDisk{d.Mount, savedUsage(d.Usage)})
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -489,6 +537,9 @@ func (s saved) report(at time.Time) Report {
 	}
 	if m := usage(s.Mem); m != nil {
 		r.Sample.Mem = *m
+	}
+	for _, d := range s.Disks {
+		r.Sample.Disks = append(r.Sample.Disks, hostmetrics.Disk{Mount: d.Mount, Usage: hostmetrics.Usage(d.savedUsage)})
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
