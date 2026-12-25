@@ -6,6 +6,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Bield works on a [NetBird](https://manasseh-fikadu.github.io/bield/docs/netbird/) network, on NetBird Cloud or your own server, through the NetBird on its machine. It shows the devices with their groups and whether NetBird reaches them directly or through a relay, and people sign in as who they are in NetBird. Set `BIELD_NETWORK=netbird` and give it an access token that can only read ([#286](https://github.com/manasseh-fikadu/bield/issues/286)).
 - Codex and Claude Code can use the models on your machines through Bield. Its `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. [The guide](https://manasseh-fikadu.github.io/bield/docs/inference/#codex-and-claude-code) has the settings for both.
 - Admins can start and stop a model runner on the Inference page, if it's a systemd service or a Docker container. For any other runner, the page says why it can't. On Linux, update the agent to 1.8.0, which can tell which service or container a runner is without root ([#225](https://github.com/manasseh-fikadu/bield/issues/225)).
 - `bield inference start` and `bield inference stop` start and stop model runners from the command line, and `inference_start` and `inference_stop` do the same over MCP with `--allow-changes`. `stop` needs `--yes` ([#227](https://github.com/manasseh-fikadu/bield/issues/227)).

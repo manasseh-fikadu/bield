@@ -20,6 +20,10 @@ A flag wins over its environment variable, and the variable wins over the defaul
 
 | Flag | Environment variable | Default | What it does |
 | --- | --- | --- | --- |
+| `--network` | `BIELD_NETWORK` | `tailscale` | The network Bield watches: `tailscale` for Tailscale and Headscale, or `netbird` for the [NetBird](netbird.md) on this machine. |
+| | `BIELD_NETBIRD_TOKEN` | unset | An access token for NetBird's management API, of a service user with the auditor role. Needed on NetBird. It has no flag, since other users of the machine can read a process's arguments. |
+| `--netbird-url` | `BIELD_NETBIRD_URL` | NetBird Cloud's | The address of your own NetBird server's management API, with no path. |
+| `--netbird-socket` | `BIELD_NETBIRD_SOCKET` | `/var/run/netbird.sock` | The socket of the NetBird daemon. |
 | `--tailscale` | `BIELD_TAILSCALE` | `embedded` | How Bield joins the tailnet. `embedded` runs a node of its own inside Bield. `host` uses the `tailscaled` on this machine. See [Bield and Tailscale](tailscale.md). |
 | `--hostname` | `BIELD_HOSTNAME` | `bield` | The name of Bield's node on the tailnet, and the first part of its MagicDNS name. Embedded mode only. |
 | `--control-url` | `BIELD_CONTROL_URL` | Tailscale's | The control server that the embedded node logs in to, such as a [Headscale](headscale.md) server. It has to be an `http://` or `https://` address with a host and maybe a port, and no path. Bield refuses it in host mode, where `tailscale up --login-server` decides. |
@@ -60,7 +64,7 @@ Only members of `/operators` can sign in with this configuration. To give anothe
 
 | Environment variable | Meaning |
 | --- | --- |
-| `BIELD_AUTH_MODE` | `tailscale` (default), `oidc` for OIDC alone, or `both` to offer a choice. Demo mode only supports the default. |
+| `BIELD_AUTH_MODE` | `tailscale` (default, which stands for NetBird on a NetBird network), `oidc` for OIDC alone, or `both` to offer a choice. Demo mode only supports the default. |
 | `BIELD_OIDC_PUBLIC_URL` | HTTPS origin of the dashboard, without a path. Open this address to sign in. |
 | `BIELD_OIDC_TRUSTED_PROXIES` | Optional JSON array of direct proxy IP addresses, for example `["100.64.0.5"]`. Only these peers can supply a single client IP for login limits. Configure the proxy to overwrite `X-Forwarded-For` with the connection address. |
 | `BIELD_OIDC_ISSUER` | Exact HTTPS issuer, including any realm path. |
@@ -153,7 +157,7 @@ Bield checks the connection it receives. It ignores `Forwarded`, `X-Forwarded-Fo
 | --- | --- |
 | `none` | Bield requests no credentials and does no identity lookup. Tailnet network policy still applies to connections over Tailscale. |
 | `static` | Set `BIELD_METRICS_KEY` to a dedicated random secret. Send it as `Authorization: Bearer <key>`. |
-| `tailscale` | Set `BIELD_METRICS_AUTH_TAGS` (such as `tag:prometheus`) or `BIELD_METRICS_AUTH_LOGINS`, or both. Use comma-separated lists. Bield asks WhoIs about the direct peer. Tagged nodes need a matching tag and untagged nodes need a matching login. Bield's own node is excluded. |
+| `tailscale`, or `netbird` | Set `BIELD_METRICS_AUTH_TAGS` (such as `tag:prometheus`, or the name of a [NetBird group](netbird.md#groups)) or `BIELD_METRICS_AUTH_LOGINS`, or both. Use comma-separated lists. Bield asks WhoIs about the direct peer. Tagged nodes need a matching tag and untagged nodes need a matching login. Bield's own node is excluded. |
 | `oidc` | Set `BIELD_METRICS_OIDC_ISSUER` to an HTTPS issuer, `BIELD_METRICS_OIDC_AUDIENCE` to an audience reserved for metrics, and `BIELD_METRICS_OIDC_SUBJECTS` to comma-separated subject IDs. Send a signed bearer JWT. Bield discovers keys in the background, answering scrapes with a 503 until the issuer responds, and verifies the signature, issuer, audience, expiry and subject. Configure the scraper to obtain and renew tokens. Opaque tokens are unsupported. |
 
 By default the endpoint shares the tailnet dashboard listener and its Host checks. If you use [a reverse proxy outside the tailnet](#a-reverse-proxy-outside-the-tailnet), the extra HTTP listener returns 404 for these metrics unless you opt in. To scrape through the same HTTPS address as the dashboard, add these settings to your existing proxy configuration.

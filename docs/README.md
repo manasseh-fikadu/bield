@@ -10,6 +10,7 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [Bield in Docker](docker.md) | Compose files, data, the Docker socket, measuring the host |
 | [Bield and Tailscale](tailscale.md) | Embedded and host mode, HTTPS, the tailnet policy, signing in, admins and viewers |
 | [Bield and Headscale](headscale.md) | Running Bield against a Headscale server |
+| [Bield and NetBird](netbird.md) | Running Bield on a NetBird network, in NetBird Cloud or on your own server |
 | [Demo mode](demo.md) | A made-up tailnet to try Bield without one |
 
 ## Use it
