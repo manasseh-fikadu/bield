@@ -14,6 +14,7 @@ import type {
 	FileStat,
 	FileUpload
 } from '#lib/api/types.js';
+import { proxyError, STALLED, watchStall } from './stall.js';
 
 export type { ConflictMode };
 
@@ -182,7 +183,6 @@ export function uploadFile(
 		for (const [k, v] of Object.entries(csrfHeaders)) {
 			xhr.setRequestHeader(k, v);
 		}
-		xhr.upload.onprogress = (e) => opts.onProgress(e.loaded);
 		xhr.onload = () => {
 			let body: { error?: string } & Partial<FileUpload> = {};
 			try {
@@ -194,7 +194,7 @@ export function uploadFile(
 			if (xhr.status >= 200 && xhr.status < 300) {
 				resolve(body as FileUpload);
 			} else {
-				reject(new ApiError(xhr.status, body.error ?? `${xhr.status} ${xhr.statusText}`));
+				reject(new ApiError(xhr.status, body.error ?? proxyError(xhr.status, xhr.statusText)));
 			}
 		};
 		xhr.onerror = () => reject(new ApiError(0, 'The connection to Bield dropped'));
@@ -204,6 +204,15 @@ export function uploadFile(
 			return abort();
 		}
 		opts.signal.addEventListener('abort', abort, { once: true });
+		const stall = watchStall(opts.file.size, () => {
+			reject(new ApiError(0, STALLED));
+			xhr.abort();
+		});
+		xhr.upload.onprogress = (e) => {
+			stall.progress(e.loaded);
+			opts.onProgress(e.loaded);
+		};
+		xhr.onloadend = () => stall.stop();
 		xhr.send(opts.file);
 	});
 }

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -189,7 +190,12 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 		}
 		return nil, err
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if isWebPage(resp) && (!ok || resp.Header.Get("Content-Disposition") == "") {
+		_ = resp.Body.Close()
+		return nil, webPageError(resp.StatusCode)
+	}
+	if ok {
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -202,6 +208,37 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 		msg = s
 	}
 	return nil, &Error{Status: resp.StatusCode, Message: msg}
+}
+
+// isWebPage reports whether resp is a web page. Bield's API only sends one as
+// a download, so any other comes from something in front of Bield.
+func isWebPage(resp *http.Response) bool {
+	t, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return t == "text/html"
+}
+
+// webPageError is the error for a web page that answered instead of Bield.
+func webPageError(status int) *Error {
+	const direct = "use Bield's address on the tailnet, which skips the proxy"
+	switch {
+	case status == http.StatusRequestEntityTooLarge:
+		return &Error{
+			Status:  status,
+			Message: "a proxy in front of Bield refused this because it's too large",
+			Hint:    direct + ", or send something smaller",
+		}
+	case status < 300:
+		return &Error{
+			Status:  status,
+			Message: "a web page answered instead of Bield, such as the sign-in page of a proxy in front of it",
+			Hint:    direct + ", or check the address",
+		}
+	}
+	return &Error{
+		Status:  status,
+		Message: strings.TrimSpace(fmt.Sprintf("a proxy in front of Bield answered with an error page: %d %s", status, http.StatusText(status))),
+		Hint:    "check that Bield is running and the proxy can reach it, or " + direct,
+	}
 }
 
 // do sends a request with a JSON body, if in isn't nil, and decodes the JSON
