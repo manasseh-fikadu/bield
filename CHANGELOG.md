@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-26
+
+This release runs Bield on a NetBird network, starts and stops model runners, and lets Codex and Claude Code use the models on your machines. It also charts a machine's disk, load, temperature and battery, lets admins hide the features they don't use, and has guides for Cloudflare Tunnel, Pangolin and Tinyauth. Update the agents to 1.8.1 from the Agents page. Bield adds a column to its database when it starts, which needs no action from you.
+
 ### Added
 
 - Bield works on a [NetBird](https://manasseh-fikadu.github.io/bield/docs/netbird/) network, on NetBird Cloud or your own server, through the NetBird on its machine. It shows the devices with their groups and whether NetBird reaches them directly or through a relay, and people sign in as who they are in NetBird. Set `BIELD_NETWORK=netbird` and give it an access token that can only read ([#286](https://github.com/manasseh-fikadu/bield/issues/286)).
