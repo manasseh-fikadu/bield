@@ -337,30 +337,31 @@ func TestClient_UploadFile_size(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.bin"), []byte("0123456789"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	open := func(t *testing.T, skip int64) *os.File {
-		t.Helper()
-		f, err := os.OpenInRoot(dir, "a.bin")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = f.Close() })
-		if _, err := f.Seek(skip, io.SeekStart); err != nil {
-			t.Fatal(err)
-		}
-		return f
-	}
 	for _, tt := range []struct {
 		name     string
-		src      func(t *testing.T) io.Reader
+		skip     int64
+		stream   bool
 		want     string
 		wantSize int64
 	}{
-		{"a file", func(t *testing.T) io.Reader { return open(t, 0) }, "0123456789", 10},
-		{"the rest of a file", func(t *testing.T) io.Reader { return open(t, 4) }, "456789", 6},
-		{"a stream", func(t *testing.T) io.Reader { return io.MultiReader(open(t, 0)) }, "0123456789", -1},
+		{"a file", 0, false, "0123456789", 10},
+		{"the rest of a file", 4, false, "456789", 6},
+		{"a stream", 0, true, "0123456789", -1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			f, err := os.OpenInRoot(dir, "a.bin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = f.Close() })
+			if _, err := f.Seek(tt.skip, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+			var src io.Reader = f
+			if tt.stream {
+				src = io.MultiReader(f)
+			}
 			var got string
 			var size int64
 			srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +373,7 @@ func TestClient_UploadFile_size(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := c.UploadFile(t.Context(), "nas", "/srv", "a.bin", "", tt.src(t)); err != nil {
+			if _, err := c.UploadFile(t.Context(), "nas", "/srv", "a.bin", "", src); err != nil {
 				t.Fatal(err)
 			}
 			if got != tt.want || size != tt.wantSize {
