@@ -29,6 +29,8 @@ type MetricsRow struct {
 	Temp *float64
 	// Battery is how charged the battery was, in percent.
 	Battery *float64
+	// Disks are the device's other disks.
+	Disks []DiskUse
 }
 
 // AddMetrics records rows for their devices' history.
@@ -52,7 +54,7 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 				return err
 			}
 		}
-		return nil
+		return addDisks(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

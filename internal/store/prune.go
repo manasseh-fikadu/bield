@@ -77,10 +77,13 @@ var retention = []struct {
 	// most.
 	{"pings", raw, "DELETE FROM pings WHERE ts < ?", &pingsSeries},
 	{"metrics", raw, "DELETE FROM metrics WHERE ts < ?", &metricsSeries},
+	{"disk_metrics", raw, "DELETE FROM disk_metrics WHERE ts < ?", &disksSeries},
 	{"pings_rollup", fine, "DELETE FROM pings_rollup WHERE step = " + fineS + " AND ts < ?", nil},
 	{"metrics_rollup", fine, "DELETE FROM metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
+	{"disk_metrics_rollup", fine, "DELETE FROM disk_metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
 	{"pings_rollup", history, "DELETE FROM pings_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
 	{"metrics_rollup", history, "DELETE FROM metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
+	{"disk_metrics_rollup", history, "DELETE FROM disk_metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
 	{"usage_samples", detail, "DELETE FROM usage_samples WHERE ts < ?", nil},
 	{"container_metrics", detail, "DELETE FROM container_metrics WHERE ts < ?", nil},
 	// After a day, one minute in ten keeps the processes in detail. Every
