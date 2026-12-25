@@ -36,6 +36,7 @@ type inferenceReport struct {
 		Status    string `json:"status"`
 		Error     string `json:"error,omitempty"`
 		PID       int    `json:"pid,omitempty"`
+		Socket    int64  `json:"socket,omitempty"`
 		Process   string `json:"process,omitempty"`
 		Unit      string `json:"unit,omitempty"`
 		UnitUser  string `json:"unitUser,omitempty"`

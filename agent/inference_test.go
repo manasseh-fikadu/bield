@@ -280,7 +280,7 @@ func TestInference_stoppedUnits(t *testing.T) {
 }
 
 // Runners whose process the agent can't see, since it isn't root: ss still says each socket's
-// cgroup, and Docker says which container publishes a port. Docker's own service is never the
+// cgroup and inode, and Docker says which container publishes a port. Docker's own service is never the
 // runner's, since stopping it would stop every container.
 func TestInference_withoutRoot(t *testing.T) {
 	t.Parallel()
@@ -320,8 +320,8 @@ func TestInference_withoutRoot(t *testing.T) {
 			writeFile(t, filepath.Join(m.root, "docker.txt"), strings.ReplaceAll(tt.docker, "PORT", strconv.Itoa(port))+"\n")
 			writeExec(t, filepath.Join(m.bin, "docker"), "#!/bin/sh\ncat '"+m.root+"/docker.txt'\n")
 			rep, out := m.print(t)
-			if len(rep.Runners) != 1 || rep.Runners[0].Kind != "ollama" || rep.Runners[0].PID != 0 {
-				t.Fatalf("want Ollama with no process:\n%s", out)
+			if len(rep.Runners) != 1 || rep.Runners[0].Kind != "ollama" || rep.Runners[0].PID != 0 || rep.Runners[0].Socket != 7 {
+				t.Fatalf("want Ollama with no process, on socket 7:\n%s", out)
 			}
 			if r := rep.Runners[0]; r.Unit+"|"+r.UnitUser+"|"+r.Container != tt.want {
 				t.Errorf("unit, user and container = %q, want %q", r.Unit+"|"+r.UnitUser+"|"+r.Container, tt.want)
@@ -335,21 +335,21 @@ func TestInference_withoutRoot(t *testing.T) {
 func TestInference_sharedPort(t *testing.T) {
 	t.Parallel()
 	const (
-		others = `LISTEN 0 4096 127.0.0.2:PORT 0.0.0.0:* users:(("other",pid=501,fd=3)) cgroup:/system.slice/other.service <->
-LISTEN 0 4096 [::1]:PORT [::]:* users:(("six",pid=502,fd=3)) cgroup:/system.slice/six.service v6only:1 <->
+		others = `LISTEN 0 4096 127.0.0.2:PORT 0.0.0.0:* users:(("other",pid=501,fd=3)) ino:5 cgroup:/system.slice/other.service <->
+LISTEN 0 4096 [::1]:PORT [::]:* users:(("six",pid=502,fd=3)) ino:6 cgroup:/system.slice/six.service v6only:1 <->
 `
-		hidden  = "LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* uid:997 cgroup:/system.slice/ollama.service <->\n"
-		visible = `LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* users:(("ollama",pid=503,fd=3)) cgroup:/system.slice/ollama.service <->` + "\n"
-		every   = "LISTEN 0 4096 0.0.0.0:PORT 0.0.0.0:* uid:997 cgroup:/system.slice/ollama.service <->\n"
+		hidden  = "LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* uid:997 ino:8 cgroup:/system.slice/ollama.service <->\n"
+		visible = `LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* users:(("ollama",pid=503,fd=3)) ino:9 cgroup:/system.slice/ollama.service <->` + "\n"
+		every   = "LISTEN 0 4096 0.0.0.0:PORT 0.0.0.0:* uid:997 ino:8 cgroup:/system.slice/ollama.service <->\n"
 	)
 	for name, tt := range map[string]struct {
 		ss, want string
 	}{
-		"hidden, listed last":     {others + hidden, "0  ollama.service"},
-		"hidden, listed first":    {hidden + others, "0  ollama.service"},
-		"visible, listed last":    {others + visible, "503 ollama ollama.service"},
-		"on every address":        {others + every, "0  ollama.service"},
-		"closer than every other": {strings.ReplaceAll(every, "ollama", "wide") + hidden, "0  ollama.service"},
+		"hidden, listed last":     {others + hidden, "0  ollama.service 8"},
+		"hidden, listed first":    {hidden + others, "0  ollama.service 8"},
+		"visible, listed last":    {others + visible, "503 ollama ollama.service 0"},
+		"on every address":        {others + every, "0  ollama.service 8"},
+		"closer than every other": {strings.ReplaceAll(every, "ollama", "wide") + hidden, "0  ollama.service 8"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -367,8 +367,8 @@ LISTEN 0 4096 [::1]:PORT [::]:* users:(("six",pid=502,fd=3)) cgroup:/system.slic
 			if len(rep.Runners) != 1 {
 				t.Fatalf("want one runner:\n%s", out)
 			}
-			if r := rep.Runners[0]; fmt.Sprintf("%d %s %s", r.PID, r.Process, r.Unit) != tt.want {
-				t.Errorf("process and unit = %d %q %q, want %q", r.PID, r.Process, r.Unit, tt.want)
+			if r := rep.Runners[0]; fmt.Sprintf("%d %s %s %d", r.PID, r.Process, r.Unit, r.Socket) != tt.want {
+				t.Errorf("process, unit and socket = %d %q %q %d, want %q", r.PID, r.Process, r.Unit, r.Socket, tt.want)
 			}
 		})
 	}
