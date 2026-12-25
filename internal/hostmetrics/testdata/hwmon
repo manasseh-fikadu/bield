@@ -1,0 +1,50 @@
+hwmon0/name acpitz
+hwmon0/temp1_input 27800
+hwmon1/name nvme
+hwmon1/device/nvme0n1/size 1
+hwmon1/temp1_input 38850
+hwmon1/temp1_label Composite
+hwmon1/temp2_input 45850
+hwmon1/temp2_label Sensor 1
+hwmon2/name nvme
+hwmon2/device/nvme/nvme1/state live
+hwmon2/temp1_input 41000
+hwmon2/temp1_label Composite
+hwmon3/name coretemp
+hwmon3/temp1_input 55000
+hwmon3/temp1_label Package id 0
+hwmon3/temp2_input 55000
+hwmon3/temp2_label Core 0
+hwmon3/temp10_input 51000
+hwmon3/temp10_label Core 8
+hwmon4/name drivetemp
+hwmon4/device/block/sda/size 1
+hwmon4/temp1_input 33000
+hwmon5/name nct6798
+hwmon5/temp1_input 31500
+hwmon5/temp1_label SYSTIN
+hwmon5/temp2_input 127000
+hwmon5/temp2_label AUXTIN0
+hwmon5/temp3_input -62000
+hwmon5/temp3_label AUXTIN1
+hwmon5/temp4_input 0
+hwmon5/temp4_label PCH_CPU_TEMP
+hwmon5/temp5_input 29000
+hwmon5/temp5_fault 1
+hwmon5/temp6_input 28499
+hwmon5/temp6_fault 0
+hwmon5/fan1_input 0
+hwmon5/fan2_input 1180
+hwmon5/fan3_input 640
+hwmon5/fan3_label Rear "case" fan
+hwmon5/fan4_input 900
+hwmon5/fan4_fault 1
+hwmon6/name jc42
+hwmon6/temp1_input 36250
+hwmon7/name jc42
+hwmon7/temp1_input 35500
+hwmon8/name ds18b20
+hwmon8/temp1_input -5250
+hwmon9/temp1_input 40000
+hwmon10/name BAT0
+hwmon10/in0_input 12000
