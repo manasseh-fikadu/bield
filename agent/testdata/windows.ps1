@@ -13,6 +13,9 @@
 
 $global:FakeSample = @{}
 
+# Windows always sets it. PowerShell elsewhere has none.
+if (-not $env:SystemDrive) { $env:SystemDrive = 'C:' }
+
 # Fail while New-AgentRunspace collects the functions to copy into the worker.
 if ($env:BIELD_TEST_RUNSPACE_FAIL) {
   function Get-ChildItem {
