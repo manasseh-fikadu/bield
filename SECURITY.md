@@ -37,7 +37,7 @@ These are the kinds of problems we most want to hear about:
 
 These are out of scope:
 
-- Bugs in Tailscale, Headscale, Docker or the operating system that Bield doesn't make worse. Please report those to their maintainers.
+- Bugs in Tailscale, Headscale, NetBird, Docker or the operating system that Bield doesn't make worse. Please report those to their maintainers.
 - Admins doing things admins are allowed to do. Opening a shell on a managed machine is a feature.
 - Missing hardening, such as a security header, without a way to exploit it.
 
@@ -90,5 +90,5 @@ It doesn't record what was typed in a terminal, what was done in an editor or wh
 
 - **A compromised Bield machine.** It holds an SSH key that can log in to every machine that has access set up, and the database with notification tokens, which isn't encrypted. Keep the data directory private (Bield creates it that way), and treat the machine like a bastion host.
 - **A compromised admin account or device**, for the reason above.
-- **Tailscale or Headscale itself**, and the machines' own SSH servers and operating systems.
+- **Tailscale, Headscale or NetBird itself**, and the machines' own SSH servers and operating systems.
 - **A tailnet member who wants to make Bield slow.** The routes for agents have rate limits. The rest are for signed-in roles, which an admin gives out.

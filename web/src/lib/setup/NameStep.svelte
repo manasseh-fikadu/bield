@@ -3,10 +3,12 @@
 	things. The name is saved by the page when the admin goes on.
 -->
 <script lang="ts">
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { getAccess } from '#lib/api/client.js';
 	import { RoleAdmin, WhoCanViewTailnet } from '#lib/api/types.js';
 	import { shortDate } from '#lib/format.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import Field from '#lib/ui/Field.svelte';
@@ -72,7 +74,7 @@
 			</ul>
 			<p class="border-t border-line px-4 py-3 text-[12.5px] text-fg-subtle">
 				{a.whoCanView === WhoCanViewTailnet
-					? 'Anyone who signs in from the tailnet can view Bield.'
+					? `Anyone who signs in from ${networkPlace(page.data.me?.network)} can view Bield.`
 					: 'Only the people with a role can open Bield.'}
 				Add people, or change who can view it, in
 				<a

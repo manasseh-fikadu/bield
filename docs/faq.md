@@ -38,7 +38,7 @@ Bield is a Scots word for shelter or refuge, said "beeld". Bield Housing & Care 
 
 ### Do I need a Tailscale account?
 
-You need a tailnet, which is Tailscale's, or a [Headscale](headscale.md) server that you run. Bield has no passwords. It asks the tailnet who is connecting. To look around first, `bield serve --demo` needs no account ([Demo mode](demo.md)).
+You need a tailnet, which is Tailscale's, or a [Headscale](headscale.md) server that you run. It works on [NetBird](netbird.md) too. Bield has no passwords. It asks the network who is connecting. To look around first, `bield serve --demo` needs no account ([Demo mode](demo.md)).
 
 ### Do I have to open a port or set up a reverse proxy?
 
@@ -48,7 +48,7 @@ No. Bield listens only on the tailnet. In embedded mode that's port 443 of its o
 
 You don't have to do anything. Bield serves the app only on the tailnet, as the answer above says. Putting it on the open internet takes something you add:
 
-- A reverse proxy or a tunnel in front of it. Tailscale sees the proxy's connection, so callers could share its privileges. Use [OIDC-only sign-in](configuration.md#openid-connect) if you need a proxy and keep the setup page private.
+- A reverse proxy or a tunnel in front of it. Tailscale sees the proxy's connection, so callers could share its privileges. Use [OIDC-only sign-in](configuration.md#openid-connect) if you need a proxy and keep the setup page private. [Bield behind Pangolin](pangolin.md) shows how.
 - Docker's `ports:` for 4700 on all interfaces. Until Bield is logged in to Tailscale, anyone who opens that page can add Bield to their own tailnet. Publish it on the host's loopback only, `127.0.0.1:4700:4700`, or leave it unpublished ([Bield in Docker](docker.md)).
 - `BIELD_SETUP_LISTEN` set to more than loopback. Bield warns about it in its log.
 - `--demo-listen 0.0.0.0:4700` on a machine that anyone can reach. The demo takes everyone for an admin ([Demo mode](demo.md)).
@@ -79,7 +79,7 @@ It forgot its node, which lives in `tailscale/` in the data directory. In Docker
 
 ### The page says it's not secure, or the browser warns about HTTP.
 
-Bield serves HTTPS when the tailnet has HTTPS certificates turned on. Turn on MagicDNS and HTTPS in the [DNS settings](https://login.tailscale.com/admin/dns). Without them, Bield serves plain HTTP, which WireGuard still encrypts. You can also [supply a certificate and key](tailscale.md#use-your-own-certificate), including on Headscale.
+Bield serves HTTPS when the tailnet has HTTPS certificates turned on. Turn on MagicDNS and HTTPS in the [DNS settings](https://login.tailscale.com/admin/dns). Without them, Bield serves plain HTTP, which WireGuard still encrypts. You can also [supply a certificate and key](tailscale.md#use-your-own-certificate), including on Headscale and NetBird.
 
 ### Which systems does it run on?
 
@@ -93,7 +93,7 @@ Bield knows you, and you have no role. By default, only admins and viewers can s
 
 ### Bield thinks I'm anonymous.
 
-A request is anonymous when Tailscale can't say which user it comes from: a tagged device, an address Tailscale doesn't know, or Bield's own machine in host mode. In host mode, open Bield from another device. A script or an agent on such a machine can use an [API token](cli.md#api-tokens) instead. `GET /api/me` says who Bield thinks you are, and why not.
+A request is anonymous when Tailscale can't say which user it comes from: a tagged device (on NetBird, one that joined with a setup key), an address Tailscale doesn't know, or Bield's own machine in host mode. In host mode, open Bield from another device. A script or an agent on such a machine can use an [API token](cli.md#api-tokens) instead. `GET /api/me` says who Bield thinks you are, and why not.
 
 ### I'm locked out, and no admin can sign in.
 
@@ -141,7 +141,7 @@ In the data directory: a SQLite database, the embedded node's identity, and Biel
 
 Bield has no analytics. What leaves your machine:
 
-- The embedded node talks to Tailscale (or your Headscale server), like any node. It also uploads its logs to Tailscale unless you set `TS_NO_LOGS_NO_SUPPORT=true`.
+- The embedded node talks to Tailscale (or your Headscale server), like any node. On NetBird, Bield reads NetBird's management API with your token instead. It also uploads its logs to Tailscale unless you set `TS_NO_LOGS_NO_SUPPORT=true`.
 - The three default checks in the group Internet reach `1.1.1.1`, `cloudflare.com` and `google.com`. Delete them on the Checks page to stop that.
 - Notification channels send to the services you set up.
 - Every 6 hours, Bield asks GitHub which release is the latest, to tell admins when there's a newer one. The request carries nothing about your tailnet. Turn off **Check for new releases** in [Settings](settings.md#general) to stop it.

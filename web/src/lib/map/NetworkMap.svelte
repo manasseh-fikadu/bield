@@ -20,7 +20,7 @@
 	import { duration, latency, ratio, rateShort } from '#lib/format.js';
 	import Logo from '#lib/shell/Logo.svelte';
 	import {
-		derpStatus,
+		relayStatus,
 		nearestFirst,
 		routeLabel,
 		slowLink,
@@ -101,7 +101,16 @@
 		if (!d.online) {
 			return 'none';
 		}
-		return d.path.kind === 'derp' || d.path.kind === 'peer-relay' ? 'relay' : 'direct';
+		switch (d.path.kind) {
+			case 'derp':
+			case 'peer-relay':
+			case 'relay':
+				return 'relay';
+			case 'none':
+				return 'none';
+			default:
+				return 'direct';
+		}
 	}
 
 	function lineColor(d: Device): string {
@@ -123,12 +132,21 @@
 	}
 
 	const internetStatus = $derived(uplinkStatus(uplink));
-	const relayStatus = $derived(derpStatus(uplink));
+	const relayLamp = $derived(relayStatus(uplink));
 	const relayName = $derived(
-		uplink.derp?.name ?? (uplink.checkedAt ? 'No relay answered' : 'Waiting for netcheck')
+		uplink.derp?.name ??
+			(uplink.relays?.up
+				? `${uplink.relays.up} of ${uplink.relays.total} answer`
+				: uplink.checkedAt
+					? 'No relay answered'
+					: 'Waiting for netcheck')
 	);
 	const relayLabel = $derived(
-		uplink.derp ? `${uplink.derp.code} · ${latency(uplink.derp.latencyMs)}` : 'not observed'
+		uplink.derp
+			? `${uplink.derp.code} · ${latency(uplink.derp.latencyMs)}`
+			: uplink.relays?.up
+				? ''
+				: 'not observed'
 	);
 	const families = $derived(
 		uplink.ipv4 && uplink.ipv6 ? 'IPv4, IPv6' : uplink.ipv4 ? 'IPv4' : uplink.ipv6 ? 'IPv6' : 'None'
@@ -170,8 +188,8 @@
 
 {#snippet relayCard()}
 	{@render upstream(
-		relayStatus,
-		'Home relay',
+		relayLamp,
+		uplink.relays ? 'NetBird relays' : 'Home relay',
 		Radio,
 		relayName,
 		uplink.checkedAt ? (uplink.udp ? 'UDP' : 'UDP blocked') : ''
@@ -299,9 +317,9 @@
 					/>
 					<path
 						d={layout.relayLine}
-						stroke={upstreamColor(relayStatus)}
-						stroke-dasharray={relayStatus === 'online' ? undefined : dash.none}
-						stroke-linecap={relayStatus === 'online' ? undefined : 'round'}
+						stroke={upstreamColor(relayLamp)}
+						stroke-dasharray={relayLamp === 'online' ? undefined : dash.none}
+						stroke-linecap={relayLamp === 'online' ? undefined : 'round'}
 					/>
 					{#each layout.drops as drop (drop.id)}
 						{@const d = byId.get(drop.id)}

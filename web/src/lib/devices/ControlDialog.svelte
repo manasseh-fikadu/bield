@@ -87,8 +87,8 @@
 				<p class="flex gap-2 text-[13px] text-fg">
 					<TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-fg" />
 					<span>
-						This runs Bield, Tailscale or SSH. Stopping it can cut Bield off from {deviceName}, and
-						you may need another way in to start it again.
+						This runs Bield, Tailscale, NetBird or SSH. Stopping it can cut Bield off from {deviceName},
+						and you may need another way in to start it again.
 					</span>
 				</p>
 				<label class="mt-3 flex items-center gap-2.5 text-[13px] text-fg-muted">

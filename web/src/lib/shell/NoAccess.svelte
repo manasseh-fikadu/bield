@@ -8,20 +8,21 @@
 
 	import { page } from '$app/state';
 	import { addViewerCommand, lookupFailed, whyCantView } from '#lib/access.js';
+	import { networkName } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
 	import CodeLine from '#lib/ui/CodeLine.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 	import Logo from './Logo.svelte';
 
+	const me = $derived(page.data.me);
 	let failure = $state('');
 	async function tailscale() {
 		try {
 			await changeSession('tailscale/login');
 		} catch {
-			failure = 'Couldn’t sign in with Tailscale. Check your connection and try again.';
+			failure = `Couldn’t sign in with ${networkName(signIn.prompt?.network)}. Check your connection and try again.`;
 		}
 	}
-	const me = $derived(page.data.me);
 	const command = $derived(me ? addViewerCommand(me) : undefined);
 	/**
 	 * Whether asking again could help: the hub didn't answer, Bield couldn't
@@ -49,7 +50,7 @@
 			<div class="mt-4 flex flex-wrap gap-2">
 				<Button variant="primary" onclick={auth.manual}>Sign in with OIDC</Button>
 				{#if signIn.prompt.both}
-					<Button onclick={tailscale}>Sign in with Tailscale</Button>
+					<Button onclick={tailscale}>Sign in with {networkName(signIn.prompt.network)}</Button>
 				{/if}
 			</div>
 			{#if failure}<p class="mt-4 text-sm text-red-fg">{failure}</p>{/if}

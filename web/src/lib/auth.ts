@@ -1,4 +1,6 @@
-export type Prompt = { message: string; both: boolean };
+import type { Network } from './api/types.js';
+
+export type Prompt = { message: string; both: boolean; network?: Network };
 const key = 'bield.login.starts';
 
 export function loginURL({ pathname, search, hash }: Location) {
@@ -20,12 +22,17 @@ export function recovery(browser: () => Window, show: (prompt: Prompt) => void, 
 
 	function handle(status: number, body: unknown) {
 		if (active || status !== 401 || !body || typeof body !== 'object') return;
-		const { code, auth_mode } = body as { code?: string; auth_mode?: string };
+		const { code, auth_mode, network } = body as {
+			code?: string;
+			auth_mode?: string;
+			network?: Network;
+		};
 		const both = auth_mode === 'both';
 		if (code === 'choose_login' || code === 'signed_out') {
 			active = true;
 			show({
 				both,
+				network,
 				message: code === 'signed_out' ? 'You’re signed out.' : 'Choose how to sign in.'
 			});
 			return;
@@ -47,7 +54,7 @@ export function recovery(browser: () => Window, show: (prompt: Prompt) => void, 
 		} catch {
 			// Without tab storage a redirect loop couldn't be bounded.
 		}
-		show({ both, message: 'Automatic sign-in paused. Sign in to continue.' });
+		show({ both, network, message: 'Automatic sign-in paused. Sign in to continue.' });
 	}
 
 	return { handle, manual };

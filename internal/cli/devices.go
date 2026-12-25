@@ -19,8 +19,8 @@ func deviceCommands() []*Command {
 			Flags: []Flag{
 				{Name: "status", Arg: "status", Usage: "only devices that are online, attention, offline or unknown"},
 				{Name: "kind", Arg: "kind", Usage: "only servers, laptops, desktops, tablets, phones or others"},
-				{Name: "tag", Arg: "tag", Usage: "only devices with this Tailscale tag, such as server or tag:server"},
-				{Name: "path", Arg: "direct|derp|peer-relay", Usage: "only devices Bield reaches this way: directly, through a DERP relay or through a peer relay"},
+				{Name: "tag", Arg: "tag", Usage: "only devices with this Tailscale tag, such as server or tag:server, or in this NetBird group"},
+				{Name: "path", Arg: "direct|derp|peer-relay|relay", Usage: "only devices Bield reaches this way: directly, through a DERP relay, through a peer relay or through a NetBird relay"},
 			},
 		},
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
@@ -73,7 +73,7 @@ func statusPaint(v *View, s api.Status) string {
 	}
 }
 
-// tagLabel lists a device's Tailscale tags, all of them, or "-" for none.
+// tagLabel lists a device's Tailscale tags or NetBird groups, all of them, or "-" for none.
 func tagLabel(tags []string) string {
 	if len(tags) == 0 {
 		return "-"
@@ -103,20 +103,24 @@ func pathLabel(p api.Path) string {
 		return "relay " + p.DERP + rtt
 	case api.PathKindPeerRelay:
 		return "peer relay" + rtt
+	case api.PathKindRelay:
+		return "relay" + rtt
 	case api.PathKindSelf:
 		return "this hub"
+	case api.PathKindNone:
+		return "no connection"
 	default:
 		return "-"
 	}
 }
 
 // pathKinds are the paths that bield devices --path picks between.
-var pathKinds = []api.PathKind{api.PathKindDirect, api.PathKindDERP, api.PathKindPeerRelay}
+var pathKinds = []api.PathKind{api.PathKindDirect, api.PathKindDERP, api.PathKindPeerRelay, api.PathKindRelay}
 
 func runDevices(c *Call) error {
 	path := api.PathKind(c.Str("path"))
 	if path != "" && !slices.Contains(pathKinds, path) {
-		return usagef(c.cmd, "--path is direct, derp or peer-relay")
+		return usagef(c.cmd, "--path is direct, derp, peer-relay or relay")
 	}
 	snap, err := c.Snapshot()
 	if err != nil {

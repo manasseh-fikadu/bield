@@ -264,6 +264,8 @@ Unlike Remote Desktop, TightVNC shows the machine's own screen as it is, so whoe
 
 The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), with the zlib code it vendors (pako) under the MIT licence. Its files carry no "Incompatible With Secondary Licenses" notice, so MPL 2.0 lets them be part of a larger work under the AGPL-3.0, as Bield's binary is, while those files themselves stay under the MPL. Their source is in `web/node_modules/@novnc/novnc` after `bun install`, and at <https://github.com/novnc/noVNC>.
 
+[noble-ciphers](https://github.com/paulmillr/noble-ciphers), which encrypts the sign-in to a Mac when Bield is on plain HTTP, is under the MIT licence.
+
 IronRDP, which speaks RDP in the browser, is under the MIT licence or the Apache License 2.0. Its WebAssembly build is in `web/src/lib/desktop/ironrdp`, with both licences and the commit it was built from, and `make ironrdp` builds it again in Docker.
 
 guacamole-common-js, Guacamole's JavaScript client for Windows desktops, is under the Apache License 2.0, which the AGPL-3.0 is compatible with. Its build is in `web/src/lib/desktop/guacamole`, with Apache's licence and notice and the release it came from, and `make guacamole` builds it again from that release's source. guacd isn't part of Bield: it's a separate program, under the same licence.

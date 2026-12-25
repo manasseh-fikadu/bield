@@ -1,12 +1,19 @@
 <!--
 	A table of devices: each one's lamp, its route from the hub and round trip,
 	what it uses, and how long it has been up, with a link to its page. Phones
-	get a list instead. With `tags`, it lists each one's Tailscale tags too.
+	get a list instead. With `tags`, it lists each one's Tailscale tags or NetBird
+	groups too.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { alertedDevices, quietlyOffline } from '#lib/alerts.js';
-	import type { Alert, Device, Thresholds } from '#lib/api/types.js';
+	import {
+		NetworkNetBird,
+		type Alert,
+		type Device,
+		type Network,
+		type Thresholds
+	} from '#lib/api/types.js';
 	import { getDeviceHistory } from '#lib/api/client.js';
 	import LazyTrend from '#lib/charts/LazyTrend.svelte';
 	import { levelText, limitsOf } from '#lib/device.js';
@@ -22,13 +29,15 @@
 		/** When "offline for" is measured from, in Unix milliseconds: the snapshot's time. */
 		now: number;
 		thresholds: Thresholds;
+		/** What connects the devices. It names the address and tag columns. */
+		network?: Network;
 		/** The open alerts, which say whose lamp is red and whose is a quiet ring. */
 		alerts: Alert[];
 		/** How many containers run on each machine, if the table has a column for them. */
 		containers?: Map<string, ContainerCount>;
 		/** Adds each device's tailnet IP. */
 		detailed?: boolean;
-		/** Adds each device's Tailscale tags: a column on the widest screens, and under its name on others. */
+		/** Adds each device's Tailscale tags or NetBird groups: a column on the widest screens, and under its name on others. */
 		tags?: boolean;
 	}
 
@@ -36,6 +45,7 @@
 		devices,
 		now,
 		thresholds,
+		network,
 		alerts,
 		containers,
 		detailed = false,
@@ -110,10 +120,14 @@
 				<th class={[th, 'pr-3 pl-11']}>Name</th>
 				<th class={[th, 'w-30']}>Route</th>
 				{#if detailed}
-					<th class={[th, 'w-32 max-xl:hidden']}>Tailnet IP</th>
+					<th class={[th, 'w-32 max-xl:hidden']}>
+						{network === NetworkNetBird ? 'NetBird IP' : 'Tailnet IP'}
+					</th>
 				{/if}
 				{#if tags}
-					<th class={[th, 'w-44 pr-3 max-2xl:hidden']}>Tags</th>
+					<th class={[th, 'w-44 pr-3 max-2xl:hidden']}>
+						{network === NetworkNetBird ? 'Groups' : 'Tags'}
+					</th>
 				{/if}
 				<th class={[th, 'w-20 text-right max-xl:hidden']}>RTT</th>
 				<th class={[th, 'w-39 text-right']}>CPU</th>

@@ -10,7 +10,13 @@
 	import SquareArrowOutUpRight from '@lucide/svelte/icons/square-arrow-out-up-right';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { getEditor, installEditor, removeEditor, stopEditor } from '#lib/api/client.js';
-	import type { Device, DeviceEditor, EditorInstall, EditorRun } from '#lib/api/types.js';
+	import {
+		NetworkNetBird,
+		type Device,
+		type DeviceEditor,
+		type EditorInstall,
+		type EditorRun
+	} from '#lib/api/types.js';
 	import { canUpdate, lowOnSpace } from '#lib/editor.js';
 	import { openEditor } from '#lib/editor/open.js';
 	import { ago, bytes } from '#lib/format.js';
@@ -301,7 +307,7 @@
 					'amber',
 					'Bield is served over plain HTTP here, so the browser turns off parts of VS Code, such as webviews and the clipboard. ' +
 						(live.snapshot?.hub.controlUrl
-							? "This control server doesn't issue HTTPS certificates. Set BIELD_TLS_CERT_FILE and BIELD_TLS_KEY_FILE to use your own certificate."
+							? `${live.snapshot.hub.network === NetworkNetBird ? 'NetBird' : 'This control server'} doesn't issue HTTPS certificates. Set BIELD_TLS_CERT_FILE and BIELD_TLS_KEY_FILE to use your own certificate.`
 							: 'Turn on HTTPS in your tailnet to get them.')
 				)}
 			{/if}

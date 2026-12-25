@@ -6,6 +6,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Bield works on a [NetBird](https://manasseh-fikadu.github.io/bield/docs/netbird/) network, on NetBird Cloud or your own server, through the NetBird on its machine. It shows the devices with their groups and whether NetBird reaches them directly or through a relay, and people sign in as who they are in NetBird. Set `BIELD_NETWORK=netbird` and give it an access token that can only read ([#286](https://github.com/manasseh-fikadu/bield/issues/286)).
 - Codex and Claude Code can use the models on your machines through Bield. Its `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. [The guide](https://manasseh-fikadu.github.io/bield/docs/inference/#codex-and-claude-code) has the settings for both.
 - Admins can start and stop a model runner on the Inference page, if it's a systemd service or a Docker container. For any other runner, the page says why it can't. On Linux, update the agent to 1.8.0, which can tell which service or container a runner is without root ([#225](https://github.com/manasseh-fikadu/bield/issues/225)).
 - `bield inference start` and `bield inference stop` start and stop model runners from the command line, and `inference_start` and `inference_stop` do the same over MCP with `--allow-changes`. `stop` needs `--yes` ([#227](https://github.com/manasseh-fikadu/bield/issues/227)).
@@ -14,6 +15,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Fixed
 
+- A Mac's desktop opens when you use Bield over plain HTTP, such as in host mode without HTTPS certificates. Signing in hung, and closed after 45 seconds.
 - [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) for the network map in Home Assistant says how to let its links open. Clicking a machine opened a blocked tab ([#321](https://github.com/manasseh-fikadu/bield/issues/321)).
 - Uploading a file that a proxy in front of Bield refuses, such as one over 100 MB through Cloudflare, no longer hangs in Chrome and Edge with no error. Bield says that the proxy doesn't take files this big, or gives up after a minute if the upload stops.
 - When a proxy in front of Bield answers with a page of its own, such as its sign-in page or "413 Payload Too Large", the `bield` command says so. Before, it printed the page's HTML or "invalid character '<'", and `bield files get` could save the page as the file. `bield files put` also sends the size of the file first, so a proxy that won't take it says so in seconds.

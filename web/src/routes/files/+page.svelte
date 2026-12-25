@@ -9,6 +9,7 @@
 	import SetUpAccess from '#lib/devices/SetUpAccess.svelte';
 	import FileBrowser from '#lib/files/FileBrowser.svelte';
 	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import { crumb } from '#lib/shell/header.svelte.js';
 	import { canOpen, listedDeviceId, terminalDevices } from '#lib/terminal.js';
 	import Card from '#lib/ui/Card.svelte';
@@ -94,7 +95,7 @@
 							its page
 						</a>.
 					{:else}
-						Files open again once it's back on the tailnet.
+						Files open again once it's back on {networkPlace(live.snapshot?.hub.network)}.
 					{/if}
 				</EmptyState>
 			</Card>

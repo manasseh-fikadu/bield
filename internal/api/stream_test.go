@@ -72,7 +72,7 @@ func TestStream(t *testing.T) {
 				synctest.Wait()
 				first := nextSnapshot(t, events)
 				want := api.Hub{
-					Name: "Bield", Version: "v1.2.3", DNSName: bieldHost, Tailnet: tt.tailnet,
+					Name: "Bield", Version: "v1.2.3", DNSName: bieldHost, Network: api.NetworkTailscale, Tailnet: tt.tailnet,
 					Thresholds: api.Thresholds(settings.Defaults().Thresholds), Features: api.FeatureSettings(settings.AllFeatures()),
 				}
 				if first.Hub != want {

@@ -13,6 +13,7 @@
 	import {
 		RoleAdmin,
 		RoleViewer,
+		NetworkNetBird,
 		TailscaleModeEmbedded,
 		WhoCanViewListed,
 		WhoCanViewTailnet,
@@ -24,6 +25,8 @@
 	} from '#lib/api/types.js';
 	import { roleLabel } from '#lib/access.js';
 	import { shortDate } from '#lib/format.js';
+	import { live } from '#lib/live.svelte.js';
+	import { networkName, networkPlace } from '#lib/tailnet.js';
 	import { loginProblem } from '#lib/settings.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -48,19 +51,23 @@
 
 	const roles: Role[] = [RoleAdmin, RoleViewer];
 
-	const whoOptions: { value: WhoCanView; title: string; description: string }[] = [
+	const network = $derived(page.data.me?.network ?? live.snapshot?.hub.network);
+	const netName = $derived(networkName(network));
+	const place = $derived(networkPlace(network));
+
+	const whoOptions: { value: WhoCanView; title: string; description: string }[] = $derived([
 		{
 			value: WhoCanViewListed,
 			title: 'Only people listed above',
-			description: 'Everyone else on the tailnet sees a page that tells them to ask an admin.'
+			description: `Everyone else on ${place} sees a page that tells them to ask an admin.`
 		},
 		{
 			value: WhoCanViewTailnet,
-			title: 'Anyone on the tailnet',
+			title: `Anyone on ${place}`,
 			description:
 				'They can view as viewers, without logs, files or other secrets. Anyone with a role of their own keeps it.'
 		}
-	];
+	]);
 
 	let access = $state.raw<Access | null>(null);
 	let loadError = $state<string | null>(null);
@@ -355,7 +362,7 @@
 						type="text"
 						inputmode="email"
 						placeholder="alice@example.com"
-						aria-label="Tailscale login of the person to add"
+						aria-label="{netName} login of the person to add"
 						aria-describedby="{id}-login-hint"
 						autocomplete="off"
 						autocapitalize="off"
@@ -367,7 +374,9 @@
 					>
 						{typed && problem
 							? problem
-							: 'Their Tailscale login, the one they sign in to Tailscale with.'}
+							: network === NetworkNetBird
+								? 'The email address they sign in to NetBird with.'
+								: 'Their Tailscale login, the one they sign in to Tailscale with.'}
 					</p>
 				</div>
 				<div class="sm:w-28">
@@ -431,22 +440,37 @@
 		</Card>
 	{/if}
 
-	<Card title="Tailscale" description="How Bield joins your tailnet.">
-		<dl>
-			<DataRow label="Mode">
-				{view.tailscale === TailscaleModeEmbedded ? 'Embedded' : 'Host'}
-			</DataRow>
-		</dl>
-		<p class="px-4 py-3 text-[13px] text-fg-subtle">
-			{view.tailscale === TailscaleModeEmbedded
-				? "Bield runs its own Tailscale node, so it's a machine of its own on your tailnet."
-				: 'Bield uses the Tailscale already running on its machine.'}
-			It's set when Bield starts, with
-			<code class="font-mono text-[12px] text-fg-muted">--tailscale</code> or
-			<code class="font-mono text-[12px] text-fg-muted">BIELD_TAILSCALE</code>, and can't be changed
-			here.
-		</p>
-	</Card>
+	{#if network === NetworkNetBird}
+		<Card title="NetBird" description="How Bield joins your NetBird network.">
+			<dl>
+				<DataRow label="Management server">{live.snapshot?.hub.controlUrl || '—'}</DataRow>
+			</dl>
+			<p class="px-4 py-3 text-[13px] text-fg-subtle">
+				Bield uses the NetBird already running on its machine, and reads the devices and people from
+				the management server. It's set when Bield starts, with
+				<code class="font-mono text-[12px] text-fg-muted">BIELD_NETWORK</code> and
+				<code class="font-mono text-[12px] text-fg-muted">BIELD_NETBIRD_URL</code>, and can't be
+				changed here.
+			</p>
+		</Card>
+	{:else}
+		<Card title="Tailscale" description="How Bield joins your tailnet.">
+			<dl>
+				<DataRow label="Mode">
+					{view.tailscale === TailscaleModeEmbedded ? 'Embedded' : 'Host'}
+				</DataRow>
+			</dl>
+			<p class="px-4 py-3 text-[13px] text-fg-subtle">
+				{view.tailscale === TailscaleModeEmbedded
+					? "Bield runs its own Tailscale node, so it's a machine of its own on your tailnet."
+					: 'Bield uses the Tailscale already running on its machine.'}
+				It's set when Bield starts, with
+				<code class="font-mono text-[12px] text-fg-muted">--tailscale</code> or
+				<code class="font-mono text-[12px] text-fg-muted">BIELD_TAILSCALE</code>, and can't be
+				changed here.
+			</p>
+		</Card>
+	{/if}
 </div>
 
 <Dialog
@@ -462,7 +486,7 @@
 		{:else}
 			<p>
 				{#if access?.whoCanView === WhoCanViewTailnet}
-					They can still view Bield as a viewer, because anyone on the tailnet can.
+					They can still view Bield as a viewer, because anyone on {place} can.
 				{:else}
 					They won't be able to view Bield any more.
 				{/if}

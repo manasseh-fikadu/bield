@@ -225,7 +225,18 @@ func tokenForOpenAI(r *http.Request) bool {
 const openAINeedsToken = "Bield's /v1 needs one of Bield's API tokens as a bearer token " +
 	"(an admin makes them in Settings, under API tokens)"
 
-// identify asks Tailscale who is at remoteAddr. Anyone it can't name is
+// networkName is what the network Bield is on is called.
+func (h *handler) networkName() string { return networkOf(h.opts.Snapshot().Status).Name() }
+
+// otherNetwork is the network Bield is on, or empty if it's Tailscale's.
+func (h *handler) otherNetwork() Network {
+	if n := networkOf(h.opts.Snapshot().Status); n != tailnet.NetworkTailscale {
+		return Network(n)
+	}
+	return ""
+}
+
+// identify asks Tailscale, or NetBird, who is at remoteAddr. Anyone it can't name is
 // anonymous, and so are tagged devices, which belong to no one, and
 // connections from Bield's own node. In host mode that node is the machine
 // Bield runs on, and any process there would otherwise act as its owner.
@@ -236,7 +247,7 @@ func (h *handler) identify(ctx context.Context, remoteAddr, selfID string) calle
 	case errors.Is(err, tailnet.ErrUnknownPeer):
 		return caller{level: anyone, reason: ReasonUnknownDevice}
 	case err != nil:
-		h.log.Warn("ask Tailscale who sent a request", "remote_addr", remoteAddr, "error", err)
+		h.log.Warn("ask the network who sent a request", "network", h.networkName(), "remote_addr", remoteAddr, "error", err)
 		return caller{level: anyone, reason: ReasonWhoIsFailed}
 	case who.NodeID == selfID:
 		return caller{node: who.NodeID, device: who.NodeName, level: anyone, reason: ReasonBieldMachine}

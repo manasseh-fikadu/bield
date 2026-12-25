@@ -39,6 +39,10 @@ Bield listens on the host's tailnet IPs, so the container uses the host's networ
 
 The container runs as `65532`, which tailscaled doesn't let fetch the host's HTTPS certificate, so Bield serves plain HTTP, which WireGuard still encrypts, and says so in its log. To get HTTPS, run the container as root with `user: "0"`.
 
+## On NetBird
+
+[Bield and NetBird](netbird.md#in-docker) has a Compose file that uses the host's NetBird.
+
 ## Data
 
 Both files keep Bield's data in the volume `bield-data`: the database, the embedded node's identity, and Bield's SSH key. A new named volume copies the image's `/data`, which belongs to `65532`. A bind mount doesn't, so give it to that user first:

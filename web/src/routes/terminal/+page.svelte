@@ -17,6 +17,7 @@
 	import SetUpAccess from '#lib/devices/SetUpAccess.svelte';
 	import { ago, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
+	import { networkPlace } from '#lib/tailnet.js';
 	import {
 		canOpen,
 		extraKeys,
@@ -389,7 +390,7 @@
 							its page
 						</a>.
 					{:else}
-						Terminals open again once it's back on the tailnet.
+						Terminals open again once it's back on {networkPlace(live.snapshot?.hub.network)}.
 					{/if}
 				</EmptyState>
 			{/if}

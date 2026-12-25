@@ -9,7 +9,13 @@
 	import { agentRuns } from '#lib/agent.js';
 	import { activeAlerts, onDevice } from '#lib/alerts.js';
 	import AlertActions from '#lib/alerts/AlertActions.svelte';
-	import type { Alert, Device, DeviceDesktop, DeviceEditor } from '#lib/api/types.js';
+	import {
+		NetworkNetBird,
+		type Alert,
+		type Device,
+		type DeviceDesktop,
+		type DeviceEditor
+	} from '#lib/api/types.js';
 	import AIUsageLink from '#lib/coding/AIUsageLink.svelte';
 	import type { Glance } from '#lib/coding/coding.js';
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
@@ -43,7 +49,7 @@
 	import type { HistoryRange } from '#lib/history.js';
 	import { live } from '#lib/live.svelte.js';
 	import type { Status } from '#lib/status.js';
-	import { routeName, tailnetIP } from '#lib/tailnet.js';
+	import { networkName, networkPlace, routeName, tailnetIP } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import DataRow from '#lib/ui/DataRow.svelte';
@@ -57,6 +63,8 @@
 	const show = $derived(featuresOf(live.snapshot));
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
 	const devices = $derived(live.snapshot?.devices ?? []);
+	const network = $derived(live.snapshot?.hub.network);
+	const onNetBird = $derived(network === NetworkNetBird);
 	// On the machine Bield runs on, which can be two nodes, either's alerts
 	// and services count.
 	const alerts = $derived(
@@ -305,7 +313,9 @@
 				title={agentRuns(device.os)
 					? 'Install the agent for CPU, memory and disk'
 					: 'No agent on this machine'}
-				description="Tailscale shows whether it's connected and how the hub reaches it. The agent adds CPU, memory, disk, battery and what's running."
+				description="{networkName(
+					network
+				)} shows whether it's connected and how the hub reaches it. The agent adds CPU, memory, disk, battery and what's running."
 			>
 				<div class="space-y-3 p-4 text-[13px] text-fg-muted">
 					{#if agentRuns(device.os)}
@@ -330,7 +340,7 @@
 					{:else}
 						<p>
 							The agent runs on macOS, Linux and Windows. On {osLabel(device.os)}, Bield shows what
-							Tailscale knows.
+							{networkName(network)} knows.
 						</p>
 					{/if}
 				</div>
@@ -356,9 +366,9 @@
 				</div>
 			{/if}
 			<div class="flex flex-col gap-2.25 px-4 py-3.5">
-				<h2 class="pb-0.75 text-[13px] leading-5 font-medium text-fg">Tailscale</h2>
+				<h2 class="pb-0.75 text-[13px] leading-5 font-medium text-fg">{networkName(network)}</h2>
 				<dl class="contents">
-					<DataRow flat label="Tailnet IP" copy={tailnetIP(device)}>
+					<DataRow flat label={onNetBird ? 'NetBird IP' : 'Tailnet IP'} copy={tailnetIP(device)}>
 						{tailnetIP(device) ?? '—'}
 					</DataRow>
 					{#if ipv6(device) && ipv6(device) !== tailnetIP(device)}
@@ -366,7 +376,9 @@
 					{/if}
 					{#if device.tags.length}
 						<div class="flex items-start justify-between gap-3">
-							<dt class="shrink-0 text-[12px] leading-5 text-fg-faint">Tags</dt>
+							<dt class="shrink-0 text-[12px] leading-5 text-fg-faint">
+								{onNetBird ? 'Groups' : 'Tags'}
+							</dt>
 							<dd class="min-w-0"><TagChips tags={device.tags} class="justify-end" /></dd>
 						</div>
 					{/if}
@@ -388,10 +400,15 @@
 					{#if device.path.peerRelay}
 						<DataRow flat label="Peer relay">{device.path.peerRelay}</DataRow>
 					{/if}
+					{#if device.path.relayServer}
+						<DataRow flat label="Relay server">{device.path.relayServer}</DataRow>
+					{/if}
 					{#if device.path.directAt && device.path.kind !== 'direct' && !device.self}
 						<DataRow flat label="Last direct">{ago(device.path.directAt, now)}</DataRow>
 					{/if}
-					<DataRow flat label="Home relay">{device.path.homeDerp ?? '—'}</DataRow>
+					{#if !onNetBird}
+						<DataRow flat label="Home relay">{device.path.homeDerp ?? '—'}</DataRow>
+					{/if}
 					{#if !device.self}
 						<DataRow flat label="RTT">
 							{device.path.unanswered ? 'no reply' : latency(device.path.rttMs)}
@@ -432,9 +449,11 @@
 					{#if device.exitNode}
 						<DataRow flat label="Exit node">Bield's traffic</DataRow>
 					{/if}
-					<DataRow flat label="Key expiry">
-						{device.keyExpiry ? expiry(device.keyExpiry) : 'disabled'}
-					</DataRow>
+					{#if !onNetBird}
+						<DataRow flat label="Key expiry">
+							{device.keyExpiry ? expiry(device.keyExpiry) : 'disabled'}
+						</DataRow>
+					{/if}
 					<DataRow flat label="Added">{shortDate(device.created)}</DataRow>
 				</dl>
 			</div>
@@ -540,10 +559,8 @@
 	{/if}
 {:else if live.snapshot}
 	<EmptyState title="No device here" icon={Monitor}>
-		It may have left the tailnet. <a
-			href={resolve('/devices')}
-			class="text-fg underline underline-offset-4"
-		>
+		It may have left {networkPlace(network)}.
+		<a href={resolve('/devices')} class="text-fg underline underline-offset-4">
 			See every device
 		</a>.
 	</EmptyState>

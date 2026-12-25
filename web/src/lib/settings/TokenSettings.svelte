@@ -11,10 +11,11 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ApiError, getTokens, revokeToken } from '#lib/api/client.js';
-	import { RoleAdmin, type APIToken, type SettingsView } from '#lib/api/types.js';
+	import { NetworkNetBird, RoleAdmin, type APIToken, type SettingsView } from '#lib/api/types.js';
 	import { roleLabel } from '#lib/access.js';
 	import { ago, dateTime, shortDate } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
+	import { networkName } from '#lib/tailnet.js';
 	import { actsAsNote, tokenDone, tokenHintLabel } from '#lib/tokens.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -32,6 +33,9 @@
 	}
 
 	let { view }: Props = $props();
+
+	const network = $derived(page.data.me?.network);
+	const netName = $derived(networkName(network));
 
 	const id = $props.id();
 
@@ -162,9 +166,11 @@
 				Make a token for a script, CI job or MCP client that needs to use Bield. An OpenAI client
 				calling Bield's /v1 needs one too.
 			{:else}
-				People use Bield as themselves, through Tailscale. Make a token for a program that runs on a
-				tagged machine, where Tailscale has no person to name. An OpenAI client calling Bield's /v1
-				needs one too, even on your own machine.
+				People use Bield as themselves, through {netName}. Make a token for a program that runs on a {network ===
+				NetworkNetBird
+					? 'machine that joined with a setup key'
+					: 'tagged machine'}, where {netName} has no person to name. An OpenAI client calling Bield's
+				/v1 needs one too, even on your own machine.
 			{/if}
 			<div class="mt-3">
 				<Button id="{id}-make" variant="primary" icon={plus} onclick={() => (makeOpen = true)}>
