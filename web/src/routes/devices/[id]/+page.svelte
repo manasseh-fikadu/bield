@@ -164,6 +164,8 @@
 	{@const limits = limitsOf(device, live.snapshot!.hub.thresholds)}
 	{@const memory = ratio(m?.memory?.used, m?.memory?.total)}
 	{@const disk = ratio(m?.disk?.used, m?.disk?.total)}
+	{@const tiles =
+		(show.stats ? 5 : 2) + [m?.battery, m?.temp, m?.swap].filter((v) => v !== undefined).length}
 	<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pt-5.5 pb-4.5 sm:px-6">
 		<div class="flex min-w-0 flex-col gap-1">
 			<h1 class="truncate text-[24px] leading-7.5 font-medium tracking-[-0.02em] text-fg">
@@ -222,7 +224,14 @@
 
 	{#if m}
 		<div class={['overflow-hidden border-t border-line', stale(device) && 'opacity-60']}>
-			<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+			<div
+				class={[
+					'grid grid-cols-2',
+					tiles > 6
+						? 'md:grid-cols-4 xl:[&>:nth-child(4n+1)]:pl-6'
+						: 'md:grid-cols-3 xl:grid-cols-6'
+				]}
+			>
 				{#if show.stats}
 					{@render stat(
 						'CPU',
@@ -269,9 +278,11 @@
 							{b.charging ? 'Charging' : b.onAc ? 'On power' : 'On battery'}
 						</span>
 					</div>
-				{:else if m.temp !== undefined}
+				{/if}
+				{#if m.temp !== undefined}
 					{@render stat('Temperature', `${m.temp.toFixed(0)}°C`)}
-				{:else if m.swap}
+				{/if}
+				{#if m.swap}
 					{@render stat(
 						'Swap',
 						percent(ratio(m.swap.used, m.swap.total)),

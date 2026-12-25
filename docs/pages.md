@@ -45,7 +45,7 @@ When Bield reaches some machines through DERP, a line under the table links to *
 A machine's page has:
 
 - Buttons for **Terminal**, **Files** and **Docker**, when Bield has [SSH access](ssh.md).
-- CPU, memory, disk, network and uptime across the top, and one more for battery, temperature or swap, if it has an agent or Bield measures it.
+- CPU, memory, disk, network and uptime across the top, and battery, temperature and swap if the machine has them, when it has an agent or Bield measures it.
 - A line for each open alert, which you can acknowledge or snooze there.
 - **History**, with charts for 1 hour to 90 days: CPU and memory, network, and the round-trip time. Point at the first to see what was running then, and click for all of it.
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
