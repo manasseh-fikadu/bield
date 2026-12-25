@@ -83,7 +83,7 @@ var pingsSeries = series{
 		FROM pings_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS,
 }
 
-var allSeries = []series{metricsSeries, pingsSeries, disksSeries}
+var allSeries = []series{metricsSeries, pingsSeries, disksSeries, drivesSeries}
 
 // watermarkKey is the kv key that holds the time up to which a series has been
 // folded into buckets of a step, in Unix milliseconds.
@@ -106,8 +106,8 @@ func (s *Store) watermark(ctx context.Context, sr series, step time.Duration) (t
 	return time.UnixMilli(ms), true, nil
 }
 
-// RollUp folds the raw samples and buckets of metrics, disks and round-trip times
-// that are over by now into buckets: those of FineStep from the samples, and
+// RollUp folds the raw samples and buckets of metrics, disks, drives and
+// round-trip times that are over by now into buckets: those of FineStep from the samples, and
 // those of CoarseStep from them. It picks up where it left off, and folds
 // everything the first time. The store does it every few minutes, as long as
 // it prunes.
@@ -193,6 +193,8 @@ type MetricsRollup struct {
 	CPU, Mem, Disk, Load1, NetRx, NetTx, Temp, Battery *float64
 	// Disks are how full the device's other disks were on average.
 	Disks []DiskUse
+	// Drives are what the device read from and wrote to its drives on average.
+	Drives []DriveIO
 }
 
 // AddMetricsRollups records buckets of metrics, replacing the ones for the same
@@ -218,7 +220,10 @@ func (s *Store) AddMetricsRollups(ctx context.Context, rows []MetricsRollup) err
 				return err
 			}
 		}
-		return addDiskRollups(ctx, tx, rows)
+		if err := addDiskRollups(ctx, tx, rows); err != nil {
+			return err
+		}
+		return addDriveRollups(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics buckets: %w", err)
