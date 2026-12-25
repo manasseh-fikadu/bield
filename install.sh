@@ -280,7 +280,7 @@ if [ -n "$fresh" ]; then
     say "Bield uses this machine's NetBird. Its address is in the log:"
     say "  journalctl -u bield -n 20"
     if [[ $(netbird profile --help 2>/dev/null) == *" claim "* ]]; then
-      say "NetBird 0.86 and newer only shows its peers to the owner of its profile, so let Bield be that:"
+      say "NetBird 0.83 and newer only shows its peers to the owner of its profile, so let Bield be that:"
       say "  sudo netbird profile claim default --owner bield"
     fi
     [ -n "${BIELD_ADMINS-}" ] ||

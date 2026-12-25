@@ -63,7 +63,7 @@ const (
 // netbirdStatus is what Bield reads of the daemon's StatusResponse.
 type netbirdStatus struct {
 	state string
-	// full is false if the daemon only gave its state. Since 0.86.0 it leaves
+	// full is false if the daemon only gave its state. Since 0.83.0 it leaves
 	// out the rest for a user who doesn't own its profile.
 	full bool
 	// management is the URL of the management server the daemon uses.

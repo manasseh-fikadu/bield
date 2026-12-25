@@ -51,7 +51,7 @@ bield serve --network netbird --admins alice@example.com
 
 ### 4. Let Bield read NetBird's peers
 
-NetBird 0.86.0 and newer show their peers only to root and to the owner of NetBird's profile, and Bield runs as a user of its own. Make that user the owner:
+NetBird 0.83.0 and newer show their peers only to root and to the owner of NetBird's profile, and Bield runs as a user of its own. Make that user the owner:
 
 ```sh
 sudo netbird profile claim default --owner bield
