@@ -254,13 +254,17 @@ func (n *NetBird) serveDaemon(w http.ResponseWriter, r *http.Request) {
 	if len(body) > 7 {
 		n.probes++
 	}
-	msg, slow := n.daemon.message(n.url), n.daemon.Slow
+	slow := n.daemon.Slow
 	n.mu.Unlock()
 	select {
 	case <-r.Context().Done():
 		return
 	case <-time.After(slow):
 	}
+	// The real one also checks its servers first, and then says what it knows.
+	n.mu.Lock()
+	msg := n.daemon.message(n.url)
+	n.mu.Unlock()
 	w.Header().Set("Trailer", "Grpc-Status")
 	_, _ = w.Write(binary.BigEndian.AppendUint32([]byte{0}, uint32(len(msg)))) //nolint:gosec // G115: a test's status is small.
 	_, _ = w.Write(msg)

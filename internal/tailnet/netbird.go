@@ -31,12 +31,12 @@ const (
 	// while it answers.
 	daemonTimeout = 10 * time.Second
 	// While one of its servers is down, the daemon checks them all again for
-	// each answer, one caller after the other, which takes seconds. So WhoIs
-	// and Ping share a call, and after daemonPatience they make do with the
-	// last answer if it's younger than daemonStale, which spans a few of the
-	// Poller's rounds.
+	// each answer, one caller after the other, which takes seconds. So callers
+	// share a call, and after daemonPatience Ping makes do with the last answer
+	// if it's younger than daemonStale. WhoIs never does, since the address may
+	// have gone to someone else's peer in the meantime.
 	daemonPatience = time.Second
-	daemonStale    = 2 * time.Minute
+	daemonStale    = 30 * time.Second
 	// echoTimeout is how long Ping waits for a reply, which leaves time to ask
 	// the daemon about the path within PingTimeout.
 	echoTimeout = 4 * time.Second
@@ -181,8 +181,9 @@ type daemonCall struct {
 	err  error
 }
 
-// status asks the daemon, unless its last answer is younger than maxAge.
-func (n *NetBird) status(ctx context.Context, maxAge time.Duration) (*netbirdStatus, error) {
+// status asks the daemon, unless its last answer is younger than maxAge. If the
+// daemon is slow, it returns an answer younger than stale instead of waiting.
+func (n *NetBird) status(ctx context.Context, maxAge, stale time.Duration) (*netbirdStatus, error) {
 	n.mu.Lock()
 	if n.seen != nil && time.Since(n.seenAt) < maxAge {
 		defer n.mu.Unlock()
@@ -216,7 +217,7 @@ func (n *NetBird) status(ctx context.Context, maxAge time.Duration) (*netbirdSta
 			n.mu.Lock()
 			seen, at := n.seen, n.seenAt
 			n.mu.Unlock()
-			if seen != nil && time.Since(at) < daemonStale {
+			if seen != nil && time.Since(at) < stale {
 				return seen, nil
 			}
 		}
@@ -384,7 +385,7 @@ func (n *NetBird) Status(ctx context.Context) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := n.status(ctx, daemonAge)
+	st, err := n.status(ctx, daemonAge, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +465,7 @@ func (p netbirdPeer) path() (endpoint, relay string) {
 // Ping sends ICMP echo requests to ip, since the daemon has no ping of its
 // own, and asks the daemon which path they took.
 func (n *NetBird) Ping(ctx context.Context, ip netip.Addr) (*PingResult, error) {
-	st, err := n.status(ctx, daemonAge)
+	st, err := n.status(ctx, daemonAge, daemonStale)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +480,7 @@ func (n *NetBird) Ping(ctx context.Context, ip netip.Addr) (*PingResult, error) 
 	if echoErr != nil && echoCtx.Err() == nil {
 		return nil, echoErr
 	}
-	if st, err = n.status(ctx, daemonAge); err != nil {
+	if st, err = n.status(ctx, daemonAge, daemonStale); err != nil {
 		return nil, err
 	}
 	p, ok = st.peer(ip)
@@ -511,7 +512,7 @@ func (n *NetBird) Ping(ctx context.Context, ip netip.Addr) (*PingResult, error) 
 func (n *NetBird) settle(ctx context.Context, ip netip.Addr) *netbirdPeer {
 	var last *netbirdPeer
 	for i := 0; ; i++ {
-		if st, err := n.status(ctx, settlePause/2); err == nil {
+		if st, err := n.status(ctx, settlePause/2, daemonStale); err == nil {
 			if p, ok := st.peer(ip); ok {
 				last = &p
 				if endpoint, _ := p.path(); endpoint != "" {
@@ -542,7 +543,7 @@ func (n *NetBird) WhoIs(ctx context.Context, remoteAddr string) (*Identity, erro
 		return nil, err
 	}
 	ip := ap.Addr().Unmap()
-	st, err := n.status(ctx, daemonAge)
+	st, err := n.status(ctx, daemonAge, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -674,7 +675,7 @@ func (n *NetBird) Listen(ctx context.Context) (net.Listener, string, error) {
 // ListenPort listens on port of each of the machine's NetBird IPs, over HTTPS
 // if there are certificate files.
 func (n *NetBird) ListenPort(ctx context.Context, port int) (net.Listener, string, error) {
-	st, err := n.status(ctx, daemonAge)
+	st, err := n.status(ctx, daemonAge, 0)
 	if err != nil {
 		return nil, "", err
 	}

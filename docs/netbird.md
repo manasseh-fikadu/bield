@@ -111,7 +111,7 @@ For each connection, Bield asks the NetBird on its machine which peer has that a
 
 - Bield trusts the email addresses that NetBird reports, and so whoever runs your NetBird and its identity provider. If two people in the account have the same address, which can happen with several identity providers, Bield signs in neither, and its log says so.
 - Someone new can sign in within seconds of joining. When you block or delete a user, Bield notices within half a minute.
-- While the management API is down, people Bield already knows can still sign in.
+- While the management API is down, people Bield already knows can still sign in. It can take a few seconds, since NetBird answers Bield more slowly then, and Bield never goes by an old answer to say who someone is.
 - [OpenID Connect sign-in](configuration.md#openid-connect) works as well, and is separate from NetBird's own login. In `BIELD_AUTH_MODE`, `tailscale` stands for NetBird here.
 
 ## Groups

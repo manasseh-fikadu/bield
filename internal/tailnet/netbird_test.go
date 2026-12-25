@@ -272,26 +272,60 @@ func TestNetBird_WhoIs_whileTheAPIIsDown(t *testing.T) {
 	}
 }
 
-// The daemon takes seconds to answer while one of its servers is down, which
-// mustn't keep people from signing in.
+// While one of its servers is down, the daemon takes seconds to answer. WhoIs
+// has to wait, since the address may be another peer's by now.
 func TestNetBird_WhoIs_slowDaemon(t *testing.T) {
 	t.Parallel()
+	const slow = 1500 * time.Millisecond // longer than daemonPatience
 	n, fake := newNetBird(t, netbirdState())
 	if _, err := n.WhoIs(t.Context(), aliceAddr); err != nil {
 		t.Fatal(err)
 	}
-	fake.UpdateDaemon(func(s *netbirdtest.State) { s.Slow = time.Minute })
+	fake.UpdateAPI(func(s *netbirdtest.State) { s.API = http.StatusBadGateway })
+	var key string
+	fake.UpdateDaemon(func(s *netbirdtest.State) {
+		s.Slow = slow
+		key, s.Peer("alice").Key = s.Peer("alice").Key, "another key"
+	})
+	n.AgeDaemon(5 * time.Second)
+	if id, err := n.WhoIs(t.Context(), aliceAddr); err == nil {
+		t.Errorf("WhoIs() once another peer has alice's address = %+v, want an error", id)
+	}
+
+	fake.UpdateDaemon(func(s *netbirdtest.State) { s.Peer("alice").Key = key })
 	n.AgeDaemon(5 * time.Second)
 	if id, err := n.WhoIs(t.Context(), aliceAddr); err != nil || id.LoginName != "alice@example.com" {
 		t.Errorf("WhoIs() = %+v, %v, want alice", id, err)
 	}
 
-	// An old answer isn't good enough.
+	fake.UpdateDaemon(func(s *netbirdtest.State) { s.Slow = time.Minute })
+	n.AgeDaemon(5 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), slow)
+	defer cancel()
+	if id, err := n.WhoIs(ctx, aliceAddr); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("WhoIs() without an answer = %+v, %v, want it to wait", id, err)
+	}
+}
+
+// A ping says nothing about who a peer belongs to, so the last answer will do.
+func TestNetBird_Ping_slowDaemon(t *testing.T) {
+	t.Parallel()
+	n, fake := newNetBird(t, netbirdState())
+	if _, err := n.Status(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fake.UpdateDaemon(func(s *netbirdtest.State) { s.Slow = time.Minute })
+	n.AgeDaemon(5 * time.Second)
+	want := &tailnet.PingResult{Latency: 5 * time.Millisecond, Endpoint: "192.0.2.2:51820"}
+	if got, err := n.Ping(t.Context(), netip.MustParseAddr("100.90.0.2")); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Ping() = %+v, %v, want %+v", got, err, want)
+	}
+
 	n.AgeDaemon(time.Hour)
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
-	if id, err := n.WhoIs(ctx, aliceAddr); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("WhoIs() with an old answer = %+v, %v, want it to wait", id, err)
+	if got, err := n.Ping(ctx, netip.MustParseAddr("100.90.0.2")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Ping() with an old answer = %+v, %v, want it to wait", got, err)
 	}
 }
 
