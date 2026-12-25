@@ -67,6 +67,8 @@ type fakeSystem struct {
 	mu   sync.Mutex
 	fsys fstest.MapFS
 	disk func() (uint64, uint64, error)
+	// others are the used and available bytes of the other disks.
+	others map[string][2]uint64
 }
 
 // change changes the files in m, or removes them if their content is "".
@@ -84,10 +86,14 @@ func (f *fakeSystem) system() hostmetrics.System {
 			return f.fsys
 		}),
 		Statfs: func(path string) (uint64, uint64, error) {
-			if path != "/" {
+			if path == "/" {
+				return f.disk()
+			}
+			u, ok := f.others[path]
+			if !ok {
 				return 0, 0, errors.New("unexpected path " + path)
 			}
-			return f.disk()
+			return u[0], u[1], nil
 		},
 	}
 }

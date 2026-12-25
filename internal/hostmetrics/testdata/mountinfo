@@ -1,0 +1,27 @@
+22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw,errors=remount-ro
+23 22 0:21 / /proc rw,nosuid shared:2 - proc proc rw
+24 22 0:5 / /dev rw,nosuid shared:3 - devtmpfs udev rw,size=4040124k
+25 22 0:25 / /run rw,nosuid shared:4 - tmpfs tmpfs rw,size=813804k
+26 22 8:1 / /boot ro,nosuid,relatime shared:5 master:47 - ext4 /dev/sda1 rw
+27 26 8:3 / /boot/efi rw,relatime shared:6 - vfat /dev/sda3 rw,fmask=0077
+28 22 253:0 /data /srv/data rw,relatime shared:7 - xfs /dev/mapper/vg-data rw,attr2
+29 22 253:0 / /data rw,relatime shared:7 - xfs /dev/mapper/vg-data rw,attr2
+30 22 8:17 / /mnt/My\040Disk rw,relatime shared:8 - ext4 /dev/sdb1 rw
+31 22 0:44 / /mnt/nas rw,relatime shared:9 - nfs4 nas.example:/volume1 rw,vers=4.2
+32 22 0:45 / /mnt/share rw,relatime shared:10 - cifs //win/share rw,vers=3.1.1
+33 22 11:0 / /media/cdrom ro,relatime shared:11 - iso9660 /dev/sr0 ro
+34 22 8:49 / /mnt/archive ro,relatime shared:12 - ext4 /dev/sdd1 ro
+35 22 0:50 / /tank rw,xattr shared:13 - zfs tank rw,xattr,noacl
+36 35 0:51 / /tank/media rw,xattr shared:14 - zfs tank/media rw,xattr,noacl
+37 35 0:52 / /tank/small rw,xattr shared:15 - zfs tank/small rw,xattr,noacl
+38 22 7:0 / /snap/core/1 ro,nodev shared:16 - squashfs /dev/loop0 ro
+39 22 0:60 / /var/lib/docker/overlay2/abc/merged rw shared:17 - overlay overlay rw,lowerdir=/x
+40 22 0:61 / /etc/pve rw,nosuid shared:18 - fuse /dev/fuse rw,user_id=0
+41 22 8:65 / /mnt/usb rw,relatime shared:19 - fuseblk /dev/sde1 rw,user_id=0
+42 22 0:62 / /mnt/pool rw,relatime shared:20 - fuse.mergerfs data:usb rw,user_id=0
+43 22 8:81 / /home rw,relatime shared:21 - ext4 /dev/sdf1 rw
+44 22 0:25 /systemd/inaccessible/dir /home ro,nosuid shared:22 - tmpfs tmpfs rw,size=813804k
+45 22 0:63 /@sub /vol/sub rw,relatime shared:23 - btrfs /dev/sdg rw,subvol=/@sub
+46 22 0:63 /@ /vol rw,relatime shared:24 - btrfs /dev/sdg rw,subvol=/@
+47 22 8:97 / /var/lib/kubelet/pods/1/volumes/pvc rw shared:25 - ext4 /dev/sdh1 rw
+48 22 8:113 / /mnt/tab\011bed rw shared:26 - ext4 /dev/sdi1 rw

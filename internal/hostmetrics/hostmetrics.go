@@ -54,6 +54,8 @@ type Sample struct {
 	// for root are left out, so Total is what's used plus what's free for
 	// everyone else.
 	Disk *Usage
+	// Disks are the machine's other disks, by mount point.
+	Disks []Disk
 	// NetRx and NetTx are bytes per second received and sent since the
 	// previous sample, on the interface of the default route.
 	NetRx, NetTx *float64
@@ -92,7 +94,7 @@ type System struct {
 	FS fs.FS
 	// Statfs returns how much of the file system that holds path is used,
 	// and how much more of it users other than root can use, in bytes, as df
-	// counts them.
+	// counts them. It fails if path isn't a folder.
 	Statfs func(path string) (used, avail uint64, err error)
 }
 
@@ -230,6 +232,7 @@ func (r *reader) sample(now time.Time) (Sample, error) {
 	if used, avail, err := r.sys.Statfs("/"); err == nil && used+avail > 0 {
 		s.Disk = &Usage{Used: used, Total: used + avail}
 	}
+	s.Disks = r.disks(s.Disk)
 	s.NetRx, s.NetTx = r.network(now)
 	s.Temp = r.temperature()
 	if up, err := r.read("proc/uptime"); err == nil {
