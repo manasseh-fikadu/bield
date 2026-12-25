@@ -346,7 +346,7 @@ func TestControl(t *testing.T) {
 	t.Parallel()
 	s := newStub(t)
 
-	s.run(t, "", "services", "stop", "nas", "nginx").want(t, cli.ExitUsage, "", "add --yes")
+	s.run(t, "", "services", "stop", "nas", "nginx").want(t, cli.ExitUsage, "", "services stop interrupts a running service; add --yes")
 	s.run(t, "", "processes", "stop", "nas", "4242").want(t, cli.ExitUsage, "", "add --yes")
 	if got := s.saw(); len(got) != 0 {
 		t.Fatalf("requests before --yes = %q, want none", got)

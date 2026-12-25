@@ -208,7 +208,7 @@ func TestRun_inferenceStartStop(t *testing.T) {
 	h := newInferenceActionHub(t)
 
 	// stop requires --yes.
-	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "Ollama").want(t, cli.ExitUsage, "", "--yes")
+	run(t, h.Server, apitest.LaptopIP, "inference", "stop", "bield", "Ollama").want(t, cli.ExitUsage, "", "inference stop interrupts a running service; add --yes")
 
 	// Viewers cannot start or stop runners (and get 403 even though unit/port are secret).
 	run(t, h.Server, apitest.PhoneIP, "inference", "stop", "bield", "ollama.service", "--yes").want(t, cli.ExitDenied, "", "only admins")
