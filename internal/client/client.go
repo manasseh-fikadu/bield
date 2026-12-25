@@ -142,7 +142,7 @@ type UnreachableError struct {
 }
 
 func (e *UnreachableError) Error() string {
-	return fmt.Sprintf("can't reach Bield at %s (%v); is this machine on the tailnet, with Tailscale connected?", e.URL, e.Err)
+	return fmt.Sprintf("can't reach Bield at %s (%v); is this machine on the tailnet, with Tailscale (or NetBird) connected?", e.URL, e.Err)
 }
 
 func (e *UnreachableError) Unwrap() error { return e.Err }
@@ -277,7 +277,14 @@ func Hint(me api.Me) string {
 	if me.Token != "" {
 		return tokenHint(me)
 	}
+	network := "Tailscale"
+	if me.Network == api.NetworkNetBird {
+		network = "NetBird"
+	}
 	switch {
+	case me.Reason == api.ReasonTaggedDevice && me.Network == api.NetworkNetBird:
+		return "this machine was added to NetBird with a setup key, so it belongs to no one and Bield doesn't know who you are; " +
+			"run bield from a machine you are logged in to"
 	case me.Reason == api.ReasonTaggedDevice:
 		return "this machine is tagged in Tailscale, so it belongs to no one and Bield doesn't know who you are; " +
 			"run bield from a machine you are logged in to"
@@ -285,11 +292,11 @@ func Hint(me api.Me) string {
 		return "this is Bield's own machine, which Bield treats as anonymous because any process on it could send the request; " +
 			"run bield from another machine on the tailnet"
 	case me.Reason == api.ReasonUnknownDevice:
-		return "Tailscale doesn't know the machine this came from; check that Tailscale is running and logged in here"
+		return network + " doesn't know the machine this came from; check that " + network + " is running and logged in here"
 	case me.Reason == api.ReasonNoUser:
-		return "Tailscale names this machine but no user; run bield from a machine a person is logged in to"
+		return network + " names this machine but no user; run bield from a machine a person is logged in to"
 	case me.Reason == api.ReasonWhoIsFailed:
-		return "Bield couldn't ask Tailscale who you are; try again in a moment"
+		return "Bield couldn't ask " + network + " who you are; try again in a moment"
 	case me.Reason == api.ReasonRoleLookupFailed:
 		return "Bield couldn't look up your role just now; try again in a moment"
 	case me.SignedIn && me.Role == "":

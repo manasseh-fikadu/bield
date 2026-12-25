@@ -18,6 +18,15 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/release"
 )
 
+// The networks Bield can watch, set with --network.
+const (
+	// Tailscale is a tailnet, from Tailscale or Headscale.
+	Tailscale = "tailscale"
+	// NetBird is a NetBird network, through the NetBird already running on
+	// this machine.
+	NetBird = "netbird"
+)
+
 // The ways Bield can join the tailnet, set with --tailscale.
 const (
 	// Embedded runs a Tailscale node inside Bield, so Bield is its own
@@ -39,6 +48,7 @@ const (
 
 // Defaults for the settings that have one.
 const (
+	DefaultNetwork     = Tailscale
 	DefaultTailscale   = Embedded
 	DefaultHostname    = "bield"
 	DefaultSetupListen = "127.0.0.1:4700"
@@ -64,7 +74,14 @@ type Config struct {
 	ClientMetrics               ClientMetrics
 	OIDC                        OIDC
 	MCPEnabled, MCPAllowChanges bool
-	// Tailscale is how Bield joins the tailnet: Embedded or Host.
+	// Network is the network Bield watches: Tailscale or NetBird.
+	Network string
+	// NetBirdURL is the address of NetBird's management API, and "" for
+	// NetBird Cloud's. NetBirdToken is an access token for it, and
+	// NetBirdSocket the daemon's socket, or "" for the usual one.
+	NetBirdURL, NetBirdToken, NetBirdSocket string
+	// Tailscale is how Bield joins the tailnet: Embedded or Host. It's Host
+	// on a NetBird network, where Bield uses the machine's own client too.
 	Tailscale string
 	// Hostname is the embedded node's name on the tailnet.
 	Hostname string
@@ -94,7 +111,7 @@ type Config struct {
 	// DevUI, if set, is the URL of a Vite dev server to proxy the web UI to,
 	// instead of serving the embedded build.
 	DevUI string
-	// Admins are the Tailscale logins to make Bield's first admins, along with
+	// Admins are the logins to make Bield's first admins, along with
 	// the owner of Bield's node. They're only used while Bield has no admins.
 	Admins []string
 	// Demo runs Bield against a made-up tailnet, with no Tailscale and none
@@ -139,6 +156,14 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	cfg.HTTPListen = getenv("BIELD_HTTP_LISTEN")
 	cfg.TLSCertFile = getenv("BIELD_TLS_CERT_FILE")
 	cfg.TLSKeyFile = getenv("BIELD_TLS_KEY_FILE")
+	// It has no flag, since other users can see a process's arguments.
+	cfg.NetBirdToken = strings.TrimSpace(getenv("BIELD_NETBIRD_TOKEN"))
+	fs.StringVar(&cfg.Network, "network", envOr(getenv, "BIELD_NETWORK", DefaultNetwork),
+		"`network` to watch: \"tailscale\" for Tailscale or Headscale, or \"netbird\" for the NetBird on this machine, which needs an access token in BIELD_NETBIRD_TOKEN (env BIELD_NETWORK)")
+	fs.StringVar(&cfg.NetBirdURL, "netbird-url", envOr(getenv, "BIELD_NETBIRD_URL", ""),
+		"`URL` of NetBird's management API; NetBird Cloud's by default (env BIELD_NETBIRD_URL)")
+	fs.StringVar(&cfg.NetBirdSocket, "netbird-socket", envOr(getenv, "BIELD_NETBIRD_SOCKET", ""),
+		"`path` of the NetBird daemon's socket, if it isn't /var/run/netbird.sock (env BIELD_NETBIRD_SOCKET)")
 	fs.StringVar(&cfg.Tailscale, "tailscale", envOr(getenv, "BIELD_TAILSCALE", DefaultTailscale),
 		"`mode`: \"embedded\" joins the tailnet as its own machine, \"host\" uses this machine's Tailscale (env BIELD_TAILSCALE)")
 	fs.StringVar(&cfg.Hostname, "hostname", envOr(getenv, "BIELD_HOSTNAME", DefaultHostname),
@@ -160,7 +185,7 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	fs.StringVar(&cfg.Guacd, "guacd", envOr(getenv, "BIELD_GUACD", ""),
 		"`address` of guacd on this machine, such as 127.0.0.1:4822, to open Windows machines' desktops through (env BIELD_GUACD)")
 	admins := fs.String("admins", getenv("BIELD_ADMINS"),
-		"comma-separated Tailscale `logins` to make admins while Bield has none (env BIELD_ADMINS)")
+		"comma-separated `logins` on the tailnet to make admins while Bield has none (env BIELD_ADMINS)")
 	demo, demoErr := envBool(getenv, "BIELD_DEMO")
 	fs.BoolVar(&cfg.Demo, "demo", demo,
 		"run against a made-up tailnet with seeded data, for screenshots and trying Bield out; needs no Tailscale (env BIELD_DEMO)")
@@ -195,6 +220,16 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	if daysErr != nil && !isSet(fs, "demo-days") {
 		return Config{}, daysErr
 	}
+	if cfg.Demo {
+		// The demo's tailnet is made up.
+		cfg.Network = Tailscale
+	}
+	if cfg.Network == NetBird && cfg.Tailscale == Embedded {
+		if isSet(fs, "tailscale") || getenv("BIELD_TAILSCALE") != "" {
+			return Config{}, errors.New("Bield can't be a NetBird peer of its own yet: it uses the NetBird on this machine, so leave --tailscale and BIELD_TAILSCALE out") //nolint:staticcheck // ST1005: it starts a sentence with a name.
+		}
+		cfg.Tailscale = Host
+	}
 	cfg.Admins = splitList(*admins)
 	ports, err := ParsePortRange(*editorPorts)
 	if err != nil {
@@ -205,7 +240,7 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.Metrics, err = parseMetrics(getenv, cfg.Demo, len(cfg.ClientMetrics.Tags) > 0)
+	cfg.Metrics, err = parseMetrics(getenv, cfg.Network, cfg.Demo, len(cfg.ClientMetrics.Tags) > 0)
 	if err != nil {
 		return Config{}, err
 	}
@@ -305,6 +340,9 @@ func (cfg Config) validateMode() error {
 		}
 		return nil
 	}
+	if err := cfg.validateNetwork(); err != nil {
+		return err
+	}
 	switch {
 	case cfg.Tailscale != Embedded && cfg.Tailscale != Host:
 		return fmt.Errorf("unknown Tailscale mode %q: use %q or %q", cfg.Tailscale, Embedded, Host)
@@ -329,6 +367,33 @@ func (cfg Config) validateMode() error {
 		return fmt.Errorf("the editor ports %v include port %d, which Bield is served on", cfg.EditorPorts, cfg.Port)
 	case cfg.Tailscale == Embedded && (cfg.EditorPorts.Has(80) || cfg.EditorPorts.Has(443)):
 		return fmt.Errorf("the editor ports %v include 80 or 443, which Bield is served on in embedded mode", cfg.EditorPorts)
+	}
+	return nil
+}
+
+// validateNetwork checks the settings that depend on the network.
+func (cfg Config) validateNetwork() error {
+	switch cfg.Network {
+	case Tailscale:
+		if cfg.NetBirdURL != "" || cfg.NetBirdToken != "" || cfg.NetBirdSocket != "" {
+			return errors.New("the NetBird settings need --network netbird or BIELD_NETWORK=netbird")
+		}
+		return nil
+	case NetBird:
+	default:
+		return fmt.Errorf("unknown network %q: use %q or %q", cfg.Network, Tailscale, NetBird)
+	}
+	switch {
+	case cfg.NetBirdToken == "":
+		return errors.New("no NetBird token: set BIELD_NETBIRD_TOKEN to an access token of a NetBird service user with the auditor role")
+	case strings.ContainsFunc(cfg.NetBirdToken, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+		return errors.New("BIELD_NETBIRD_TOKEN has a space or a line break in it")
+	case !validControlURL(cfg.NetBirdURL):
+		return errors.New("the NetBird URL isn't an http:// or https:// URL with nothing after the host, such as https://netbird.example.com")
+	case cfg.ControlURL != "":
+		return errors.New("--control-url is for Tailscale: set BIELD_NETBIRD_URL for your own NetBird server")
+	case len(cfg.ClientMetrics.Tags) > 0:
+		return errors.New("BIELD_TAILSCALE_METRICS_ENABLED reads Tailscale clients, which a NetBird network has none of")
 	}
 	return nil
 }

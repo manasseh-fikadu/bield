@@ -13,6 +13,7 @@ import (
 
 // DebugTailnet is what the tailnet poller knows.
 type DebugTailnet struct {
+	Network string `json:"network"`
 	State   string `json:"state,omitempty"`
 	Tailnet string `json:"tailnet,omitempty"`
 	// PolledAt is when the status was last polled.
@@ -60,6 +61,8 @@ type DebugConnectivity struct {
 	PublicIPv4 string     `json:"publicIPv4,omitempty"`
 	PublicIPv6 string     `json:"publicIPv6,omitempty"`
 	DERP       *DebugDERP `json:"derp,omitempty"`
+	// Relays are NetBird's relay servers.
+	Relays *RelayServers `json:"relays,omitempty"`
 }
 
 // DebugDERP is the nearest DERP region.
@@ -70,7 +73,7 @@ type DebugDERP struct {
 }
 
 func newDebugTailnet(s tailnet.Snapshot, now time.Time) DebugTailnet {
-	out := DebugTailnet{PolledAt: timePtr(s.StatusAt), Error: errString(s.StatusErr), Devices: []DebugDevice{}}
+	out := DebugTailnet{Network: string(networkOf(s.Status)), PolledAt: timePtr(s.StatusAt), Error: errString(s.StatusErr), Devices: []DebugDevice{}}
 	if st := s.Status; st != nil {
 		out.State, out.Tailnet = st.State, st.Tailnet
 		self := newDebugDevice(s, st.Self, now)
@@ -85,6 +88,9 @@ func newDebugTailnet(s tailnet.Snapshot, now time.Time) DebugTailnet {
 			out.Connectivity.UDP, out.Connectivity.IPv4, out.Connectivity.IPv6 = c.UDP, c.IPv4, c.IPv6
 			out.Connectivity.PublicIPv4 = addrString(c.PublicIPv4)
 			out.Connectivity.PublicIPv6 = addrString(c.PublicIPv6)
+			if networkOf(s.Status) == tailnet.NetworkNetBird {
+				out.Connectivity.Relays = &RelayServers{Total: c.RelayServers, Up: c.RelayServersUp}
+			}
 			if c.PreferredDERP.ID != 0 {
 				out.Connectivity.DERP = &DebugDERP{
 					Code:      c.PreferredDERP.Code,

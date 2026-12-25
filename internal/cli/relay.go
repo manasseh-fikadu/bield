@@ -120,7 +120,7 @@ func runRelay(c *Call) error {
 func printRelay(v *View, a RelayAdvice) {
 	if !a.Supported {
 		v.Line("Bield doesn't suggest a peer relay on this tailnet: peer relays need Tailscale's")
-		v.Line("coordination server, and this one uses another, such as Headscale.")
+		v.Line("coordination server, and this one uses another, such as Headscale or NetBird.")
 		return
 	}
 	if len(a.DERP) == 0 {

@@ -204,7 +204,7 @@ func TestRun_devices(t *testing.T) {
 			t.Errorf("devices --path %s = %v, want %v", path, names, want)
 		}
 	}
-	run(t, s, apitest.PhoneIP, "devices", "--path", "relay").want(t, cli.ExitUsage, "", "--path is direct, derp or peer-relay")
+	run(t, s, apitest.PhoneIP, "devices", "--path", "wifi").want(t, cli.ExitUsage, "", "--path is direct, derp, peer-relay or relay")
 	r = run(t, s, apitest.PhoneIP, "devices")
 	r.want(t, 0, "NAME", "")
 	for _, name := range []string{"alice-laptop", "bob-phone", "web-1", "carol-tablet"} {
