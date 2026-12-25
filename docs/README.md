@@ -12,6 +12,7 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [Bield and Headscale](headscale.md) | Running Bield against a Headscale server |
 | [Sign in with Tinyauth](tinyauth.md) | Tinyauth as the OpenID Connect provider: the client, roles, sessions |
 | [Bield behind Pangolin](pangolin.md) | Opening Bield from outside the tailnet through your own Pangolin server |
+| [Bield behind Cloudflare Tunnel](cloudflare-tunnel.md) | Opening Bield from outside the tailnet through Cloudflare, with or without Cloudflare Access |
 | [Demo mode](demo.md) | A made-up tailnet to try Bield without one |
 
 ## Use it

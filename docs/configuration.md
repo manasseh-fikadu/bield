@@ -111,9 +111,9 @@ By default everyone behind the proxy shares one sign-in limit and one MCP limit.
 BIELD_OIDC_TRUSTED_PROXIES='["127.0.0.1"]'
 ```
 
-For a proxy with a tunnel, see [Bield behind Pangolin](pangolin.md).
+For a proxy with a tunnel, see [Bield behind Pangolin](pangolin.md) or [Bield behind Cloudflare Tunnel](cloudflare-tunnel.md).
 
-Only list proxies that overwrite the header. Bield uses the forwarded address for rate limits alone.
+Only list proxies that overwrite the header, or that add the client's address to it, as Cloudflare does. Bield ignores a header with more than one address. It uses the forwarded address for rate limits alone.
 
 In Kubernetes, `0.0.0.0:8080` listens on every IPv4 interface in the pod. Restrict access to the proxy with a NetworkPolicy and protect the connection between the two. Anyone who can reach that port can reach the dashboard, use a Bield API token or connect to [MCP](mcp.md#streamable-http) if you've enabled it. MCP requires an OAuth access token on either listener. Your tailnet policy doesn't cover that connection.
 
