@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !windows
+
 package agent_test
 
 import (
