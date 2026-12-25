@@ -22,7 +22,7 @@ Don't run NetBird and Tailscale on one machine. Both use addresses in 100.64.0.0
 
 ### 2. Make a token that can only read
 
-In NetBird's dashboard, under **Team > Service Users**, make a service user with the **Auditor** role, and then an access token for it. An auditor can read the account and change nothing. Don't use a token of your own: it can do whatever you can.
+In NetBird's dashboard, under **Users > Service Users** (**Team > Service Users** in older versions), make a service user with the **Auditor** role, and then an access token for it. An auditor can read the account and change nothing. Don't use a token of your own: it can do whatever you can.
 
 Tokens expire. When this one does, Bield says so on the Overview, and keeps showing the last devices it knew until it gets a new one.
 
@@ -162,6 +162,8 @@ Bield uses the same management API on both.
 Bield reads the lists of peers and users about twice a minute, however many people have it open. When someone it doesn't know yet opens it, it reads them again at once.
 
 It was tried against NetBird 0.86.0 on a server of its own: with a service user's auditor token, people who signed in, machines that joined with a setup key, direct and relayed paths, an agent, OpenID Connect sign-in over HTTPS, a policy that cuts a machine off, and the server going away and coming back.
+
+It was tried on NetBird Cloud as well, with NetBird 0.86.0: with an auditor token, someone who signed in with Google, machines that joined with a setup key, direct and relayed paths, IPv4 and IPv6, a machine that NetBird had put to sleep, a wrong token, and the management API going away and coming back.
 
 ## When something's wrong
 
