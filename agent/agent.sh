@@ -895,8 +895,9 @@ EOF
   read -r mem_total mem_used swap_total swap_used <<EOF
 $(linux_memory /proc)
 EOF
+  # The blocks only root may fill are in neither, as for the other disks and in df's percentage.
   read -r disk_total disk_used <<EOF
-$(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", $2 * 1024, $3 * 1024 }')
+$(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", ($3 + $4) * 1024, $3 * 1024 }')
 EOF
   disks=$(linux_disks /proc)
   drives=$(linux_drives /proc /sys)

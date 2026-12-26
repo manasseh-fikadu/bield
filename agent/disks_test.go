@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -116,6 +117,22 @@ func TestLinuxDisks(t *testing.T) {
 				t.Errorf("asked df about\n%swhich the machine shouldn't", asked)
 			}
 		})
+	}
+}
+
+// The disk that holds / leaves out what is kept for root, as linux_disks does for the others.
+func TestLinuxRootDisk(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("collect_linux reads /proc")
+	}
+	df := filepath.Join(t.TempDir(), "df")
+	writeFile(t, df, "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda2 1000 600 350 64% /\n")
+	var got struct{ Used, Total int64 }
+	runAgentFunc(t, map[string]string{"df": fakeDF(df)}, &got,
+		`collect_linux >/dev/null; printf '{"used":%s,"total":%s}' "$disk_used" "$disk_total"`)
+	if got.Used != 600*1024 || got.Total != 950*1024 {
+		t.Errorf("used %d of %d KiB, want 600 of 950", got.Used/1024, got.Total/1024)
 	}
 }
 

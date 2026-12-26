@@ -32,7 +32,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - The AI usage page no longer says $0 for models it has no price for. A cost that leaves some out ends in a **+**, and the page says how many tokens that is. The prices are up to date.
 - An old agent that stopped reporting says so on the Agents page, where it only said that an update was available.
-- Files and a machine's page say the same size for the same disk. Files counted space that only root can use.
+- Files, a machine's page and `df` say the same for the same disk. Files and the Linux agent counted space that only root can use, so once you update the agent, a machine's main disk can look up to 5% fuller and reach the alert's threshold sooner.
 - An agent that reports impossible network traffic or load no longer breaks the dashboard for everyone, or the history of its machine.
 - A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 - Docker works on machines that Bield reaches with Tailscale SSH, which doesn't forward Docker's system socket. Bield goes through the machine's `docker` command there. If Bield can't use a machine's Docker, the **SSH access** card and Bield's log say why ([#357](https://github.com/manasseh-fikadu/bield/issues/357)).
