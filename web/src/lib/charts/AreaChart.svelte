@@ -251,9 +251,10 @@
 			<g class="animate-wipe">
 				{#each series as s (s.key)}
 					{#each runs(s.points, x, y, step * 3) as run, j (j)}
-						{#if run.length === 1}
-							<!-- A point between two gaps has no line, so it gets a dot. -->
-							<circle cx={run[0][0]} cy={run[0][1]} r="2" fill={s.color} />
+						{@const end = run[run.length - 1]}
+						{#if end[0] - run[0][0] < 3}
+							<!-- A point between two gaps has no line, and a machine's first few on a long chart have one too short to see. -->
+							<circle cx={end[0]} cy={end[1]} r="2" fill={s.color} />
 						{:else}
 							{#if fill}
 								<path d={areaPath(run, baseline)} fill={s.color} fill-opacity="0.1" />

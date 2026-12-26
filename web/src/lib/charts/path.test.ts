@@ -202,6 +202,31 @@ describe('timeTicks', () => {
 		expect(ticks.every((t) => t.ts >= from && t.ts <= to)).toBe(true);
 	});
 
+	test('an hour the clocks skip has no label, and no other has two', () => {
+		const zone = process.env.TZ;
+		process.env.TZ = 'America/New_York';
+		try {
+			const ticks = timeTicks(
+				Date.parse('2026-03-08T06:45:00Z'),
+				Date.parse('2026-03-08T07:45:00Z'),
+				5
+			);
+			expect(ticks.map((t) => new Date(t.ts).toISOString().slice(11, 16))).toEqual([
+				'06:45',
+				'07:00',
+				'07:15',
+				'07:30',
+				'07:45'
+			]);
+		} finally {
+			if (zone === undefined) {
+				delete process.env.TZ;
+			} else {
+				process.env.TZ = zone;
+			}
+		}
+	});
+
 	test('all at one time is one label', () => {
 		expect(timeTicks(at(12, 4), at(12, 4), 5)).toHaveLength(1);
 	});

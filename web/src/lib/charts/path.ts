@@ -147,7 +147,8 @@ export function timeTicks(t0: number, t1: number, max: number): TimeTick[] {
 			if (d.getTime() > t1) {
 				return out;
 			}
-			if (inside(d)) {
+			// An hour the clocks skip in spring comes out as the hour after it, which comes again.
+			if (inside(d) && d.getTime() > (out.at(-1)?.ts ?? -Infinity)) {
 				const midnight = d.getHours() === 0 && d.getMinutes() === 0;
 				const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 				out.push({ ts: d.getTime(), label: midnight ? date(d) : time });
