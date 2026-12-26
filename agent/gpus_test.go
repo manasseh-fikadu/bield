@@ -230,6 +230,37 @@ func TestLinuxGPUs_nvidiaSMI(t *testing.T) {
 	}
 }
 
+// nvidia-smi asks every GPU, so one that's idle and can go to sleep has the
+// others wait too, with the numbers they had.
+func TestLinuxGPUs_nvidiaSMITwoGPUs(t *testing.T) {
+	t.Parallel()
+	const (
+		idle = "NVIDIA GeForce RTX 3060: usage 0, memory 104857600/12884901888, 20.5 W, 40°C\n"
+		busy = "NVIDIA GeForce RTX 4090: usage 80, memory 209715200/25769803776, 300 W, 60°C\n"
+		dir  = `"$1/sys/bus/pci/devices/0000:03:00.0/power/runtime_status"`
+	)
+	for _, tt := range []struct {
+		name, call, want string
+		runs             int
+	}{
+		{"within a minute", `linux_gpus "$1" 100000; linux_gpus "$1" 115000; linux_gpus "$1" 159000`, idle + busy, 1},
+		{"after a minute", `linux_gpus "$1" 100000; linux_gpus "$1" 115000; linux_gpus "$1" 160000`, idle + busy, 2},
+		{"the idle one sleeps and wakes", `linux_gpus "$1" 100000; echo suspended > ` + dir + `; linux_gpus "$1" 115000; echo active > ` + dir + `; linux_gpus "$1" 130000`, idle + busy, 2},
+	} {
+		root := t.TempDir()
+		writeGPUs(t, root, gpuCard("nvidia", "auto", "active", "")+strings.ReplaceAll(gpuCard("nvidia", "auto", "active", ""), "0000:03:", "0000:04:"))
+		runs := filepath.Join(t.TempDir(), "runs")
+		smi := map[string]string{"nvidia-smi": "echo run >> '" + runs + "'\necho '00000000:03:00.0, NVIDIA GeForce RTX 3060, 0, 100, 12288, 20.5, 40'\n" +
+			"echo '00000000:04:00.0, NVIDIA GeForce RTX 4090, 80, 200, 24576, 300, 60'\n"}
+		var got gpuReport
+		runAgentFunc(t, smi, &got, tt.call+`; printf '%s' "$gpus"`, root)
+		b, _ := os.ReadFile(runs) //nolint:gosec // G304: a file of the test's.
+		if n := strings.Count(string(b), "run"); got.lines() != tt.want || n != tt.runs {
+			t.Errorf("%s: GPUs =\n%safter %d runs of nvidia-smi, want\n%safter %d", tt.name, got.lines(), n, tt.want, tt.runs)
+		}
+	}
+}
+
 // A hung nvidia-smi holds up one heartbeat, and isn't run again while it's there.
 func TestLinuxGPUs_nvidiaSMIHangs(t *testing.T) {
 	t.Parallel()

@@ -93,7 +93,7 @@ func (r *reader) gpus(ctx context.Context, now time.Time) []GPU {
 	}
 	// WSL has no PCI devices, and /dev/dxg for the GPUs of Windows.
 	_, err := fs.Stat(r.sys.FS, "dev/dxg")
-	nvidia, rest, intel := err == nil, true, false
+	nvidia, rest, intel := err == nil, false, false
 	for _, c := range cards {
 		if r.gpuStates[c.addr] == nil {
 			r.gpuStates[c.addr] = &gpuState{name: r.gpuName(c.id, c.dir)}
@@ -101,18 +101,19 @@ func (r *reader) gpus(ctx context.Context, now time.Time) []GPU {
 		switch c.driver {
 		case "nvidia":
 			nvidia = true
-			rest = rest && c.canSleep && !r.gpuStates[c.addr].read.IsZero() && r.gpuStates[c.addr].last.idle()
+			rest = rest || c.canSleep && !r.gpuStates[c.addr].read.IsZero() && r.gpuStates[c.addr].last.idle()
 		case "i915", "xe":
 			intel = true
 		}
 	}
 	var smi []nvidiaCard
-	// nvidia-smi wakes every Nvidia GPU, also if it's asked about one.
+	// nvidia-smi wakes every Nvidia GPU, also if it's asked about one, so they
+	// all wait for one that rests.
 	if slices.ContainsFunc(cards, func(c gpuCard) bool { return c.driver == "nvidia" && c.asleep }) {
 		r.smi.forget()
 	} else if nvidia && r.sys.NvidiaSMI != nil {
 		every := nvidiaEvery
-		if rest && len(cards) > 0 {
+		if rest {
 			every = gpuRest
 		}
 		smi = r.smi.read(ctx, r.sys.NvidiaSMI, now, every)
@@ -353,7 +354,8 @@ func (r *reader) gpuBusy(now time.Time) map[string]float64 {
 		}
 		share := 0.0
 		if over > 0 {
-			share = min(1, float64(cur.busy-p.busy)/over)
+			// More than 1 if it kept several engines busy.
+			share = float64(cur.busy-p.busy) / over
 		}
 		shares[gpuEngine{addr: k.addr, engine: k.engine}] += share
 	}

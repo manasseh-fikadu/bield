@@ -538,7 +538,7 @@ END {
     if (C[1] < P[1] || C[2] < P[2]) continue
     over = C[2] > 0 ? C[2] - P[2] : ms * 1000000
     share = over > 0 ? (C[1] - P[1]) / over : 0
-    SHARE[K[1] " " K[3]] += share > 1 ? 1 : share
+    SHARE[K[1] " " K[3]] += share # More than 1 if it kept several engines busy.
   }
   for (k in SHARE) {
     split(k, K, " ")
@@ -594,7 +594,7 @@ GPU_ADDR=() GPU_NAME=() GPU_READ=() GPU_LAST=() GPU_USED=() GPU_IDLE=() GPU_IDLE
 GPU_ENERGY=() GPU_ENERGY_AT=() GPU_METRICS=()
 linux_gpus() {
   local LC_ALL=C root=$1 now=$2 none='"memUsed":null,"memTotal":null,"power":null,"temp":null'
-  local f dir addr i c n=0 count=0 nvidia="" ask="" smi="" smi_asleep="" intel="" gpu_busy="" used is a name u mu mt p t
+  local f dir addr i c n=0 count=0 nvidia="" ask="" smi="" smi_asleep="" smi_rests="" intel="" gpu_busy="" used is a name u mu mt p t
   local dirs=() drivers=() asleep=() rests=() idx=() gpu_driver gpu_id seen=$'\n'
   gpus=""
   [ ! -e "$root/dev/dxg" ] || smi=1 ask=1 # WSL, which has no PCI devices
@@ -619,12 +619,14 @@ linux_gpus() {
       nvidia)
         smi=1
         [ -z "${asleep[$n]}" ] || smi_asleep=1
-        [ -n "${rests[$n]}" ] || ask=1 ;;
+        if [ -n "${rests[$n]}" ]; then smi_rests=1; else ask=1; fi ;;
       i915 | xe) intel=1 ;;
     esac
     n=$((n + 1))
   done
-  # nvidia-smi wakes every Nvidia GPU, also if it's asked about one.
+  # nvidia-smi wakes every Nvidia GPU, also if it's asked about one, so they all wait for one that
+  # rests.
+  [ -z "$smi_rests" ] || ask=""
   if [ -n "$smi" ] && [ -n "$ask" ] && [ -z "$smi_asleep" ]; then nvidia_smi; fi
   [ -z "$intel" ] || gpu_work "$root/proc" "$now"
 
@@ -644,6 +646,9 @@ linux_gpus() {
       # The ones left are for WSL.
       nvidia=$(grep -iv "^[0-9a-f]*$addr," <<< "$nvidia")
       name=${GPU_NAME[$i]}
+      [ -z "$smi_asleep" ] || GPU_READ[i]=""
+    elif [ "${drivers[$c]}" = nvidia ]; then
+      is=${GPU_LAST[$i]} used=${GPU_USED[$i]}
     elif [ -n "${rests[$c]}" ] && case "$used" in "" | 0 | 0.*) true ;; *) false ;; esac; then
       is=${GPU_LAST[$i]} used=${used:-${GPU_USED[$i]}}
     else

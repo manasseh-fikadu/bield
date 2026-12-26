@@ -279,6 +279,42 @@ func TestCollector_nvidiaSMI(t *testing.T) {
 	}
 }
 
+// nvidia-smi asks every GPU, so one that's idle and can go to sleep has the
+// others wait too, with the numbers they had.
+func TestCollector_nvidiaSMITwoGPUs(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, control, usage string
+		calls                int
+	}{
+		{"one idle, one busy", "auto", "80", 2},
+		{"one idle, one that never sleeps", "on", "0", 2},
+	} {
+		sys := newFake()
+		sys.change(card("nvidia", "10DE:2504", "auto", nil))
+		other := map[string]string{}
+		for name, v := range card("nvidia", "10DE:2684", tt.control, nil) {
+			other[strings.Replace(name, "0000:03:", "0000:04:", 1)] = v
+		}
+		sys.change(other)
+		calls := 0
+		sys.nvidia = func(context.Context) (string, error) {
+			calls++
+			return "00000000:03:00.0, NVIDIA GeForce RTX 3060, 0, 100, 12288, 20.5, 40\n" +
+				"00000000:04:00.0, NVIDIA GeForce RTX 4090, " + tt.usage + ", 200, 24576, 300, 60\n", nil
+		}
+		readings := collect(t, sys, 13, nil)
+		if calls != tt.calls {
+			t.Errorf("%s: nvidia-smi ran %d times in 65 seconds, want %d", tt.name, calls, tt.calls)
+		}
+		want := "NVIDIA GeForce RTX 3060: usage 0, memory 104857600/12884901888, 20.5 W, 40°C\n" +
+			"NVIDIA GeForce RTX 4090: usage " + tt.usage + ", memory 209715200/25769803776, 300 W, 60°C\n"
+		if got := gpuLines(readings[11].Sample.GPUs); got != want {
+			t.Errorf("%s: GPUs =\n%swant\n%s", tt.name, got, want)
+		}
+	}
+}
+
 // A hung nvidia-smi doesn't hold up the samples, and what it said last goes.
 func TestCollector_nvidiaSMIHangs(t *testing.T) {
 	t.Parallel()
