@@ -25,6 +25,7 @@ type OIDC struct {
 	DefaultRole                  string
 	SessionTTL                   time.Duration
 	OfflineAccessEnabled         bool
+	ExtraScopes                  []string
 	TokenEncryptionKey           []byte
 	AdminGroups, AdminSubjects   []string
 	ViewerGroups, ViewerSubjects []string
@@ -79,7 +80,7 @@ func parseOIDC(getenv func(string) string) (OIDC, error) {
 	if c.DefaultRole != "deny" && c.DefaultRole != "viewer" && c.DefaultRole != "admin" {
 		return OIDC{}, errors.New("BIELD_OIDC_DEFAULT_ROLE must be deny, viewer or admin")
 	}
-	for name, list := range map[string]*[]string{"ADMIN_GROUPS": &c.AdminGroups, "ADMIN_SUBJECTS": &c.AdminSubjects, "VIEWER_GROUPS": &c.ViewerGroups, "VIEWER_SUBJECTS": &c.ViewerSubjects} {
+	for name, list := range map[string]*[]string{"EXTRA_SCOPES": &c.ExtraScopes, "ADMIN_GROUPS": &c.AdminGroups, "ADMIN_SUBJECTS": &c.AdminSubjects, "VIEWER_GROUPS": &c.ViewerGroups, "VIEWER_SUBJECTS": &c.ViewerSubjects} {
 		raw := get(name)
 		if raw == "" {
 			continue

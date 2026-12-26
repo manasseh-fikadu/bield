@@ -72,6 +72,7 @@ Only members of `/operators` can sign in with this configuration. To give anothe
 | `BIELD_OIDC_TOKEN_ENCRYPTION_KEY` | A persistent base64-encoded 32-byte key. Generate it once with `openssl rand -base64 32`. Keep it separate from the database and its backups. Changing it invalidates stored sessions. |
 | `BIELD_OIDC_SESSION_TTL` | Maximum session length from sign-in. Defaults to `24h`. Use `720h` for 30 days. Refresh does not reset this clock. |
 | `BIELD_OIDC_OFFLINE_ACCESS_ENABLED` | Set to `true` to request `offline_access` with consent when the provider needs it to issue refresh tokens. Defaults to `false`. |
+| `BIELD_OIDC_EXTRA_SCOPES` | Optional JSON array of scopes to request besides `openid`, `profile` and `email`, for example `["groups"]` when the provider only sends groups to apps that ask for them. A provider may refuse a scope it doesn't know. |
 | `BIELD_OIDC_DEFAULT_ROLE` | `deny` (default), `viewer` (read-only) or `admin`. Applies to unmatched users only when both viewer lists are empty. Choosing `admin` gives those users shell-level access. |
 | `BIELD_OIDC_GROUPS_CLAIM` | Top-level ID token claim. By default Bield reads `groups`, or `group` if absent. Accepts a string or an array of strings. |
 | `BIELD_OIDC_ADMIN_GROUPS`, `BIELD_OIDC_ADMIN_SUBJECTS` | JSON arrays of group names or subject IDs. Any match grants admin. |

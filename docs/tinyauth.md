@@ -64,9 +64,15 @@ Restart Bield and open `https://bield.example.org`. Tinyauth asks for the userna
 
 The other settings are in the [configuration reference](configuration.md#openid-connect). To keep Tailscale sign-in as well, use `BIELD_AUTH_MODE=both`, and read there which address the proxy must use.
 
-## Groups don't work yet
+## Use groups
 
-Leave `BIELD_OIDC_ADMIN_GROUPS` and `BIELD_OIDC_VIEWER_GROUPS` unset. Tinyauth only sends a person's groups to an app that asks for the `groups` scope, and Bield doesn't ask for it ([#329](https://github.com/manasseh-fikadu/bield/issues/329)), so a group matches nobody. Use subject IDs.
+Tinyauth only sends a person's groups to an app that asks for the `groups` scope. To give roles by group instead of by subject ID, have Bield ask for it:
+
+```sh
+BIELD_OIDC_EXTRA_SCOPES='["groups"]'
+BIELD_OIDC_ADMIN_GROUPS='["<admin group>"]'
+BIELD_OIDC_VIEWER_GROUPS='["<viewer group>"]'
+```
 
 ## How long a session lasts
 

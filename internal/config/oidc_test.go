@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/base64"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -78,6 +79,11 @@ func TestOIDCConfig(t *testing.T) {
 		}
 	}
 	delete(env, "BIELD_OIDC_DEFAULT_ROLE")
+	env["BIELD_OIDC_EXTRA_SCOPES"] = `["groups"]`
+	if cfg, err := parse(); err != nil || !slices.Equal(cfg.OIDC.ExtraScopes, []string{"groups"}) {
+		t.Fatalf("extra scopes: %v %v", cfg.OIDC.ExtraScopes, err)
+	}
+	delete(env, "BIELD_OIDC_EXTRA_SCOPES")
 	delete(env, "BIELD_OIDC_ADMIN_GROUPS")
 	for k, v := range map[string]string{
 		"AUTH_MODE":                 "automatic",
@@ -86,6 +92,7 @@ func TestOIDCConfig(t *testing.T) {
 		"OIDC_SESSION_TTL":          "0",
 		"OIDC_DEFAULT_ROLE":         "owner",
 		"OIDC_VIEWER_GROUPS":        "null",
+		"OIDC_EXTRA_SCOPES":         "groups",
 		"OIDC_PUBLIC_URL":           "http://dashboard.example.org",
 		"OIDC_TOKEN_ENCRYPTION_KEY": "invalid",
 		"OIDC_ADMIN_SUBJECTS":       "[\"\"]",
