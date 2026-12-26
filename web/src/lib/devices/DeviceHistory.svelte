@@ -2,27 +2,36 @@
 	A device's history over a range: its CPU and memory, and under them its
 	network, its round trip from the hub, and its disks, disk I/O, load,
 	temperatures, fans, GPUs and battery if it reports them. The temperature,
-	fan and GPU charts show one sensor or GPU at a time. Pointing at the first chart says
-	what was running then, if Bield measures the machine. It loads again
-	every minute.
+	fan and GPU charts show one sensor or GPU at a time. Each chart says what it
+	is now and how high it got. Pointing at one marks the time on all of them,
+	and they say what they were then. The first chart also says what was running
+	then, if Bield measures the machine. It loads again every minute.
 -->
 <script lang="ts">
 	import { getDeviceHistory, getDeviceUsage } from '#lib/api/client.js';
 	import type { Device, DeviceHistory, GPUHistory, UsageSample } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
-	import type { Point } from '#lib/charts/path.js';
-	import { percent, rateShort } from '#lib/format.js';
+	import { reading, startsLate, type Point } from '#lib/charts/path.js';
+	import { rateAxisMax, valuesOf } from '#lib/docker/charts.js';
+	import { bytes, dateTime, percent } from '#lib/format.js';
 	import { historyRanges, rangeName, type HistoryRange } from '#lib/history.js';
 	import { cpuText } from '#lib/usage.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 
-	/** One of the two lines of a chart of bytes per second. */
-	interface Rate {
+	/** A line of a chart. */
+	interface Line {
 		key: string;
 		label: string;
 		points: Point[];
+	}
+
+	interface Axis {
+		format: (v: number) => string;
+		yMax?: number;
+		/** Says the lowest value and not the highest, for what's worst when it's low. */
+		low?: boolean;
 	}
 
 	/** A sensor, fan or GPU that a chart can show. */
@@ -124,6 +133,18 @@
 
 	const from = $derived(history ? Date.parse(history.from) : undefined);
 	const to = $derived(history ? Date.parse(history.to) : undefined);
+	/** The time that's pointed at on any of the charts. */
+	let at = $state<number | null>(null);
+	/** When the data starts, if part of the range is from before it. */
+	const since = $derived.by(() => {
+		if (!history || from === undefined || to === undefined) {
+			return null;
+		}
+		const h = history;
+		return startsLate([h.cpu, h.memory, h.netRx, h.netTx, h.rtt], from, to);
+	});
+	const lineColors = [cpuColor, memoryColor];
+	const rateText = (v: number) => `${bytes(v, 0)}/s`;
 	const nothing = $derived(`Nothing measured in the last ${rangeName(range)}.`);
 
 	/** What was running at the time being pointed at, once it has loaded. */
@@ -132,11 +153,12 @@
 	let waiting: ReturnType<typeof setTimeout> | undefined;
 
 	function pointAt(ts: number | null) {
+		at = ts;
 		clearTimeout(waiting);
 		if (ts === null || !measured || !history) {
 			return;
 		}
-		const at = ts + history.step / 2;
+		const middle = ts + history.step / 2;
 		const key = `${deviceId}:${ts}`;
 		if (loaded.has(key)) {
 			running = { ts, sample: loaded.get(key) ?? null };
@@ -145,7 +167,7 @@
 		// Sweeping across the chart shouldn't ask about every minute it passes.
 		waiting = setTimeout(async () => {
 			try {
-				const { sample } = await getDeviceUsage(deviceId, at);
+				const { sample } = await getDeviceUsage(deviceId, middle);
 				loaded.set(key, sample ?? null);
 				running = { ts, sample: sample ?? null };
 			} catch {
@@ -202,28 +224,85 @@
 	</div>
 {/snippet}
 
-{#snippet small(
+<!-- What each line is now, or was at the time that's pointed at. -->
+{#snippet values(lines: Line[], axis: Axis, colors: string[], limits: boolean)}
+	{#each lines as line, i (line.key)}
+		{@const r = reading(line.points, to ?? 0, history?.step ?? 0)}
+		{@const v = at === null ? r.now : valueAt(line.points, at)}
+		{@const limit = axis.low ? r.low : r.high}
+		<span class="flex items-baseline gap-1.5 whitespace-nowrap">
+			{#if lines.length > 1}
+				<span class="h-0.5 w-3 shrink-0 self-center" style:background={colors[i]}></span>
+				<span class="text-fg-muted">{line.label}</span>
+			{/if}
+			<span class="font-mono text-fg">{v === null ? '—' : axis.format(v)}</span>
+			{#if limits && at === null && limit !== null}
+				<span class="text-fg-faint">
+					{axis.low ? 'low' : 'peak'} <span class="font-mono">{axis.format(limit)}</span>
+				</span>
+			{/if}
+		</span>
+	{/each}
+	{#if at !== null}
+		<span class="ml-auto font-mono whitespace-nowrap text-fg-faint">{moment(at)}</span>
+	{/if}
+{/snippet}
+
+{#snippet chart(
 	title: string,
 	name: string,
-	points: Point[],
-	format: (v: number) => string,
-	yMax?: number
+	lines: Line[],
+	axis: Axis,
+	picker?: { names: string[]; shown: string; choose: (name: string) => void },
+	none = nothing
 )}
-	{#if hasData(points)}
-		<div class="flex min-w-0 flex-col gap-2">
-			<h3 class="text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+	{@const empty = !hasData(...lines.map((l) => l.points))}
+	<div class="flex min-w-0 flex-col">
+		<!-- As tall with a picker as without, so that the charts line up. -->
+		<div class="flex h-6 items-center justify-between gap-3">
+			<h3 class="truncate text-[13px] leading-5 font-medium text-fg">{title}</h3>
+			{#if picker && picker.names.length > 1}
+				<Select
+					size="sm"
+					aria-label="{title} to show"
+					class="max-w-52 truncate"
+					bind:value={() => picker.shown, picker.choose}
+				>
+					{#each picker.names as option (option)}
+						<option value={option}>{option}</option>
+					{/each}
+				</Select>
+			{/if}
+		</div>
+		<div class="mb-2 flex min-h-5 flex-wrap items-center gap-x-4 text-[12px] leading-5">
+			{@render values(lines, axis, lineColors, true)}
+		</div>
+		<div class="relative">
 			<AreaChart
 				label="{name} over the last {rangeName(range)}"
-				series={[{ key: 'value', label: name, color: 'var(--color-lamp)', points }]}
+				series={lines.map((l, i) => ({ ...l, color: lineColors[i] }))}
 				{from}
 				{to}
-				{yMax}
-				{format}
-				height={64}
-				fill={false}
-				compact
+				yMax={axis.yMax}
+				format={axis.format}
+				height={104}
+				fill={lines.length === 1}
+				small
+				cursor={at}
+				onHover={(ts) => (at = ts)}
 			/>
+			{#if empty}
+				<p class="absolute inset-0 grid place-items-center pb-5 pl-14 text-[12px] text-fg-faint">
+					{none}
+				</p>
+			{/if}
 		</div>
+	</div>
+{/snippet}
+
+{#snippet small(title: string, name: string, points: Point[], axis: Axis)}
+	{#if hasData(points)}
+		{@render chart(title, name, [{ key: 'value', label: name, points }], axis)}
 	{/if}
 {/snippet}
 
@@ -232,93 +311,45 @@
 	choices: Choice[],
 	chosen: string,
 	choose: (name: string) => void,
-	format: (v: number) => string,
-	yMax?: number
+	axis: Axis
 )}
 	{@const shown = choices.find((c) => c.name === chosen) ?? choices[0]}
 	{#if shown}
-		<div class="flex min-w-0 flex-col gap-2">
-			<!-- As tall as the other charts' titles, so that the charts line up. -->
-			<div class="flex h-4 items-center justify-between gap-3">
-				<h3 class="shrink-0 text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
-				{#if choices.length > 1}
-					<Select
-						size="sm"
-						aria-label="{title} to show"
-						class="max-w-52 truncate"
-						bind:value={() => shown.name, choose}
-					>
-						{#each choices as c (c.name)}
-							<option value={c.name}>{c.name}</option>
-						{/each}
-					</Select>
-				{/if}
-			</div>
-			<AreaChart
-				label="{title}{choices.length > 1 ? `, ${shown.name},` : ''} over the last {rangeName(
-					range
-				)}"
-				series={[
-					{ key: 'value', label: shown.name, color: 'var(--color-lamp)', points: shown.points }
-				]}
-				{from}
-				{to}
-				{yMax}
-				{format}
-				height={64}
-				fill={false}
-				compact
-			/>
-		</div>
+		{@render chart(
+			title,
+			choices.length > 1 ? `${title}, ${shown.name},` : title,
+			[{ key: 'value', label: shown.name, points: shown.points }],
+			axis,
+			{ names: choices.map((c) => c.name), shown: shown.name, choose }
+		)}
 	{/if}
 {/snippet}
 
-{#snippet rates(title: string, name: string, first: Rate, second: Rate)}
-	<div class="flex min-w-0 flex-col gap-2">
-		<div class="flex justify-between gap-3">
-			<h3 class="truncate text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
-			<span class="flex shrink-0 items-center gap-3 text-[12px] leading-4 text-fg-faint">
-				<span class="flex items-center gap-1.5">
-					<span class="h-0.5 w-3 shrink-0 bg-lamp"></span>{first.label}
-				</span>
-				<span class="flex items-center gap-1.5">
-					<span class="h-0.5 w-3 shrink-0 bg-fg-faint"></span>{second.label}
-				</span>
-			</span>
-		</div>
-		<div class="relative">
-			<AreaChart
-				label="{name} over the last {rangeName(range)}"
-				series={[
-					{ ...second, color: 'var(--color-fg-faint)' },
-					{ ...first, color: 'var(--color-lamp)' }
-				]}
-				{from}
-				{to}
-				height={64}
-				fill={false}
-				compact
-				format={(v) => `${rateShort(v)}/s`}
-			/>
-			{#if !hasData(first.points, second.points)}
-				<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
-					{nothing}
-				</p>
-			{/if}
-		</div>
-	</div>
+{#snippet rates(title: string, name: string, first: Line, second: Line)}
+	{@render chart(title, name, [first, second], {
+		format: rateText,
+		yMax: rateAxisMax(valuesOf(first.points, second.points))
+	})}
 {/snippet}
 
 <div class="flex flex-col gap-3.5">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-		<div class="flex items-center gap-4">
-			<h2 class="text-[13px] leading-5 font-medium text-fg">History</h2>
-			<span class="flex items-center gap-1.5 text-[12px] leading-4 text-fg-faint">
-				<span class="h-0.5 w-3 shrink-0" style:background={cpuColor}></span>CPU
-			</span>
-			<span class="flex items-center gap-1.5 text-[12px] leading-4 text-fg-faint">
-				<span class="h-0.5 w-3 shrink-0" style:background={memoryColor}></span>Memory
-			</span>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-5">
+			<h2 class="text-[13px] font-medium text-fg">History</h2>
+			{#if history}
+				{@render values(
+					[
+						{ key: 'cpu', label: 'CPU', points: history.cpu },
+						{ key: 'memory', label: 'Memory', points: history.memory }
+					],
+					{ format: percent },
+					[cpuColor, memoryColor],
+					false
+				)}
+			{/if}
+			{#if since !== null && at === null}
+				<span class="text-fg-faint">No data before {dateTime(since)}</span>
+			{/if}
 		</div>
 		<Segmented bind:value={range} options={historyRanges} label="Time range" />
 	</div>
@@ -330,8 +361,8 @@
 				<AreaChart
 					label="CPU and memory over the last {rangeName(range)}"
 					series={[
-						{ key: 'mem', label: 'Memory', color: memoryColor, points: h.memory },
-						{ key: 'cpu', label: 'CPU', color: cpuColor, points: h.cpu }
+						{ key: 'cpu', label: 'CPU', color: cpuColor, points: h.cpu },
+						{ key: 'mem', label: 'Memory', color: memoryColor, points: h.memory }
 					]}
 					{from}
 					{to}
@@ -339,6 +370,7 @@
 					yMax={100}
 					format={(v) => `${v.toFixed(0)}%`}
 					onSelect={onSelect && ((ts) => onSelect(ts + h.step / 2))}
+					cursor={at}
 					onHover={pointAt}
 					{tooltip}
 				/>
@@ -349,7 +381,7 @@
 				{/if}
 			</div>
 		{/if}
-		<div class="grid gap-6 md:grid-cols-2">
+		<div class="grid gap-x-8 gap-y-6 md:grid-cols-2">
 			{#if measured || hasData(h.netRx, h.netTx)}
 				{@render rates(
 					'Network',
@@ -359,34 +391,21 @@
 				)}
 			{/if}
 			{#if !device.self}
-				<div class="flex min-w-0 flex-col gap-2">
-					<div class="flex justify-between gap-3">
-						<h3 class="text-[12px] leading-4 font-normal text-fg-muted">Round trip from the hub</h3>
-					</div>
-					<div class="relative">
-						<AreaChart
-							label="Round-trip time from the hub over the last {rangeName(range)}"
-							series={[{ key: 'rtt', label: 'RTT', color: 'var(--color-lamp)', points: h.rtt }]}
-							{from}
-							{to}
-							height={64}
-							fill={false}
-							compact
-							format={(v) => `${v.toFixed(0)} ms`}
-						/>
-						{#if !hasData(h.rtt)}
-							<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
-								{h.rtt.length ? 'No ping got a reply' : 'No pings yet'} in the last {rangeName(
-									range
-								)}.
-							</p>
-						{/if}
-					</div>
-				</div>
+				{@render chart(
+					'Round trip from the hub',
+					'Round-trip time from the hub',
+					[{ key: 'rtt', label: 'RTT', points: h.rtt }],
+					{ format: (v) => `${v.toFixed(0)} ms` },
+					undefined,
+					`${h.rtt.length ? 'No ping got a reply' : 'No pings yet'} in the last ${rangeName(range)}.`
+				)}
 			{/if}
-			{@render small('Disk', 'Disk', h.disk, percent, 100)}
+			{@render small('Disk', 'Disk', h.disk, { format: percent, yMax: 100 })}
 			{#each h.disks as d (d.mount)}
-				{@render small(`Disk ${d.mount}`, `Disk ${d.mount}`, d.used, percent, 100)}
+				{@render small(`Disk ${d.mount}`, `Disk ${d.mount}`, d.used, {
+					format: percent,
+					yMax: 100
+				})}
 			{/each}
 			{#each h.drives as d (d.name)}
 				{@const name = h.drives.length > 1 ? ` ${d.name}` : ''}
@@ -397,20 +416,16 @@
 					{ key: 'write', label: 'Write', points: d.write }
 				)}
 			{/each}
-			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
-			{@render pick(
-				'Temperature',
-				temperatures(h),
-				sensor,
-				(name) => (sensor = name),
-				(v) => `${v.toFixed(0)}°C`
-			)}
+			{@render small('Load, 1 minute', 'Load', h.load, { format: (v) => v.toFixed(2) })}
+			{@render pick('Temperature', temperatures(h), sensor, (name) => (sensor = name), {
+				format: (v) => `${v.toFixed(0)}°C`
+			})}
 			{@render pick(
 				'Fan',
 				h.fans.map((f) => ({ name: f.name, points: f.rpm })),
 				fan,
 				(name) => (fan = name),
-				(v) => `${v.toFixed(0)} rpm`
+				{ format: (v) => `${v.toFixed(0)} rpm` }
 			)}
 			{#each gpuCharts as c (c.title)}
 				{@const gpus = gpusOf(h)}
@@ -420,12 +435,11 @@
 						gpus.all.map((g) => ({ name: g.name, points: c.of(g) })),
 						gpus.shown.name,
 						(name) => (gpu = name),
-						c.format,
-						c.yMax
+						{ format: c.format, yMax: c.yMax }
 					)}
 				{/if}
 			{/each}
-			{@render small('Battery', 'Battery', h.battery, percent, 100)}
+			{@render small('Battery', 'Battery', h.battery, { format: percent, yMax: 100, low: true })}
 		</div>
 	{:else if failed}
 		<p class="grid h-40 place-items-center text-[13px] text-fg-faint">

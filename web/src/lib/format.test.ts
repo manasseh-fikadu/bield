@@ -7,7 +7,6 @@ import {
 	osLabel,
 	percent,
 	rate,
-	rateShort,
 	shortDuration,
 	since,
 	ratio
@@ -28,15 +27,14 @@ describe('bytes', () => {
 	});
 });
 
-describe('rate and rateShort', () => {
+describe('rate', () => {
 	test.each([
-		{ name: 'missing', n: null, long: '—', short: '—' },
-		{ name: 'bytes', n: 402, long: '402 B/s', short: '402B' },
-		{ name: 'kilobytes', n: 9.1 * 1024, long: '9.1 KB/s', short: '9.1K' },
-		{ name: 'three digits', n: 150 * 1024 * 1024, long: '150 MB/s', short: '150M' }
-	])('$name', ({ n, long, short }) => {
-		expect(rate(n)).toBe(long);
-		expect(rateShort(n)).toBe(short);
+		{ name: 'missing', n: null, want: '—' },
+		{ name: 'bytes', n: 402, want: '402 B/s' },
+		{ name: 'kilobytes', n: 9.1 * 1024, want: '9.1 KB/s' },
+		{ name: 'three digits', n: 150 * 1024 * 1024, want: '150 MB/s' }
+	])('$name', ({ n, want }) => {
+		expect(rate(n)).toBe(want);
 	});
 });
 
@@ -59,6 +57,7 @@ describe('percent of a ratio', () => {
 describe('latency', () => {
 	test.each([
 		{ name: 'missing', ms: undefined, want: '—' },
+		{ name: 'too short to say', ms: 0.0004, want: '<0.01 ms' },
 		{ name: 'under a millisecond', ms: 0.42, want: '0.42 ms' },
 		{ name: 'under ten', ms: 3.84, want: '3.8 ms' },
 		{ name: 'tens', ms: 80.4, want: '80 ms' },

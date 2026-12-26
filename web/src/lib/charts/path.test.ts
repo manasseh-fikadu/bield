@@ -6,7 +6,9 @@ import {
 	niceMax,
 	niceMin,
 	runs,
-	timeTickFormat,
+	reading,
+	startsLate,
+	timeTicks,
 	typicalStep,
 	type Point
 } from './path.js';
@@ -140,16 +142,104 @@ describe('typicalStep', () => {
 	});
 });
 
-describe('timeTickFormat', () => {
-	const hour = 3_600_000;
+describe('timeTicks', () => {
+	const at = (month: number, day: number, hour = 0, minute = 0) =>
+		new Date(2026, month - 1, day, hour, minute).getTime();
+	const date = (month: number, day: number) =>
+		new Date(at(month, day)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+	const time = (hour: number, minute = 0) =>
+		new Date(at(1, 1, hour, minute)).toLocaleTimeString(undefined, {
+			hour: 'numeric',
+			minute: '2-digit'
+		});
+
 	test.each([
-		{ name: 'an hour', span: hour, want: { hour: 'numeric', minute: '2-digit' } },
-		{ name: 'two days', span: 48 * hour, want: { hour: 'numeric', minute: '2-digit' } },
-		{ name: 'a week', span: 7 * 24 * hour, want: { weekday: 'short', hour: 'numeric' } },
-		{ name: 'two weeks', span: 14 * 24 * hour, want: { weekday: 'short', hour: 'numeric' } },
-		{ name: 'a month', span: 30 * 24 * hour, want: { month: 'short', day: 'numeric' } },
-		{ name: 'a quarter', span: 90 * 24 * hour, want: { month: 'short', day: 'numeric' } }
-	])('$name', ({ span, want }) => {
-		expect(timeTickFormat(span)).toEqual(want as Intl.DateTimeFormatOptions);
+		{
+			name: 'an hour',
+			from: at(12, 4, 9, 7),
+			to: at(12, 4, 10, 7),
+			max: 5,
+			want: [time(9, 15), time(9, 30), time(9, 45), time(10)]
+		},
+		{
+			name: 'a day, with the date at midnight',
+			from: at(12, 4, 15, 20),
+			to: at(12, 5, 15, 20),
+			max: 5,
+			want: [time(18), date(12, 5), time(6), time(12)]
+		},
+		{
+			name: 'a week, back from today',
+			from: at(12, 1, 15),
+			to: at(12, 8, 15),
+			max: 5,
+			want: [date(12, 2), date(12, 4), date(12, 6), date(12, 8)]
+		},
+		{
+			name: 'a week on a phone',
+			from: at(12, 1, 15),
+			to: at(12, 8, 15),
+			max: 3,
+			want: [date(12, 2), date(12, 5), date(12, 8)]
+		},
+		{
+			name: 'a day each for daily points',
+			from: at(12, 1),
+			to: at(12, 7),
+			max: 8,
+			want: [1, 2, 3, 4, 5, 6, 7].map((d) => date(12, d))
+		},
+		{
+			name: 'a year, by months',
+			from: at(1, 10),
+			to: at(12, 20),
+			max: 5,
+			want: [date(3, 1), date(6, 1), date(9, 1), date(12, 1)]
+		}
+	])('$name', ({ from, to, max, want }) => {
+		const ticks = timeTicks(from, to, max);
+		expect(ticks.map((t) => t.label)).toEqual([...want]);
+		expect(ticks.every((t) => t.ts >= from && t.ts <= to)).toBe(true);
+	});
+
+	test('all at one time is one label', () => {
+		expect(timeTicks(at(12, 4), at(12, 4), 5)).toHaveLength(1);
+	});
+});
+
+describe('reading', () => {
+	const minute = 60_000;
+	const points = [3, 9, null, 1, 4].map((v, i) => ({ ts: i * minute, v }));
+
+	test('says the latest, highest and lowest', () => {
+		expect(reading(points, 5 * minute, minute)).toEqual({ now: 4, high: 9, low: 1 });
+	});
+
+	test('an old value is not the latest', () => {
+		expect(reading(points, 60 * minute, minute).now).toBeNull();
+	});
+
+	test('nothing has no reading', () => {
+		expect(reading([{ ts: 0, v: null }], 0, minute)).toEqual({ now: null, high: null, low: null });
+	});
+});
+
+describe('startsLate', () => {
+	const at = (ts: number) => [
+		{ ts: 0, v: null },
+		{ ts, v: 1 }
+	];
+	test.each([
+		{ name: 'from the start', series: [at(5)], want: null },
+		{ name: 'halfway', series: [at(60), at(50)], want: 50 },
+		{ name: 'no data', series: [[]], want: null }
+	])('$name', ({ series, want }) => {
+		expect(
+			startsLate(
+				series.map((s) => [...s]),
+				0,
+				100
+			)
+		).toBe(want);
 	});
 });

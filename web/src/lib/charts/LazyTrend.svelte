@@ -6,6 +6,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Sparkline from './Sparkline.svelte';
+	import { whileVisible } from './visible.js';
 
 	interface Props {
 		/** What it's a line of. Another one starts over. */
@@ -28,7 +29,6 @@
 			return;
 		}
 		let live = true;
-		let timer: ReturnType<typeof setInterval> | undefined;
 		async function get() {
 			try {
 				const got = await untrack(() => load(current));
@@ -40,18 +40,10 @@
 				// The line stays as it was, and it tries again in a minute.
 			}
 		}
-		const watch = new IntersectionObserver(([entry]) => {
-			clearInterval(timer);
-			if (entry.isIntersecting) {
-				void get();
-				timer = setInterval(get, 60_000);
-			}
-		});
-		watch.observe(target);
+		const stop = whileVisible(target, get, 60_000);
 		return () => {
 			live = false;
-			clearInterval(timer);
-			watch.disconnect();
+			stop();
 		};
 	});
 

@@ -2,12 +2,14 @@
 	import BatteryCharging from '@lucide/svelte/icons/battery-charging';
 	import BatteryMedium from '@lucide/svelte/icons/battery-medium';
 	import Bot from '@lucide/svelte/icons/bot';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { isAdmin } from '#lib/access.js';
 	import AdminOnly from '#lib/AdminOnly.svelte';
 	import { agentRuns } from '#lib/agent.js';
-	import { activeAlerts, onDevice } from '#lib/alerts.js';
+	import { activeAlerts, onDevice, onHub } from '#lib/alerts.js';
 	import AlertActions from '#lib/alerts/AlertActions.svelte';
 	import {
 		NetworkNetBird,
@@ -36,6 +38,7 @@
 	import ServicesCard from '#lib/devices/ServicesCard.svelte';
 	import SSHCard from '#lib/devices/SSHCard.svelte';
 	import TagChips from '#lib/devices/TagChips.svelte';
+	import { tileGrid } from '#lib/devices/tiles.js';
 	import UsagePanel from '#lib/devices/UsagePanel.svelte';
 	import {
 		ago,
@@ -51,6 +54,7 @@
 	} from '#lib/format.js';
 	import type { HistoryRange } from '#lib/history.js';
 	import { live } from '#lib/live.svelte.js';
+	import { relayName } from '#lib/relays.js';
 	import { statusMeta, type Status } from '#lib/status.js';
 	import { networkName, networkPlace, routeName, tailnetIP } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -77,6 +81,25 @@
 	const containers = $derived(
 		device ? onDevice(live.snapshot?.containers ?? [], device, devices) : []
 	);
+
+	/** The node Bield itself has on this machine, which the lists leave out. */
+	const bieldNode = $derived(
+		device && !device.self && onHub(device) ? devices.find((d) => d.self) : undefined
+	);
+	const hasServices = $derived(
+		device?.measuredBy === 'hub' &&
+			(live.snapshot?.collectors ?? []).some((c) => c.name === 'systemd units')
+	);
+	/** Whether the page has cards for getting into the machine, beside the ones about it. */
+	const access = $derived(
+		!!device && (!!device.ssh || (device.os === 'windows' && show.desktop && isAdmin(page.data.me)))
+	);
+
+	/** Whether System is the only card about the machine, so VS Code's goes under it to even the columns out. */
+	const plain = $derived.by(() => {
+		const m = show.stats ? device?.metrics : undefined;
+		return !(m?.arrays || m?.health || m?.gpus || m?.sensors || m?.fans || hasServices);
+	});
 
 	let editing = $state(false);
 	// What the AI usage card says, for the link at the top.
@@ -137,7 +160,12 @@
 
 {#snippet stat(label: string, value: string, sub?: string, tone = 'text-fg', onclick?: () => void)}
 	{#snippet body()}
-		<span class="text-[12px] leading-4 text-fg-faint">{label}</span>
+		<span class="flex items-center justify-between gap-2 text-[12px] leading-4 text-fg-faint">
+			{label}
+			{#if onclick}
+				<ChevronRight class="size-3.5 shrink-0 transition-colors group-hover:text-fg" />
+			{/if}
+		</span>
 		<span class={['truncate font-mono text-[20px] leading-6.5', tone]}>{value}</span>
 		{#if sub}
 			<span class="truncate text-[12px] leading-4 text-fg-faint">{sub}</span>
@@ -147,17 +175,199 @@
 		<button
 			type="button"
 			{onclick}
+			title="See what's using it"
 			aria-label="{label}: {value}. See what's using it"
-			class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 text-left transition-colors hover:bg-hover/50 focus-visible:rounded-none sm:px-5 xl:first:pl-6"
+			class="group -mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 text-left transition-colors hover:bg-hover/50 focus-visible:rounded-none sm:px-6"
 		>
 			{@render body()}
 		</button>
 	{:else}
 		<div
-			class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 sm:px-5 xl:first:pl-6"
+			class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 sm:px-6"
 		>
 			{@render body()}
 		</div>
+	{/if}
+{/snippet}
+
+<!-- A metric that goes two ways, with neither more important than the other. -->
+{#snippet twoWay(label: string, ways: [mark: string, name: string, value: string][])}
+	<div
+		class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 sm:px-6"
+	>
+		<span class="text-[12px] leading-4 text-fg-faint">{label}</span>
+		{#each ways as [mark, name, value] (name)}
+			<span class="flex min-w-0 gap-2 font-mono text-[14px] leading-5 text-fg">
+				<span class="shrink-0 text-fg-faint" aria-hidden="true">{mark}</span>
+				<span class="sr-only">{name}</span>
+				<span class="truncate">{value}</span>
+			</span>
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet facts(device: Device)}
+	{@const m = device.metrics}
+	{@const info = device.info}
+	<Card title="System">
+		{#snippet actions()}
+			{#if device.measuredBy === 'hub'}
+				<span class="font-mono text-[11px] text-fg-faint">measured by the hub</span>
+			{:else if device.agent?.version}
+				<span class="flex items-center gap-1 font-mono text-[11px] text-fg-faint">
+					<Bot class="size-3" /> agent v{device.agent.version}
+				</span>
+			{/if}
+		{/snippet}
+		{#if info}
+			<dl>
+				<DataRow label="Hostname">{info.hostname || device.hostName}</DataRow>
+				<DataRow label="OS">{info.osVersion || osLabel(device.os)}</DataRow>
+				{#if info.kernel}
+					<!-- Only admins get the kernel. -->
+					<DataRow label="Kernel">{info.kernel}</DataRow>
+				{/if}
+				<DataRow label="Model">{info.model || '—'}</DataRow>
+				<DataRow label="Arch">{info.arch || '—'}</DataRow>
+				<DataRow label="Cores">{info.cores || '—'}</DataRow>
+				{#if m}
+					<DataRow label="Last report">{ago(m.at, now)} · {dateTime(m.at)}</DataRow>
+				{/if}
+				{#if device.agent && (device.agent.outdated || !device.agent.enrolledAt)}
+					{@const enrolled = !!device.agent.enrolledAt}
+					<DataRow label="Agent">
+						<span class="flex items-center justify-end gap-2">
+							<span class="text-amber">{enrolled ? 'Update available' : 'Not enrolled'}</span>
+							<AdminOnly>
+								<AddAgent
+									{device}
+									label={enrolled ? 'Update' : 'Re-enroll'}
+									size="xs"
+									variant="ghost"
+								/>
+							</AdminOnly>
+						</span>
+					</DataRow>
+				{/if}
+			</dl>
+		{:else}
+			<p class="px-4 py-4 text-[13px] text-fg-faint">No system details without the agent.</p>
+		{/if}
+	</Card>
+	{#if show.stats && m?.arrays}
+		<Card title="RAID and ZFS">
+			<ul class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}>
+				{#each m.arrays as a (`${a.level === 'zfs'} ${a.name}`)}
+					{@const state = arrayState(a)}
+					<li class="px-4 py-2.5">
+						<p class="flex items-center gap-2 text-[13px] leading-5">
+							<StatusDot status={state.status} filled />
+							<span class="min-w-0 truncate text-fg">{a.name}</span>
+							<span class="shrink-0 text-fg-faint">{arrayKind(a)}</span>
+							<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
+								{state.text}
+							</span>
+						</p>
+						{#if a.detail}
+							<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
+								{a.detail}
+							</p>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{/if}
+	{#if show.stats && m?.health}
+		<Card title="Drive health">
+			<ul class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}>
+				{#each m.health as d (d.name)}
+					{@const state = driveState(d)}
+					<li class="px-4 py-2.5">
+						<p class="flex items-center gap-2 text-[13px] leading-5">
+							<StatusDot status={state.status} filled />
+							<span class="shrink-0 text-fg">{d.name}</span>
+							<span class="min-w-0 truncate text-fg-faint" title={d.model}>{d.model}</span>
+							<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
+								{state.text}
+							</span>
+						</p>
+						<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
+							{[d.detail, driveAsOf(d, now)].filter(Boolean).join(', ')}
+						</p>
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{/if}
+	{#if show.stats && m?.gpus}
+		<Card title={m.gpus.length > 1 ? 'GPUs' : 'GPU'}>
+			<ul class={['divide-y divide-line', stale(device) && 'opacity-60']}>
+				{#each m.gpus as g (g.name)}
+					<li>
+						<p class="px-4 pt-2.5 pb-1 text-[13px] leading-5 text-fg">{g.name}</p>
+						{#if g.asleep}
+							<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Asleep, to save power</p>
+						{:else if gpuText(g) || g.power !== undefined || g.temp !== undefined}
+							<dl>
+								{#if g.usage !== undefined}
+									<DataRow label="Usage">{percent(g.usage)}</DataRow>
+								{/if}
+								{#if g.memory}
+									<DataRow label="Memory">
+										{bytes(g.memory.used)} of {bytes(g.memory.total)}
+									</DataRow>
+								{/if}
+								{#if g.power !== undefined}
+									<DataRow label="Power">{g.power.toFixed(0)} W</DataRow>
+								{/if}
+								{#if g.temp !== undefined}
+									<DataRow label="Temperature">{g.temp.toFixed(0)}°C</DataRow>
+								{/if}
+							</dl>
+						{:else}
+							<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Its driver doesn't say more.</p>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{/if}
+	{#if show.stats && (m?.sensors || m?.fans)}
+		<Card title="Sensors">
+			<dl class={['max-h-80 overflow-y-auto', stale(device) && 'opacity-60']}>
+				{#each m.sensors ?? [] as s (s.name)}
+					<DataRow label={s.name}>{s.temp.toFixed(0)}°C</DataRow>
+				{/each}
+				{#each m.fans ?? [] as f (f.name)}
+					<DataRow label={f.name}>{f.rpm.toFixed(0)} rpm</DataRow>
+				{/each}
+			</dl>
+		</Card>
+	{/if}
+	{#if hasServices}
+		<ServicesCard {units} {containers} {now} />
+	{/if}
+	{#if plain && device.ssh && show.vsCode}
+		<EditorCard {device} {now} bind:editor />
+	{/if}
+{/snippet}
+
+{#snippet entry(device: Device)}
+	{#if device.ssh}
+		<!-- Only admins get device.ssh. -->
+		<SSHCard {device} {now} />
+		{#if show.vsCode && !plain}
+			<EditorCard {device} {now} bind:editor />
+		{/if}
+		{#if show.desktop}
+			<DesktopCard {device} {now} bind:desktop />
+		{/if}
+	{:else if device.os === 'windows' && show.desktop}
+		<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->
+		<AdminOnly>
+			<DesktopCard {device} {now} bind:desktop />
+		</AdminOnly>
 	{/if}
 {/snippet}
 
@@ -199,12 +409,16 @@
 		<div
 			class="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-line px-4 py-1.5 sm:px-6"
 		>
-			<StatusDot
-				status={alertLamps[a.severity]}
-				breathe={a.state === 'open' && a.severity !== 'info'}
-				filled
-			/>
-			<span class="text-[13px] leading-5 font-medium text-fg">{a.title.replace(/\.?$/, '.')}</span>
+			<span class="flex min-w-0 items-center gap-2.5">
+				<StatusDot
+					status={alertLamps[a.severity]}
+					breathe={a.state === 'open' && a.severity !== 'info'}
+					filled
+				/>
+				<span class="text-[13px] leading-5 font-medium text-fg">
+					{a.title.replace(/\.?$/, '.')}
+				</span>
+			</span>
 			<span class="min-w-0 flex-1 basis-60 text-[13px] leading-5 text-fg-muted">
 				{alertLine(a)}
 			</span>
@@ -231,14 +445,7 @@
 
 	{#if m}
 		<div class={['overflow-hidden border-t border-line', stale(device) && 'opacity-60']}>
-			<div
-				class={[
-					'grid grid-cols-2',
-					tiles > 6
-						? 'md:grid-cols-4 xl:[&>:nth-child(4n+1)]:pl-6'
-						: 'md:grid-cols-3 xl:grid-cols-6'
-				]}
-			>
+			<div class={['grid', tileGrid(tiles)]}>
 				{#if show.stats}
 					{@render stat(
 						'CPU',
@@ -261,11 +468,10 @@
 						levelText(disk, limits.disk, limits.diskCritical)
 					)}
 					{#if m.drives}
-						{@render stat(
-							'Disk I/O',
-							`R ${rate(m.drives.reduce((sum, d) => sum + d.read, 0))}`,
-							`W ${rate(m.drives.reduce((sum, d) => sum + d.write, 0))}`
-						)}
+						{@render twoWay('Disk I/O', [
+							['R', 'Read', rate(m.drives.reduce((sum, d) => sum + d.read, 0))],
+							['W', 'Write', rate(m.drives.reduce((sum, d) => sum + d.write, 0))]
+						])}
 					{/if}
 				{/if}
 				{#if gpu}
@@ -281,7 +487,10 @@
 									: undefined
 					)}
 				{/if}
-				{@render stat('Network', `↓${rate(m.netRx)}`, `↑${rate(m.netTx)}`)}
+				{@render twoWay('Network', [
+					['↓', 'Down', rate(m.netRx)],
+					['↑', 'Up', rate(m.netTx)]
+				])}
 				{@render stat(
 					'Uptime',
 					shortDuration(m.uptime),
@@ -290,7 +499,7 @@
 				{#if m.battery}
 					{@const b = m.battery}
 					<div
-						class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 sm:px-5"
+						class="-mt-px -ml-px flex min-w-0 flex-col gap-1.5 border-t border-l border-line px-4 py-3.5 sm:px-6"
 					>
 						<span class="text-[12px] leading-4 text-fg-faint">Battery</span>
 						<span class="flex items-center gap-2 font-mono text-[20px] leading-6.5 text-fg">
@@ -445,7 +654,7 @@
 						<DataRow flat label="Last direct">{ago(device.path.directAt, now)}</DataRow>
 					{/if}
 					{#if !onNetBird}
-						<DataRow flat label="Home relay">{device.path.homeDerp ?? '—'}</DataRow>
+						<DataRow flat label="Home relay">{relayName(device.path.homeDerp) ?? '—'}</DataRow>
 					{/if}
 					{#if !device.self}
 						<DataRow flat label="RTT">
@@ -493,6 +702,16 @@
 						</DataRow>
 					{/if}
 					<DataRow flat label="Added">{shortDate(device.created)}</DataRow>
+					{#if bieldNode}
+						<DataRow flat label="Bield's own node">
+							<a
+								href={resolve('/devices/[id]', { id: bieldNode.id })}
+								class="underline decoration-line-heavy underline-offset-4 hover:text-fg"
+							>
+								{bieldNode.name}
+							</a>
+						</DataRow>
+					{/if}
 				</dl>
 			</div>
 		</div>
@@ -514,165 +733,20 @@
 		<DiskCard {device} />
 	{/if}
 
-	<div class="grid items-start gap-4 border-t border-line p-4 sm:p-6 lg:grid-cols-2">
-		<Card title="System">
-			{#snippet actions()}
-				{#if device.measuredBy === 'hub'}
-					<span class="font-mono text-[11px] text-fg-faint">measured by the hub</span>
-				{:else if device.agent?.version}
-					<span class="flex items-center gap-1 font-mono text-[11px] text-fg-faint">
-						<Bot class="size-3" /> agent v{device.agent.version}
-					</span>
-				{/if}
-			{/snippet}
-			{#if info}
-				<dl>
-					<DataRow label="Hostname">{info.hostname || device.hostName}</DataRow>
-					<DataRow label="OS">{info.osVersion || osLabel(device.os)}</DataRow>
-					{#if info.kernel}
-						<!-- Only admins get the kernel. -->
-						<DataRow label="Kernel">{info.kernel}</DataRow>
-					{/if}
-					<DataRow label="Model">{info.model || '—'}</DataRow>
-					<DataRow label="Arch">{info.arch || '—'}</DataRow>
-					<DataRow label="Cores">{info.cores || '—'}</DataRow>
-					{#if m}
-						<DataRow label="Last report">{ago(m.at, now)} · {dateTime(m.at)}</DataRow>
-					{/if}
-					{#if device.agent && (device.agent.outdated || !device.agent.enrolledAt)}
-						{@const enrolled = !!device.agent.enrolledAt}
-						<DataRow label="Agent">
-							<span class="flex items-center justify-end gap-2">
-								<span class="text-amber">{enrolled ? 'Update available' : 'Not enrolled'}</span>
-								<AdminOnly>
-									<AddAgent
-										{device}
-										label={enrolled ? 'Update' : 'Re-enroll'}
-										size="xs"
-										variant="ghost"
-									/>
-								</AdminOnly>
-							</span>
-						</DataRow>
-					{/if}
-				</dl>
+	<div class="space-y-4 border-t border-line p-4 sm:p-6">
+		<!-- Two columns, each as long as its cards, so a tall card leaves no hole beside it. -->
+		<div
+			class={access
+				? 'grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2'
+				: 'gap-4 space-y-4 lg:columns-2 [&>*]:break-inside-avoid'}
+		>
+			{#if access}
+				<div class="space-y-4">{@render facts(device)}</div>
+				<div class="space-y-4">{@render entry(device)}</div>
 			{:else}
-				<p class="px-4 py-4 text-[13px] text-fg-faint">No system details without the agent.</p>
+				{@render facts(device)}
 			{/if}
-		</Card>
-		{#if show.stats && m?.arrays}
-			<Card title="RAID and ZFS">
-				<ul
-					class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}
-				>
-					{#each m.arrays as a (`${a.level === 'zfs'} ${a.name}`)}
-						{@const state = arrayState(a)}
-						<li class="px-4 py-2.5">
-							<p class="flex items-center gap-2 text-[13px] leading-5">
-								<StatusDot status={state.status} filled />
-								<span class="min-w-0 truncate text-fg">{a.name}</span>
-								<span class="shrink-0 text-fg-faint">{arrayKind(a)}</span>
-								<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
-									{state.text}
-								</span>
-							</p>
-							{#if a.detail}
-								<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
-									{a.detail}
-								</p>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			</Card>
-		{/if}
-		{#if show.stats && m?.health}
-			<Card title="Drive health">
-				<ul
-					class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}
-				>
-					{#each m.health as d (d.name)}
-						{@const state = driveState(d)}
-						<li class="px-4 py-2.5">
-							<p class="flex items-center gap-2 text-[13px] leading-5">
-								<StatusDot status={state.status} filled />
-								<span class="shrink-0 text-fg">{d.name}</span>
-								<span class="min-w-0 truncate text-fg-faint" title={d.model}>{d.model}</span>
-								<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
-									{state.text}
-								</span>
-							</p>
-							<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
-								{[d.detail, driveAsOf(d, now)].filter(Boolean).join(', ')}
-							</p>
-						</li>
-					{/each}
-				</ul>
-			</Card>
-		{/if}
-		{#if show.stats && m?.gpus}
-			<Card title={m.gpus.length > 1 ? 'GPUs' : 'GPU'}>
-				<ul class={['divide-y divide-line', stale(device) && 'opacity-60']}>
-					{#each m.gpus as g (g.name)}
-						<li>
-							<p class="px-4 pt-2.5 pb-1 text-[13px] leading-5 text-fg">{g.name}</p>
-							{#if g.asleep}
-								<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Asleep, to save power</p>
-							{:else if gpuText(g) || g.power !== undefined || g.temp !== undefined}
-								<dl>
-									{#if g.usage !== undefined}
-										<DataRow label="Usage">{percent(g.usage)}</DataRow>
-									{/if}
-									{#if g.memory}
-										<DataRow label="Memory">
-											{bytes(g.memory.used)} of {bytes(g.memory.total)}
-										</DataRow>
-									{/if}
-									{#if g.power !== undefined}
-										<DataRow label="Power">{g.power.toFixed(0)} W</DataRow>
-									{/if}
-									{#if g.temp !== undefined}
-										<DataRow label="Temperature">{g.temp.toFixed(0)}°C</DataRow>
-									{/if}
-								</dl>
-							{:else}
-								<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Its driver doesn't say more.</p>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			</Card>
-		{/if}
-		{#if show.stats && (m?.sensors || m?.fans)}
-			<Card title="Sensors">
-				<dl class={['max-h-80 overflow-y-auto', stale(device) && 'opacity-60']}>
-					{#each m.sensors ?? [] as s (s.name)}
-						<DataRow label={s.name}>{s.temp.toFixed(0)}°C</DataRow>
-					{/each}
-					{#each m.fans ?? [] as f (f.name)}
-						<DataRow label={f.name}>{f.rpm.toFixed(0)} rpm</DataRow>
-					{/each}
-				</dl>
-			</Card>
-		{/if}
-		{#if device.ssh}
-			<!-- Only admins get device.ssh. -->
-			<SSHCard {device} {now} />
-			{#if show.vsCode}
-				<EditorCard {device} {now} bind:editor />
-			{/if}
-			{#if show.desktop}
-				<DesktopCard {device} {now} bind:desktop />
-			{/if}
-		{:else if device.os === 'windows' && show.desktop}
-			<!-- A Windows desktop needs no SSH: Bield reaches Remote Desktop over the tailnet. -->
-			<AdminOnly>
-				<DesktopCard {device} {now} bind:desktop />
-			</AdminOnly>
-		{/if}
-		{#if device.measuredBy === 'hub' && (live.snapshot?.collectors ?? []).some((c) => c.name === 'systemd units')}
-			<ServicesCard {units} {containers} {now} />
-		{/if}
+		</div>
 		{#if show.aiUsage}
 			<DeviceCoding {device} {now} bind:glance />
 		{/if}

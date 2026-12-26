@@ -5,11 +5,12 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { mutate } from '#lib/api/client.js';
-	import type { CheckResult, HubUpdate, Thread } from '#lib/api/types.js';
+	import type { HubUpdate, Thread } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import Sparkline from '#lib/charts/Sparkline.svelte';
 	import UptimeBars from '#lib/charts/UptimeBars.svelte';
 	import type { Point } from '#lib/charts/path.js';
+	import { uptimeBars } from '#lib/checks.js';
 	import UpdateBanner from '#lib/shell/UpdateBanner.svelte';
 	import ThreadRow from '#lib/threads/ThreadRow.svelte';
 	import type { Status, Tone } from '#lib/status.js';
@@ -59,17 +60,13 @@
 		v: quiet(i) ? null : 48 + 4 * Math.sin(i / 11)
 	}));
 
-	// Half an hour of made-up results of a check, a minute apart, with two
-	// that failed.
-	const results: CheckResult[] = Array.from({ length: 30 }, (_, i) => {
-		const ok = i !== 12 && i !== 25;
-		return {
-			at: new Date(now - (29 - i) * 60_000).toISOString(),
-			ok,
-			latencyMs: ok ? 18 + (i % 5) * 3 : undefined,
-			detail: ok ? 'HTTP 200 OK' : 'dial tcp: connect: connection refused'
-		};
-	});
+	// A made-up day of a check's uptime, an hour a point, with one bad hour,
+	// one worse and two with no results.
+	const uptime: Point[] = Array.from({ length: 24 }, (_, i) => ({
+		ts: now - (24 - i) * 3_600_000,
+		v: i < 2 ? null : i === 12 ? 85 : i === 19 ? 20 : 100
+	}));
+	const dayBars = uptimeBars(now - 86_400_000, now, uptime, 24);
 
 	const release: HubUpdate = {
 		version: 'v0.10.0',
@@ -345,8 +342,7 @@
 								color="var(--color-purple-fg)"
 								fill={false}
 							/>
-							<UptimeBars results={results.slice(0, 20)} />
-							<UptimeBars {results} class="w-56" />
+							<UptimeBars bars={dayBars} label="Uptime over the last day" class="w-56" />
 						</div>
 					</div>
 				</TabPanel>

@@ -157,8 +157,8 @@
 					<tr class="border-t border-line text-[12px] leading-4 text-fg-faint">
 						<th class="h-7.5 pl-4 font-normal sm:pl-11">Name</th>
 						<th class="w-30 font-normal max-sm:hidden">Kind</th>
-						<th class="w-39 text-right font-normal">CPU</th>
-						<th class="w-24 text-right font-normal sm:w-30">Memory</th>
+						<th class="w-18 text-right font-normal sm:w-39">CPU</th>
+						<th class="w-20 text-right font-normal sm:w-30">Memory</th>
 						{#if hasUp}
 							<th class={['w-22.5 text-right font-normal max-sm:hidden', !admin && 'pr-4 sm:pr-6']}>
 								Up

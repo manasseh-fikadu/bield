@@ -14,10 +14,10 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import Radio from '@lucide/svelte/icons/radio';
 	import { resolve } from '$app/paths';
-	import { alertedDevices, quietlyOffline } from '#lib/alerts.js';
+	import { alertedDevices, machinesOf, onHub, quietlyOffline } from '#lib/alerts.js';
 	import type { Device, Snapshot, Status } from '#lib/api/types.js';
 	import { limitsOf } from '#lib/device.js';
-	import { duration, latency, ratio, rateShort } from '#lib/format.js';
+	import { duration, latency, rate, ratio } from '#lib/format.js';
 	import Logo from '#lib/shell/Logo.svelte';
 	import {
 		relayStatus,
@@ -47,14 +47,20 @@
 	/** The machine being pointed at, whose line is lit. */
 	let lit = $state<string | null>(null);
 
-	const hub = $derived(snapshot.devices.find((d) => d.self));
-	const machines = $derived(nearestFirst(snapshot.devices.filter((d) => !d.self)));
+	const all = $derived(machinesOf(snapshot.devices));
+	const hub = $derived(all.find((d) => d.self || onHub(d)));
+	const machines = $derived(nearestFirst(all.filter((d) => d !== hub)));
 	const byId = $derived(new Map(machines.map((d) => [d.id, d])));
 	const ids = $derived(machines.map((d) => d.id));
 	const layout = $derived(width > 0 ? layoutMap(width, ids) : null);
-	const alerted = $derived(alertedDevices(snapshot.alerts));
+	const alerted = $derived(alertedDevices(snapshot.alerts, snapshot.devices));
 	/** The machines with an alert nobody has acknowledged. */
-	const unseen = $derived(alertedDevices(snapshot.alerts.filter((a) => a.state === 'open')));
+	const unseen = $derived(
+		alertedDevices(
+			snapshot.alerts.filter((a) => a.state === 'open'),
+			snapshot.devices
+		)
+	);
 	const now = $derived(Date.parse(snapshot.generatedAt));
 	const uplink = $derived(snapshot.uplink);
 
@@ -237,7 +243,7 @@
 				</span>
 				<span class="flex h-3.5 shrink-0 justify-between gap-2">
 					<span class="truncate font-mono text-[11px] leading-3.5 text-fg-muted">
-						↓ {rateShort(m.netRx)}/s ↑ {rateShort(m.netTx)}/s
+						↓ {rate(m.netRx)} ↑ {rate(m.netTx)}
 					</span>
 					{#if m.load}
 						<span class="shrink-0 font-mono text-[11px] leading-3.5 text-fg-muted">

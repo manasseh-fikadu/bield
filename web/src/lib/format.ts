@@ -41,21 +41,6 @@ export function rate(n: number | null | undefined): string {
 	return finite(n) ? `${bytes(n)}/s` : none;
 }
 
-/** Bytes per second in a few characters, such as 402B, 9.1K or 2.3M. */
-export function rateShort(n: number | null | undefined): string {
-	if (!finite(n)) {
-		return none;
-	}
-	const units = ['B', 'K', 'M', 'G', 'T'];
-	let v = n;
-	let i = 0;
-	while (v >= 1024 && i < units.length - 1) {
-		v /= 1024;
-		i++;
-	}
-	return `${v.toFixed(i === 0 || v >= 100 ? 0 : 1)}${units[i]}`;
-}
-
 /** A percentage, such as 34.6%. */
 export function percent(n: number | null | undefined, digits = 0): string {
 	return finite(n) ? `${n.toFixed(digits)}%` : none;
@@ -73,6 +58,9 @@ export function ratio(
 export function latency(ms: number | null | undefined): string {
 	if (!finite(ms)) {
 		return none;
+	}
+	if (ms < 0.01) {
+		return '<0.01 ms';
 	}
 	if (ms < 1) {
 		return `${ms.toFixed(2)} ms`;

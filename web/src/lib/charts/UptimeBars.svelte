@@ -1,46 +1,49 @@
 <!--
-	A status page's bars: one for each of a check's latest results, oldest on
-	the left, grey if it passed and red if it failed. Pointing at a bar says
-	when it ran and what happened.
+	A status page's bars: one for each part of a time, oldest on the left, grey
+	if every result passed, amber if some failed and red if most did. A time
+	with no results is only an outline. Pointing at a bar says when it was and
+	how much passed.
 -->
 <script lang="ts">
-	import type { CheckResult } from '#lib/api/types.js';
-	import { dateTime, latency } from '#lib/format.js';
+	import type { UptimeBar } from '#lib/checks.js';
+	import { dateTime, percent, timeOfDay } from '#lib/format.js';
 
 	interface Props {
-		/** The results, oldest first. Only the latest `count` show. */
-		results: CheckResult[];
-		/** How many bars there are. Missing results are blank. */
-		count?: number;
+		bars: UptimeBar[];
+		/** What the bars are of, for screen readers, such as "Uptime over the last day". */
+		label: string;
 		class?: string;
 	}
 
-	let { results, count = 30, class: className }: Props = $props();
+	let { bars, label, class: className }: Props = $props();
 
-	const shown = $derived(results.slice(-count));
-	const blank = $derived(Math.max(0, count - shown.length));
-	const passed = $derived(shown.filter((r) => r.ok).length);
+	const known = $derived(bars.filter((b) => b.uptime !== null));
+	const failed = $derived(known.filter((b) => (b.uptime ?? 100) < 100).length);
 
-	function title(r: CheckResult): string {
-		const parts = [dateTime(r.at), r.ok ? 'Passed' : 'Failed', r.detail];
-		if (r.latencyMs !== undefined) {
-			parts.push(latency(r.latencyMs));
+	function title(b: UptimeBar): string {
+		const when = `${dateTime(b.from)} to ${timeOfDay(b.to)}`;
+		if (b.uptime === null) {
+			return `${when}: no results`;
 		}
-		return parts.filter(Boolean).join(' · ');
+		return `${when}: ${b.uptime === 100 ? 'all passed' : `${percent(b.uptime, 1)} passed`}`;
+	}
+
+	function color(uptime: number | null): string {
+		if (uptime === null) {
+			return 'border border-line-strong';
+		}
+		return uptime === 100 ? 'bg-track' : uptime >= 50 ? 'bg-amber' : 'bg-red-fg';
 	}
 </script>
 
 <div
 	class={['flex h-5 items-stretch gap-[2px]', className]}
 	role="img"
-	aria-label={shown.length
-		? `${passed} of the latest ${shown.length} results passed`
-		: 'No results yet'}
+	aria-label={known.length
+		? `${label}: ${failed ? `failures in ${failed} of ${known.length} bars` : 'no failures'}`
+		: `${label}: no results yet`}
 >
-	{#each { length: blank }, i (i)}
-		<span class="flex-1 rounded-[1px] bg-line"></span>
-	{/each}
-	{#each shown as r (r.at)}
-		<span title={title(r)} class={['flex-1 rounded-[1px]', r.ok ? 'bg-track' : 'bg-red-fg']}></span>
+	{#each bars as b (b.from)}
+		<span title={title(b)} class={['flex-1 rounded-[2px]', color(b.uptime)]}></span>
 	{/each}
 </div>

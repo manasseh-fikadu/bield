@@ -340,25 +340,28 @@
 							Install {server}
 						</Button>
 					{/if}
-				{:else if desktop.enabled}
-					<a
-						href="{resolve('/desktop')}?device={encodeURIComponent(device.id)}"
-						class={buttonClass('primary', 'sm')}
-					>
-						<Monitor class="size-3.5" />
-						Open desktop
-					</a>
-				{:else}
+				{:else if !desktop.enabled}
 					<p class="text-fg-subtle">Ready. Allow it above to open it.</p>
 				{/if}
-				{#if virtual && desktop.state === 'ready'}
+				{#if desktop.state === 'ready' && (desktop.enabled || virtual)}
 					<div class="flex flex-wrap gap-2">
-						{#if virtual.running}
-							<Button onclick={() => (stopOpen = true)}>Stop</Button>
+						{#if desktop.enabled}
+							<a
+								href="{resolve('/desktop')}?device={encodeURIComponent(device.id)}"
+								class={buttonClass('primary', 'sm')}
+							>
+								<Monitor class="size-3.5" />
+								Open desktop
+							</a>
 						{/if}
-						<Button variant="ghost" onclick={() => ((removed = null), (removeOpen = true))}>
-							Remove
-						</Button>
+						{#if virtual}
+							{#if virtual.running}
+								<Button onclick={() => (stopOpen = true)}>Stop</Button>
+							{/if}
+							<Button variant="ghost" onclick={() => ((removed = null), (removeOpen = true))}>
+								Remove
+							</Button>
+						{/if}
 					</div>
 				{/if}
 				{#if desktop.server === 'GNOME Remote Desktop' && desktop.state === 'ready'}

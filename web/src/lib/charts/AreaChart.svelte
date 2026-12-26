@@ -1,7 +1,8 @@
 <!--
 	A time-series chart of one or more lines, each with a faint area under it.
 	Pointing at it, or focusing it and pressing the arrow keys, shows every
-	series' value at that time. The lines draw in from the left once.
+	series' value at that time. Charts next to each other can share the time
+	that's pointed at. The lines draw in from the left once.
 -->
 <script lang="ts" module>
 	import type { Point } from './path.js';
@@ -25,7 +26,7 @@
 		niceMax,
 		niceMin,
 		runs,
-		timeTickFormat,
+		timeTicks,
 		typicalStep
 	} from './path.js';
 
@@ -46,14 +47,17 @@
 		onSelect?: (ts: number) => void;
 		/** Areas under the lines. Turn them off when several series overlap. */
 		fill?: boolean;
-		/** Leaves out the axes, for a small chart next to another. */
-		compact?: boolean;
+		/**
+		 * A small chart among others: the axis only says its top and bottom, and
+		 * there's no tooltip, so whatever holds the chart shows the values.
+		 */
+		small?: boolean;
 		/** Draws the tooltip's body for a time, in place of each series' value. */
 		tooltip?: Snippet<[number]>;
 		/** Called with the time being pointed at, or null when it stops. */
 		onHover?: (ts: number | null) => void;
-		/** How the axis writes a time. It depends on how long the chart is if it's not given. */
-		tickFormat?: Intl.DateTimeFormatOptions;
+		/** A time that's pointed at on another chart, to mark on this one. */
+		cursor?: number | null;
 	}
 
 	let {
@@ -66,20 +70,17 @@
 		to,
 		onSelect,
 		fill = true,
-		compact = false,
+		small = false,
 		tooltip,
 		onHover,
-		tickFormat: tickFormatProp
+		cursor = null
 	}: Props = $props();
-
-	const pad = $derived(
-		compact ? { left: 0, right: 0, top: 4, bottom: 1 } : { left: 40, right: 0, top: 6, bottom: 22 }
-	);
 
 	let width = $state(0);
 	/** The time being pointed at, or null. */
 	let hoverAt: number | null = $state(null);
-	const hover = $derived(hoverAt);
+	const hover = $derived(hoverAt ?? cursor);
+	let tooltipWidth = $state(0);
 
 	function setHover(ts: number | null) {
 		if (ts !== hoverAt) {
@@ -97,6 +98,20 @@
 		yMax !== undefined && yMax > 0 ? yMax : niceMax(Math.max(0, ...all.map((p) => p.v ?? 0)) * 1.1)
 	);
 	const bottom = $derived(niceMin(Math.min(0, ...all.map((p) => p.v ?? 0)) * 1.1));
+	/** The values the axis labels. */
+	const yTicks = $derived((small ? [0, 1] : [0, 0.5, 1]).map((f) => bottom + f * (top - bottom)));
+	/** The width of a character of the axis' labels. */
+	const charWidth = 7;
+	/** Room for the labels. Small charts keep the same, so that charts above each other line up. */
+	const pad = $derived({
+		left: Math.max(
+			small ? 58 : 40,
+			Math.ceil(Math.max(...yTicks.map((t) => format(t).length)) * charWidth) + 8
+		),
+		right: 4,
+		top: 6,
+		bottom: 22
+	});
 	const innerW = $derived(Math.max(0, width - pad.left - pad.right));
 	const innerH = $derived(height - pad.top - pad.bottom);
 	const baseline = $derived(pad.top + innerH);
@@ -111,19 +126,13 @@
 		return pad.top + innerH - ((Math.min(v, top) - bottom) / (top - bottom)) * innerH;
 	}
 
-	const yTicks = $derived([0, 0.5, 1].map((f) => bottom + f * (top - bottom)));
-	const xTicks = $derived.by(() => {
-		if (width <= 0) {
-			return [];
-		}
-		// All the points at one time: one label in the middle, not several on top of each other.
-		if (t1 <= t0) {
-			return [t0];
-		}
-		const count = width > 500 ? 5 : 3;
-		return Array.from({ length: count }, (_, i) => t0 + ((t1 - t0) * i) / (count - 1));
-	});
-	const tickFormat = $derived(tickFormatProp ?? timeTickFormat(t1 - t0));
+	const xTicks = $derived(width > 0 ? timeTicks(t0, t1, Math.max(2, Math.floor(innerW / 84))) : []);
+
+	/** Where a label goes: under its time, but never past the chart's edges. */
+	function labelX(ts: number, label: string): number {
+		const half = (label.length * charWidth) / 2;
+		return Math.min(Math.max(x(ts), half), width - half);
+	}
 
 	function valueAt(s: ChartSeries, ts: number): number | null {
 		return s.points.find((p) => p.ts === ts)?.v ?? null;
@@ -218,38 +227,27 @@
 				}
 			}}
 		>
-			{#if !compact}
-				{#each yTicks as t, i (i)}
-					<line
-						x1={pad.left}
-						x2={width - pad.right}
-						y1={y(t)}
-						y2={y(t)}
-						stroke="var(--color-line)"
-					/>
-					<text x={0} y={y(t) + 4} class="fill-fg-faint font-mono text-[11px]">
-						{format(t)}
-					</text>
-				{/each}
-				{#each xTicks as t, i (i)}
-					<text
-						x={x(t)}
-						y={height - 6}
-						text-anchor={xTicks.length === 1
-							? 'middle'
-							: i === 0
-								? 'start'
-								: i === xTicks.length - 1
-									? 'end'
-									: 'middle'}
-						class="fill-fg-faint font-mono text-[11px]"
-					>
-						{new Date(t).toLocaleString(undefined, tickFormat)}
-					</text>
-				{/each}
-			{:else}
-				<line x1={0} x2={width} y1={baseline} y2={baseline} stroke="var(--color-line)" />
-			{/if}
+			{#each yTicks as t, i (i)}
+				<line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+				<text
+					x={pad.left - 8}
+					y={y(t) + 4}
+					text-anchor="end"
+					class="fill-fg-faint font-mono text-[11px]"
+				>
+					{format(t)}
+				</text>
+			{/each}
+			{#each xTicks as t (t.ts)}
+				<text
+					x={labelX(t.ts, t.label)}
+					y={height - 6}
+					text-anchor="middle"
+					class="fill-fg-faint font-mono text-[11px]"
+				>
+					{t.label}
+				</text>
+			{/each}
 			<g class="animate-wipe">
 				{#each series as s (s.key)}
 					{#each runs(s.points, x, y, step * 3) as run, j (j)}
@@ -258,7 +256,7 @@
 							<circle cx={run[0][0]} cy={run[0][1]} r="2" fill={s.color} />
 						{:else}
 							{#if fill}
-								<path d={areaPath(run, baseline)} fill={s.color} fill-opacity="0.06" />
+								<path d={areaPath(run, baseline)} fill={s.color} fill-opacity="0.1" />
 							{/if}
 							<path
 								d={linePath(run)}
@@ -271,7 +269,7 @@
 					{/each}
 				{/each}
 			</g>
-			{#if hover !== null}
+			{#if hover !== null && hover >= t0 && hover <= t1}
 				<line
 					x1={x(hover)}
 					x2={x(hover)}
@@ -294,11 +292,14 @@
 				{/each}
 			{/if}
 		</svg>
-		{#if hover !== null}
+		{#if hoverAt !== null && hover !== null && !small}
+			{@const at = x(hover)}
 			<div
+				bind:clientWidth={tooltipWidth}
 				class="pointer-events-none absolute -top-0.5 z-10 flex min-w-36 flex-col gap-1 rounded-lg border border-line-strong bg-raised p-3 shadow-popover"
-				style:left={x(hover) <= width / 2 ? `${x(hover) + 12}px` : undefined}
-				style:right={x(hover) > width / 2 ? `${width - x(hover) + 12}px` : undefined}
+				style:left="{at <= width / 2
+					? Math.max(0, Math.min(at + 12, width - tooltipWidth - 2))
+					: Math.max(0, at - 14 - tooltipWidth)}px"
 				aria-hidden="true"
 			>
 				{#if tooltip}
