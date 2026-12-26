@@ -147,6 +147,7 @@ func (s *Service) configure(ctx context.Context) error {
 	if cfg.OfflineAccessEnabled {
 		scopes = append(scopes, oidc.ScopeOfflineAccess)
 	}
+	scopes = append(scopes, cfg.ExtraScopes...)
 	s.oauth = oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: cfg.PublicURL + "/auth/oidc/callback", Endpoint: endpoint, Scopes: scopes}
 	s.verifier = p.VerifierContext(ctx, &oidc.Config{ClientID: cfg.ClientID})
 	s.mcpVerifier = p.VerifierContext(ctx, &oidc.Config{ClientID: cfg.PublicURL + MCPPath, SupportedSigningAlgs: []string{"RS256"}})
