@@ -28,8 +28,8 @@ import (
 var (
 	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
 	metricFields    = []string{
-		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "fans", "gpus", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
-		"procs", "sensors", "swapTotal", "swapUsed", "temp", "uptime",
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "fans", "gpus", "load", "mdstat", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"procs", "sensors", "swapTotal", "swapUsed", "temp", "uptime", "zfs",
 	}
 )
 
@@ -112,6 +112,10 @@ func checkHeartbeat(t *testing.T, out []byte) map[string]any {
 				if name, _ := g["name"].(string); name == "" || notNumber(g["usage"]) || notNumber(g["memUsed"]) || notNumber(g["power"]) {
 					t.Errorf("gpu = %v, want a name and numbers", g)
 				}
+			}
+		case "mdstat", "zfs":
+			if list, ok := v.([]any); !ok || len(list) != 0 {
+				t.Errorf("%s = %#v, want an empty list", k, v)
 			}
 		case "battery":
 			b, ok := v.(map[string]any)

@@ -48,7 +48,13 @@ func newStub(t *testing.T) *stub {
 		reply(w, api.Snapshot{Devices: []api.Device{
 			{ID: "nas1", Name: "NAS", HostName: "nas", DNSName: "nas.example.ts.net", Docker: true,
 				Metrics: &api.Metrics{Disk: &api.Usage{Used: 20 << 30, Total: 100 << 30}, Disks: []api.MountedDisk{{Mount: "/mnt/backup", Used: 61 << 30, Total: 100 << 30}},
-					Drives:  []api.DriveIO{{Name: "sda", Read: 2 << 20, Write: 512}},
+					Drives: []api.DriveIO{{Name: "sda", Read: 2 << 20, Write: 512}},
+					Arrays: []api.DiskArray{
+						{Name: "md0", Level: "raid1", State: api.DiskArrayStateDegraded, Detail: "1 of 2 drives working · sdb1 failed"},
+						{Name: "md1", State: api.DiskArrayStateInactive, Detail: "1 drive, but it didn't start"},
+						{Name: "md2", Level: "raid5", State: api.DiskArrayStateOK, Detail: "3 of 3 drives working · sdd failed", Failed: []string{"sdd"}},
+						{Name: "tank", Level: "zfs", State: api.DiskArrayStateOK},
+					},
 					Temp:    new(52.5),
 					Sensors: []api.SensorTemp{{Name: "nvme0", Temp: 38.5}}, Fans: []api.FanSpeed{{Name: "nct6798 fan2", RPM: 1180}},
 					GPUs: []api.GPU{
@@ -391,7 +397,7 @@ func TestControl(t *testing.T) {
 	}
 }
 
-func TestDevices_disksDrivesSensorsAndGPUs(t *testing.T) {
+func TestDevices_whatAMachineReports(t *testing.T) {
 	t.Parallel()
 	s := newStub(t)
 	r := s.run(t, "", "devices", "show", "nas")
@@ -399,6 +405,11 @@ func TestDevices_disksDrivesSensorsAndGPUs(t *testing.T) {
 	r.want(t, 0, "(61%)", "")
 	r.want(t, 0, "Disk I/O sda", "")
 	r.want(t, 0, "2.0 MiB/s read, 512 B/s written", "")
+	for name, want := range map[string]string{"RAID md0": "degraded, raid1, 1 of 2 drives working · sdb1 failed", "RAID md1": "inactive, 1 drive, but it didn't start", "RAID md2": "failed drive, raid5, 3 of 3 drives working · sdd failed", "ZFS pool tank": "ok"} {
+		if !regexp.MustCompile(`(?m)^` + name + ` +` + want + `$`).MatchString(r.stdout) {
+			t.Errorf("devices show = %q, want %s: %s", r.stdout, name, want)
+		}
+	}
 	r = s.run(t, "", "devices", "history", "nas")
 	if !regexp.MustCompile(`(?m)^Disk /mnt/backup +61% +59% +60% +61%`).MatchString(r.stdout) {
 		t.Errorf("devices history = %q, want a row for /mnt/backup", r.stdout)

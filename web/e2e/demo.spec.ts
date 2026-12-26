@@ -188,6 +188,23 @@ test('a device page shows its temperature sensors and fans', async ({ page }) =>
 	expect(problems).toEqual([]);
 });
 
+test('a device page shows its RAID arrays and ZFS pools', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const main = page.getByRole('main');
+	const card = main.locator('section', {
+		has: page.getByRole('heading', { name: 'RAID and ZFS' })
+	});
+	await expect(card.getByRole('listitem').filter({ hasText: 'md0' })).toHaveText(
+		/RAID 1\s*Healthy\s*2 drives/
+	);
+	await expect(card.getByRole('listitem').filter({ hasText: 'photos' })).toHaveText(
+		/ZFS pool\s*Healthy/
+	);
+	expect(problems).toEqual([]);
+});
+
 test('a device page and the inference page show its GPUs', async ({ page }) => {
 	const problems = await visit(page, '/devices');
 	await deviceLink(page, 'Desktop').click();

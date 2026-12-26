@@ -8,6 +8,7 @@ import (
 
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/docker"
+	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 )
 
@@ -125,6 +126,20 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		disk(d.Metrics.Disk, "disk:"+d.ID, "Disk", "/")
 		for _, o := range d.Metrics.Disks {
 			disk(o.usage(), "disk:"+d.ID+":"+o.Mount, "Disk "+o.Mount, o.Mount)
+		}
+		for _, a := range d.Metrics.Arrays {
+			problem, sev := arrayProblem(a)
+			if problem == "" || !rules.RAID {
+				continue
+			}
+			key := "raid:" + d.ID + ":" + a.Name
+			if a.Level == hostmetrics.LevelZFS {
+				key = "raid:" + d.ID + ":zfs:" + a.Name
+			}
+			add(alerts.Condition{
+				Key: key, Source: string(AlertSourceMetrics), DeviceID: d.ID, Severity: sev,
+				Title: arrayLabel(a) + " " + problem + " on " + d.Name, Detail: a.Detail + ".",
+			})
 		}
 		if u := d.Metrics.Memory; u != nil && rules.Memory {
 			if pct, ok := percent(u); ok && pct >= t.MemoryWarn {
@@ -336,6 +351,8 @@ func ruleOn(r settings.Rules, key string) bool {
 		return r.KeyExpiry
 	case "agent":
 		return r.AgentStopped
+	case "raid":
+		return r.RAID
 	case "disk":
 		return r.Disk
 	case "memory":

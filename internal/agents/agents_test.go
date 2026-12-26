@@ -50,6 +50,8 @@ func TestRegistry_Record(t *testing.T) {
 				"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
 				"sensors":[{"name":"nvme0","temp":38.5},{"name":"CPU Tctl","temp":45.5}],"fans":[{"name":"thinkpad fan1","rpm":2400}],
 				"gpus":[{"name":"NVIDIA A2","usage":35.5,"memUsed":4,"memTotal":16,"power":41.2,"temp":60,"asleep":false},{"name":"AMD GPU","usage":0,"memUsed":null,"memTotal":null,"power":null,"temp":null,"asleep":true}],
+				"mdstat":["md0 : active raid1 sdc1[2] sdb1[1](F) sda1[0]","      100 blocks super 1.2 [2/1] [U_]","      [==>..]  recovery = 12.5% (1/8) finish=1min"],
+				"zfs":[{"name":"tank","state":"SUSPENDED"}],
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -62,6 +64,10 @@ func TestRegistry_Record(t *testing.T) {
 					GPUs: []hostmetrics.GPU{
 						{Name: "NVIDIA A2", Usage: new(35.5), Mem: &hostmetrics.Usage{Used: 4, Total: 16}, Power: new(41.2), Temp: new(60.0)},
 						{Name: "AMD GPU", Usage: new(0.0), Asleep: true},
+					},
+					Arrays: []hostmetrics.Array{
+						{Name: "md0", Level: "raid1", State: hostmetrics.ArrayDegraded, Drives: 2, Missing: 1, Failed: []string{"sdb1"}, Action: hostmetrics.ArrayRebuilding, Progress: new(12.5)},
+						{Name: "tank", Level: hostmetrics.LevelZFS, State: hostmetrics.ArrayFailed, ZFS: "SUSPENDED"},
 					},
 					Disks: []hostmetrics.Disk{
 						{Mount: "/data", Used: 10, Total: 20},
@@ -272,6 +278,33 @@ func TestRegistry_Record_gpus(t *testing.T) {
 	want := []hostmetrics.GPU{{Name: "a", Usage: new(100.0), Mem: &hostmetrics.Usage{Used: 4, Total: 4}, Power: new(0.0)}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("a GPU out of range = %+v, want %+v", got, want)
+	}
+}
+
+func TestRegistry_Record_arrays(t *testing.T) {
+	t.Parallel()
+	var many, failed []string
+	for i := range hostmetrics.MaxArrays + 3 {
+		many = append(many, fmt.Sprintf(`"md%d : active raid1 sda%d[0]"`, i, i))
+		failed = append(failed, fmt.Sprintf("sd%d[%d](F)", i, i))
+	}
+	for _, tt := range []struct {
+		name, metrics string
+		want          int
+	}{
+		{"of the wrong type", `"mdstat":"md0 : active raid1 sda1[0]","zfs":{"name":"tank","state":"ONLINE"}`, 0},
+		{"with a line that isn't text", `"mdstat":["md0 : active raid1 sda1[0]",7]`, 0},
+		{"twice, or a pool with no name or no known state", `"mdstat":["md0 : active raid1 sda1[0]","md0 : active raid1 sda1[0]"],
+			"zfs":[{"name":"md0","state":"ONLINE"},{"name":"md0","state":"DEGRADED"},{"state":"ONLINE"},{"name":"a","state":"fine"},{"name":"b"}]`, 2},
+		{"too many", `"mdstat":[` + strings.Join(many, ",") + `]`, hostmetrics.MaxArrays},
+	} {
+		if s := record(t, `{"v":1,"metrics":{"cpu":1,`+tt.metrics+`}}`); s.CPU == nil || len(s.Arrays) != tt.want {
+			t.Errorf("%s: arrays = %+v, want %d", tt.name, s.Arrays, tt.want)
+		}
+	}
+	got := record(t, `{"v":1,"metrics":{"mdstat":["md0 : active raid6 `+strings.Join(failed, " ")+`","      [99999/1]  check = 250.0%"]}}`).Arrays
+	if len(got) != 1 || got[0].Drives != 4096 || got[0].Missing != 4096 || len(got[0].Failed) != 16 || *got[0].Progress != 100 {
+		t.Errorf("an array out of range = %+v, want it within the limits", got)
 	}
 }
 
