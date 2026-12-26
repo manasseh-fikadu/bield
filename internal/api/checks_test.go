@@ -364,6 +364,10 @@ func TestChecks_history(t *testing.T) {
 		t.Errorf("the step has uptime %v and latency %v, want 75%% and 12 ms", up, latency)
 	}
 
+	if len(history.Runs) != 1 || history.Runs[0] != 4 {
+		t.Errorf("runs = %v, want 4 in the one step", history.Runs)
+	}
+
 	var pings api.CheckHistory
 	get(t, h, "/api/checks/ping:laptop/history?range=1h", phoneIP, &pings)
 	if len(pings.Uptime) != 1 || *pings.Uptime[0].V != 50 || *pings.Latency[0].V != 8 {

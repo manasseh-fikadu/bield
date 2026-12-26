@@ -2693,6 +2693,10 @@ export interface CheckHistory {
    * Uptime is the percentage of the runs that passed, for the same steps.
    */
   uptime: Point[];
+  /**
+   * Runs is how many times the check ran in each of the same steps.
+   */
+  runs: number /* int */[];
 }
 /**
  * HealthHistory is the response to GET /api/health/history?range=, where the
@@ -4568,6 +4572,11 @@ export interface CodingModel {
    * none, so Cost is 0 and says nothing.
    */
   priced: boolean;
+  /**
+   * UnpricedTokens are the part of Tokens that Cost leaves out. A model
+   * with no price has a cost for the requests its tool gave one for.
+   */
+  unpricedTokens: number /* int64 */;
 }
 /**
  * CodingPoint is what a tool used in one hour or day. TS is its start, in

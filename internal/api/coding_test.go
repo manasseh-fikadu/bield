@@ -317,7 +317,10 @@ func TestCoding_unpricedAndOld(t *testing.T) {
 	if m := sum.Models[0]; m.Model != "paid-model" || !near(m.Cost, 0.25) || !m.Priced {
 		t.Errorf("Models[0] = %+v", m)
 	}
-	if m := sum.Models[1]; m.Model != "mystery-model" || m.Priced || m.Cost != 0 {
+	if m := sum.Models[0]; m.UnpricedTokens != 0 {
+		t.Errorf("Models[0] leaves out %d tokens, want none", m.UnpricedTokens)
+	}
+	if m := sum.Models[1]; m.Model != "mystery-model" || m.Priced || m.Cost != 0 || m.UnpricedTokens != 15 {
 		t.Errorf("Models[1] = %+v", m)
 	}
 	if sum.Totals.UnpricedTokens != 15 || !near(sum.Totals.Cost.Total, 0.25) {
@@ -325,5 +328,30 @@ func TestCoding_unpricedAndOld(t *testing.T) {
 	}
 	if len(sum.Sessions) != 1 || sum.Sessions[0].UnpricedTokens != 15 || sum.Sessions[0].Tokens.Total != 30 {
 		t.Errorf("Sessions = %+v, want one with 15 of its 30 tokens unpriced", sum.Sessions)
+	}
+}
+
+// A tool can say what one request to a model cost and not another.
+func TestCoding_partlyPricedModel(t *testing.T) {
+	t.Parallel()
+	h, st := codingHandler(t)
+	secret := enrolled(t, st, "laptop")
+	if err := st.SetCoding(t.Context(), "laptop", true); err != nil {
+		t.Fatal(err)
+	}
+	hour := time.Now().UTC().Add(-time.Hour).Format("2006-01-02T15")
+	body := `{"v":1,"usage":[
+	 {"tool":"opencode","session":"a","model":"mystery-model","speed":"standard","hour":"` + hour + `","in":10,"cr":0,"cw":0,"out":5,"reason":0,"n":1,"cost":0},
+	 {"tool":"opencode","session":"b","model":"mystery-model","speed":"standard","hour":"` + hour + `","in":20,"cr":0,"cw":0,"out":5,"reason":0,"n":1,"cost":0.25}]}`
+	if rec := sendAs(t, h, http.MethodPost, "/api/agent/sessions", laptopIP, secret, body); rec.Code != http.StatusNoContent {
+		t.Fatalf("POST = %d %s", rec.Code, rec.Body)
+	}
+	var sum api.CodingSummary
+	get(t, h, "/api/devices/laptop/coding?range=24h", laptopIP, &sum)
+	if len(sum.Models) != 1 {
+		t.Fatalf("models = %+v, want one", sum.Models)
+	}
+	if m := sum.Models[0]; !m.Priced || !near(m.Cost, 0.25) || m.UnpricedTokens != 15 || m.Tokens.Total != 40 {
+		t.Errorf("Models[0] = %+v, want $0.25 that leaves out 15 of 40 tokens", m)
 	}
 }

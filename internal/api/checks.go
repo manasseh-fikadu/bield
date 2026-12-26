@@ -359,7 +359,7 @@ func (h *handler) checkHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out := CheckHistory{From: from, To: to, Step: step.Milliseconds(), Latency: []Point{}, Uptime: []Point{}}
+	out := CheckHistory{From: from, To: to, Step: step.Milliseconds(), Latency: []Point{}, Uptime: []Point{}, Runs: []int{}}
 	if deviceID, ping := strings.CutPrefix(id, pingPrefix); ping {
 		d, _, found := h.deviceByID(deviceID)
 		if !found {
@@ -403,6 +403,7 @@ func (h *CheckHistory) add(start time.Time, runs, ok int, latency time.Duration)
 	}
 	h.Latency = append(h.Latency, p)
 	h.Uptime = append(h.Uptime, Point{TS: ts, V: new(float64(ok) / float64(runs) * 100)})
+	h.Runs = append(h.Runs, runs)
 }
 
 // healthHistory answers GET /api/health/history.

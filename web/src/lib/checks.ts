@@ -128,19 +128,33 @@ export interface UptimeBar {
 	uptime: number | null;
 }
 
-/** A time from `from` to `to` as `count` bars, each with the average of its uptime points. */
-export function uptimeBars(from: number, to: number, points: Point[], count: number): UptimeBar[] {
+/**
+ * A time from `from` to `to` as `count` bars, each with the uptime of its
+ * points. `runs` is how many results each point stands for.
+ */
+export function uptimeBars(
+	from: number,
+	to: number,
+	points: Point[],
+	runs: number[],
+	count: number
+): UptimeBar[] {
 	const length = (to - from) / count;
 	return Array.from({ length: count }, (_, i) => {
 		const start = from + i * length;
 		const end = start + length;
-		const inside = points.flatMap((p) =>
-			p.v !== null && p.ts >= start && (p.ts < end || (i === count - 1 && p.ts <= end)) ? [p.v] : []
-		);
+		let ran = 0;
+		let passed = 0;
+		points.forEach((p, j) => {
+			if (p.v !== null && p.ts >= start && (p.ts < end || (i === count - 1 && p.ts <= end))) {
+				ran += runs[j];
+				passed += p.v * runs[j];
+			}
+		});
 		return {
 			from: start,
 			to: end,
-			uptime: inside.length ? inside.reduce((n, v) => n + v, 0) / inside.length : null
+			uptime: ran ? passed / ran : null
 		};
 	});
 }

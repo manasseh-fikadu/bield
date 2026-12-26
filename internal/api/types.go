@@ -1828,6 +1828,8 @@ type CheckHistory struct {
 	Latency []Point `json:"latency"`
 	// Uptime is the percentage of the runs that passed, for the same steps.
 	Uptime []Point `json:"uptime"`
+	// Runs is how many times the check ran in each of the same steps.
+	Runs []int `json:"runs"`
 }
 
 // HealthHistory is the response to GET /api/health/history?range=, where the
@@ -3196,6 +3198,9 @@ type CodingModel struct {
 	// Priced is false if Bield has no price for the model and the tool gave
 	// none, so Cost is 0 and says nothing.
 	Priced bool `json:"priced"`
+	// UnpricedTokens are the part of Tokens that Cost leaves out. A model
+	// with no price has a cost for the requests its tool gave one for.
+	UnpricedTokens int64 `json:"unpricedTokens"`
 }
 
 // CodingPoint is what a tool used in one hour or day. TS is its start, in

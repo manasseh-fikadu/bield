@@ -257,7 +257,7 @@ func summarizeCoding(in codingInput) CodingSummary {
 	for k, t := range byModel {
 		out.Models = append(out.Models, CodingModel{
 			Tool: k.tool, Model: k.model, Cost: t.price.Total, Tokens: t.codingTokens(),
-			Sessions: len(t.sessions), Priced: t.priced,
+			Sessions: len(t.sessions), Priced: t.priced, UnpricedTokens: t.unpriced,
 		})
 	}
 	slices.SortFunc(out.Models, func(a, b CodingModel) int {

@@ -23,8 +23,14 @@
 
 	const bars = $derived(
 		history
-			? uptimeBars(Date.parse(history.from), Date.parse(history.to), history.uptime, 24)
-			: uptimeBars(Date.now() - day, Date.now(), [], 24)
+			? uptimeBars(
+					Date.parse(history.from),
+					Date.parse(history.to),
+					history.uptime,
+					history.runs,
+					24
+				)
+			: uptimeBars(Date.now() - day, Date.now(), [], [], 24)
 	);
 
 	$effect(() => {

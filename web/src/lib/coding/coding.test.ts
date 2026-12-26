@@ -111,8 +111,8 @@ describe('dollars', () => {
 		const summary = {
 			totals: { unpricedTokens: 4_200_000 },
 			models: [
-				{ model: 'listed', priced: true },
-				...models.map((model) => ({ model, priced: false }))
+				{ model: 'listed', unpricedTokens: 0 },
+				...models.map((model) => ({ model, unpricedTokens: 1 }))
 			]
 		} as unknown as CodingSummary;
 		expect(unpricedText(summary)).toBe(want);

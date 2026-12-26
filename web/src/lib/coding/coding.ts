@@ -195,7 +195,9 @@ export function costText(cost: number, unpriced: number): string {
 
 /** What a cost leaves out, such as "Leaves out 4.2M tokens of claude-next, which has no price yet". */
 export function unpricedText(summary: CodingSummary): string {
-	const models = [...new Set(summary.models.filter((m) => !m.priced).map((m) => m.model))];
+	const models = [
+		...new Set(summary.models.filter((m) => m.unpricedTokens > 0).map((m) => m.model))
+	];
 	const named =
 		models.length > 2
 			? `${models.length} models`

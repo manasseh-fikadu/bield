@@ -61,7 +61,7 @@
 				name: m.model,
 				hint: toolName(m.tool),
 				color: toolColor(m.tool),
-				unpriced: m.priced ? 0 : m.tokens.total,
+				unpriced: m.unpricedTokens,
 				cost: m.cost,
 				tokens: m.tokens.total
 			}));

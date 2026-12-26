@@ -66,7 +66,13 @@
 		ts: now - (24 - i) * 3_600_000,
 		v: i < 2 ? null : i === 12 ? 85 : i === 19 ? 20 : 100
 	}));
-	const dayBars = uptimeBars(now - 86_400_000, now, uptime, 24);
+	const dayBars = uptimeBars(
+		now - 86_400_000,
+		now,
+		uptime,
+		uptime.map(() => 1),
+		24
+	);
 
 	const release: HubUpdate = {
 		version: 'v0.10.0',

@@ -138,9 +138,9 @@ describe('uptimeBars', () => {
 		{ ts: 80, v: 40 }
 	];
 
-	test('averages each part, and leaves out the ones with no results', () => {
-		expect(uptimeBars(0, 80, points, 4)).toEqual([
-			{ from: 0, to: 20, uptime: 50 },
+	test('sums up each part by its runs, and leaves out the ones with no results', () => {
+		expect(uptimeBars(0, 80, points, [9, 1, 2, 0, 5], 4)).toEqual([
+			{ from: 0, to: 20, uptime: 90 },
 			{ from: 20, to: 40, uptime: 100 },
 			{ from: 40, to: 60, uptime: null },
 			{ from: 60, to: 80, uptime: 40 }
@@ -148,6 +148,6 @@ describe('uptimeBars', () => {
 	});
 
 	test('no results leave every bar blank', () => {
-		expect(uptimeBars(0, 80, [], 2).map((b) => b.uptime)).toEqual([null, null]);
+		expect(uptimeBars(0, 80, [], [], 2).map((b) => b.uptime)).toEqual([null, null]);
 	});
 });
