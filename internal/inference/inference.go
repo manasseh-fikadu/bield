@@ -169,6 +169,9 @@ type Runner struct {
 	// UnknownKind says the agent reported a kind this Bield doesn't know,
 	// kept as OpenAI, which may be a proxy to paid cloud APIs.
 	UnknownKind bool
+	// down says that the agent has looked since the runner stopped and it
+	// wasn't running, so if it answers after a start, it's the new run.
+	down bool
 }
 
 // A Model is one model a runner serves.
@@ -237,15 +240,7 @@ type device struct {
 	// acted are the runners Bield started or stopped, by port, until the
 	// agent reports what became of them. A stopped one stays, since an agent
 	// sees no stopped container, and Bield couldn't start it again.
-	acted map[int]action
-}
-
-// An action is a runner as Bield left it when it started or stopped it.
-type action struct {
-	Runner
-	// down says that the agent has looked since the stop and it wasn't
-	// running, so if it answers now, it's the new run.
-	down bool
+	acted map[int]Runner
 }
 
 // NewStore returns an empty Store.
@@ -344,7 +339,7 @@ func (s *Store) Started(deviceID string, r Runner, now time.Time) {
 // Stopped records that Bield stopped r, a runner of a device, at now, so that
 // it shows as stopped before the agent looks again, and can be started again.
 func (s *Store) Stopped(deviceID string, r Runner, now time.Time) {
-	r.Status, r.Last = Stopped, Event{EventStopped, now}
+	r.Status, r.Last, r.down = Stopped, Event{EventStopped, now}, false
 	s.act(deviceID, r)
 }
 
@@ -367,10 +362,11 @@ func (s *Store) act(deviceID string, r Runner) {
 		return
 	}
 	if d.acted == nil {
-		d.acted = map[int]action{}
+		d.acted = map[int]Runner{}
 	}
 	r.Error, r.Models = "", []Model{}
-	d.acted[r.Port] = action{Runner: r, down: d.down(r)}
+	r.down = r.down || d.down(r)
+	d.acted[r.Port] = r
 	s.changes.Add(1)
 }
 
@@ -458,8 +454,8 @@ func (d *device) update(runners []Runner, now time.Time) {
 // says enough about at now, and reports whether there were any.
 func (d *device) settle(now time.Time) (changed bool) {
 	for port, a := range d.acted {
-		i := d.find(a.Runner)
-		if !a.down && d.down(a.Runner) {
+		i := d.find(a)
+		if !a.down && d.down(a) {
 			a.down = true
 			d.acted[port] = a
 		}
@@ -476,12 +472,12 @@ func (d *device) settle(now time.Time) (changed bool) {
 			}
 		case a.Status == Starting:
 			// The agent may still say what it saw before Bield stopped it.
-			done = age > lookTime || (d.runners[i].Status != Stopped && (a.down || !sameRunner(d.runners[i], a.Runner)))
+			done = age > lookTime || (d.runners[i].Status != Stopped && (a.down || !sameRunner(d.runners[i], a)))
 		case d.runners[i].Status == Stopped:
 			done = true
 		default:
 			// Either the agent hasn't looked since the stop, or it runs again.
-			done = age > lookTime || !sameRunner(d.runners[i], a.Runner)
+			done = age > lookTime || !sameRunner(d.runners[i], a)
 		}
 		if done {
 			delete(d.acted, port)
@@ -585,11 +581,12 @@ func (s *Store) Device(deviceID string, now time.Time) (View, bool) {
 	v := View{Runners: make([]Runner, 0, len(d.runners)+len(d.acted)), LeftOut: d.leftOut, SeenAt: d.seenAt, Stale: stale(d, now)}
 	for _, r := range d.runners {
 		if _, ok := d.acted[r.Port]; !ok {
+			r.down = r.Status == Stopped
 			v.Runners = append(v.Runners, r)
 		}
 	}
-	for _, a := range d.acted {
-		v.Runners = append(v.Runners, a.Runner)
+	for _, r := range d.acted {
+		v.Runners = append(v.Runners, r)
 	}
 	slices.SortStableFunc(v.Runners, func(a, b Runner) int { return a.Port - b.Port })
 	for port, g := range d.gone {

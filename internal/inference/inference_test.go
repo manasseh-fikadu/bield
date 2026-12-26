@@ -566,6 +566,9 @@ func TestStore_startStopNoPID(t *testing.T) {
 		// stopped and started are what the agent says, if it looks then,
 		// after the stop and right after the start: a status, or none.
 		stopped, started string
+		// slow says that the start takes so long that the agent reports the
+		// runner up before it's done.
+		slow bool
 		// socket is the one the agent says at the end. It was 7 at first.
 		socket int
 		want   string
@@ -574,6 +577,7 @@ func TestStore_startStopNoPID(t *testing.T) {
 		{name: "the agent didn't list it once stopped", runner: container, stopped: none, want: Up},
 		{name: "the agent saw it stopped after the start", runner: unit, started: Stopped, want: Up},
 		{name: "the agent didn't list it after the start", runner: container, started: none, want: Up},
+		{name: "the agent saw it up before the start was done", runner: unit, stopped: Stopped, slow: true, want: Up},
 		{name: "a quick restart, on a new socket", runner: unit, socket: 8, want: Up},
 		{name: "a quick restart, and the agent hasn't looked yet", runner: unit, socket: 7, want: Starting},
 		{name: "a quick restart, with an agent that doesn't say the socket", runner: unit, want: Starting},
@@ -610,7 +614,11 @@ func TestStore_startStopNoPID(t *testing.T) {
 				if tt.stopped != "" {
 					report(tt.stopped, 0)
 				}
-				s.Started("laptop", look(Stopped), time.Now())
+				r := look(Stopped)
+				if tt.slow {
+					report(Up, tt.socket)
+				}
+				s.Started("laptop", r, time.Now())
 				time.Sleep(10 * time.Second)
 				if tt.started != "" {
 					report(tt.started, 0)
