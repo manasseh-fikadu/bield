@@ -73,7 +73,9 @@ BIELD_OIDC_ADMIN_GROUPS='["<admin group>"]'
 BIELD_OIDC_VIEWER_GROUPS='["<viewer group>"]'
 ```
 
-Take the subject IDs out when you switch. They keep working next to groups, so someone listed there keeps their role after they leave the group.
+Groups come from LDAP or from the OAuth provider that people sign in to Tinyauth with. People in `TINYAUTH_AUTH_USERS` have no groups, so keep their subject IDs in Bield's settings, or they lose their role. Take everyone else's out. Subject IDs keep working next to groups, so someone listed there keeps their role after they leave the group.
+
+Someone who leaves a group keeps their role until their Bield session ends, because Tinyauth sends the groups from sign-in again each time Bield renews the session. With an OAuth provider, they keep it until they sign in to Tinyauth again too.
 
 ## How long a session lasts
 
@@ -82,12 +84,12 @@ Bield renews the session with Tinyauth in the background. A session ends when th
 - `BIELD_OIDC_SESSION_TTL` has passed since sign-in. That's 24 hours unless you change it.
 - Tinyauth's refresh token has expired because nobody used Bield for a while. The token lasts twice as long as `TINYAUTH_AUTH_SESSIONEXPIRY`, so 48 hours unless you change it.
 
-Removing someone from Tinyauth stops new sign-ins, but it doesn't end the Bield session they have. To cut someone off at once, take their subject ID out of Bield's settings and restart Bield. An admin's [API tokens](cli.md#api-tokens) keep working after that, so revoke those too.
+Removing someone from Tinyauth stops new sign-ins, but it doesn't end the Bield session they have. To cut someone off at once, take their subject ID out of Bield's settings and restart Bield. If their role comes from a group, change `BIELD_OIDC_TOKEN_ENCRYPTION_KEY` and restart Bield instead, which signs everyone out. An admin's [API tokens](cli.md#api-tokens) keep working after that, so revoke those too.
 
 ## When something goes wrong
 
 | What you see | What to do |
 | --- | --- |
-| "access denied" after signing in | The person has no role. Check that the subject ID on the page is in Bield's settings |
+| "access denied" after signing in | The person has no role. Check that the subject ID on the page, or one of their groups, is in Bield's settings |
 | "sign-in temporarily unavailable" | Bield can't reach Tinyauth, or doesn't trust its certificate. Look for `OIDC discovery unavailable` in Bield's log |
 | "The provided redirect URI is not trusted" | The callback address in Tinyauth has to be exactly `BIELD_OIDC_PUBLIC_URL` with `/auth/oidc/callback` after it |
