@@ -85,9 +85,7 @@ func (r *reader) disks(root *Usage) []Disk {
 			d.Total = d.Used + free
 			continue
 		}
-		if mounts["/"].kind == "overlay" && root != nil && used+avail == root.Total {
-			// In a container, / is a folder of a disk of the host, which
-			// its volumes can be on too.
+		if mounts["/"].kind == "overlay" && root != nil && holdsRoot(mounts, m, Usage{Used: used, Total: used + avail}, *root) {
 			continue
 		}
 		if m.kind == "zfs" {
@@ -97,6 +95,24 @@ func (r *reader) disks(root *Usage) []Disk {
 	}
 	slices.SortFunc(out, func(a, b Disk) int { return strings.Compare(a.Mount, b.Mount) })
 	return out[:min(len(out), MaxDisks)]
+}
+
+// holdsRoot reports whether m, whose usage is u, is on the disk that holds the
+// / of a container, whose usage is root. That's a disk of the host, which the
+// container's volumes can be on too, and an overlay doesn't name it.
+func holdsRoot(mounts map[string]mount, m mount, u, root Usage) bool {
+	if u.Total != root.Total {
+		return false
+	}
+	// Docker keeps these files on the disk that holds its containers.
+	for _, p := range []string{"/etc/hostname", "/etc/hosts", "/etc/resolv.conf"} {
+		if f := mounts[p]; strings.HasPrefix(f.source, "/dev/") {
+			return m.dev == f.dev
+		}
+	}
+	// Other disks can have the same size, and files can be written between
+	// reading the two.
+	return max(u.Used, root.Used)-min(u.Used, root.Used) <= root.Total/100
 }
 
 // counts reports whether m is a disk of the machine that it can fill up,

@@ -81,11 +81,16 @@ func TestLinuxDisks(t *testing.T) {
 	const container = "1 0 0:60 / / rw - overlay none rw,lowerdir=/x\n" +
 		"2 1 8:2 /volumes/bield /var/lib/bield rw - ext4 /dev/sda2 rw\n" +
 		"3 1 8:2 /hosts /etc/hosts rw - ext4 /dev/sda2 rw\n4 1 8:17 / /srv rw - ext4 /dev/sdb1 rw\n"
+	noHosts := strings.Replace(container, "3 1 8:2 /hosts /etc/hosts rw - ext4 /dev/sda2 rw\n", "", 1)
+	// The disk behind / was written to since df read /.
 	const containerDF = "Filesystem 1024-blocks Used Available Capacity Mounted on\noverlay 1050 600 400 60% /\n" +
-		"/dev/sda2 1050 600 400 60% /var/lib/bield\n/dev/sdb1 30 10 20 34% /srv\n"
+		"/dev/sda2 1050 601 399 61% /var/lib/bield\n/dev/sdb1 "
 	for _, tt := range []struct{ name, mounts, df, want string }{
 		{"every kind of mount", files["mountinfo"], files["df"], files["disks"]},
-		{"a container", container, containerDF, "/srv 10 30\n"},
+		{"a container", container, containerDF + "30 10 20 34% /srv\n", "/srv 10 30\n"},
+		{"a container with a disk of the same size", container, containerDF + "1050 100 900 10% /srv\n", "/srv 100 1000\n"},
+		{"a container with a disk of the same size and use", container, containerDF + "1050 600 400 60% /srv\n", "/srv 600 1000\n"},
+		{"a container without files of the host", noHosts, containerDF + "1050 100 900 10% /srv\n", "/srv 100 1000\n"},
 		{"one disk", "22 1 8:2 / / rw - ext4 /dev/sda2 rw\n", files["df"], ""},
 		{"no mountinfo", "", files["df"], ""},
 	} {
