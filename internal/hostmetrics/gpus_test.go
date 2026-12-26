@@ -215,15 +215,21 @@ func TestCollector_gpuRests(t *testing.T) {
 		}
 	}
 
-	for control, sensors := range map[string]int{"auto": 0, "on": 1} {
+	// The next GPU keeps its name.
+	for control, want := range map[string][]string{"auto": {"amdgpu 2"}, "on": {"amdgpu", "amdgpu 2"}} {
 		sys := newFake()
 		sys.change(map[string]string{
 			"sys/class/hwmon/hwmon2/name": "amdgpu\n", "sys/class/hwmon/hwmon2/temp1_input": "50000\n",
 			"sys/class/hwmon/hwmon2/device/uevent":        "DRIVER=amdgpu\nPCI_CLASS=30000\n",
 			"sys/class/hwmon/hwmon2/device/power/control": control + "\n",
+			"sys/class/hwmon/hwmon3/name":                 "amdgpu\n", "sys/class/hwmon/hwmon3/temp1_input": "51000\n",
 		})
-		if s := collect(t, sys, 1, nil)[0].Sample.Sensors; len(s) != sensors {
-			t.Errorf("power control %s: sensors = %+v, want %d", control, s, sensors)
+		var got []string
+		for _, s := range collect(t, sys, 1, nil)[0].Sample.Sensors {
+			got = append(got, s.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("power control %s: sensors = %q, want %q", control, got, want)
 		}
 	}
 }

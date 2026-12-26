@@ -349,14 +349,15 @@ sensor_temp() {
 # and then also when it stops.
 FANS_TURNED=$'\n'
 linux_sensors() {
-  local LC_ALL=C dir driver chip first input label name t f n nt=0 nf=0 die="" cpu="" seen=$'\n'
+  local LC_ALL=C dir driver chip first input label name rests t f n nt=0 nf=0 die="" cpu="" seen=$'\n'
   sensors="" fans=""
   for dir in "$1"/class/hwmon/hwmon*; do
     sys_line "$dir/name" || continue
     driver=$REPLY chip=$REPLY
     # Reading the sensors of a GPU that can go to sleep keeps it awake, or wakes it. linux_gpus has
     # its temperature.
-    if gpu_about "$dir/device/uevent" && gpu_can_sleep "$dir/device"; then continue; fi
+    rests=""
+    if gpu_about "$dir/device/uevent" && gpu_can_sleep "$dir/device"; then rests=1; fi
     case "$driver" in
       coretemp | k10temp | k8temp | zenpower | via_cputemp | cputemp | cpu_thermal) chip=CPU ;;
       nvme)
@@ -376,6 +377,10 @@ linux_sensors() {
       label=$REPLY
       # The package's sensor is as hot as its hottest core.
       case "$first/$label" in "Package id"*"/Core "[0-9]*) continue ;; esac
+      if [ "$label" = Composite ]; then label="" # the drive as a whole
+      elif [ -z "$label" ] && [ "${input##*/}" != temp1_input ]; then label=${input##*/} label=${label%_input}; fi
+      sensor_name temp "$chip${label:+ $label}"
+      [ -z "$rests" ] || continue
       sensor_temp "$input" || continue
       t=$REPLY
       if [ "$chip" = CPU ]; then
@@ -385,21 +390,20 @@ linux_sensors() {
           if [ -z "$die" ] || [ "$t" -gt "$die" ]; then die=$t; fi
         elif [ -z "$cpu" ] || [ "$t" -gt "$cpu" ]; then cpu=$t; fi
       fi
-      if [ "$label" = Composite ]; then label="" # the drive as a whole
-      elif [ -z "$label" ] && [ "${input##*/}" != temp1_input ]; then label=${input##*/} label=${label%_input}; fi
-      sensor_name temp "$chip${label:+ $label}"
       [ "$nt" -lt 32 ] || continue
       nt=$((nt + 1))
       sensors="$sensors${sensors:+,}{\"name\":$(json_str "$name"),\"temp\":$(milli "$t")}"
     done
     for input in "$dir"/fan*_input; do
-      sensor "$input" || continue
-      t=$REPLY
-      [ "$t" -ge 0 ] || continue
+      [ -e "$input" ] || continue
       sys_line "${input%_input}_label"
       label=$REPLY
       if [ -z "$label" ]; then label=${input##*/} label=${label%_input}; fi
       sensor_name fan "$chip $label"
+      [ -z "$rests" ] || continue
+      sensor "$input" || continue
+      t=$REPLY
+      [ "$t" -ge 0 ] || continue
       case "$FANS_TURNED" in
         *$'\n'"$name"$'\n'*) ;;
         *) [ "$t" -gt 0 ] || continue; FANS_TURNED="$FANS_TURNED$name"$'\n' ;;
@@ -414,7 +418,8 @@ linux_sensors() {
 }
 
 # Sets name to $2 for a sensor of kind $1, with a number if linux_sensors had that name already, such
-# as for the sensors of two memory modules.
+# as for the sensors of two memory modules. It also has to count those that can't be read, or the
+# others would get their names, and their history.
 sensor_name() {
   local n=1
   name=$2

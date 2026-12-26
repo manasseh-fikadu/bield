@@ -188,14 +188,15 @@ func TestLinuxGPUs_rest(t *testing.T) {
 		}
 	}
 
-	for control, sensors := range map[string]int{"auto": 0, "on": 1} {
+	// The next GPU keeps its name.
+	for control, want := range map[string]string{"auto": "amdgpu 2: 51°C\n", "on": "amdgpu 2: 51°C\namdgpu: 50°C\n"} {
 		root := t.TempDir()
 		writeGPUs(t, root, `class/hwmon/hwmon2/device/uevent DRIVER=amdgpu\nPCI_CLASS=30000`+
-			"\nclass/hwmon/hwmon2/name amdgpu\nclass/hwmon/hwmon2/temp1_input 50000\nclass/hwmon/hwmon2/device/power/control "+control+"\n")
+			"\nclass/hwmon/hwmon3/name amdgpu\nclass/hwmon/hwmon3/temp1_input 51000\nclass/hwmon/hwmon2/name amdgpu\nclass/hwmon/hwmon2/temp1_input 50000\nclass/hwmon/hwmon2/device/power/control "+control+"\n")
 		var got sensorReport
 		runAgentFunc(t, nil, &got, printSensors, root)
-		if len(got.Sensors) != sensors {
-			t.Errorf("power control %s: sensors = %+v, want %d", control, got.Sensors, sensors)
+		if got.lines() != want {
+			t.Errorf("power control %s: sensors = %q, want %q", control, got.lines(), want)
 		}
 	}
 }

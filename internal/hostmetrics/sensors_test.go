@@ -62,6 +62,32 @@ func TestCollector_sensors(t *testing.T) {
 	}
 }
 
+// A sensor and a fan keep their names when the ones before them can't be read.
+func TestCollector_sensorNames(t *testing.T) {
+	t.Parallel()
+	sys := newFake()
+	for _, chip := range []string{"0", "1"} {
+		dir := "sys/class/hwmon/hwmon" + chip
+		sys.change(map[string]string{dir + "/name": "jc42\n", dir + "/temp1_input": "3" + chip + "000\n", dir + "/fan1_input": "50" + chip + "\n"})
+	}
+	readings := collect(t, sys, 3, func(i int) {
+		sys.change([]map[string]string{
+			{"sys/class/hwmon/hwmon0/temp1_fault": "1\n", "sys/class/hwmon/hwmon0/fan1_fault": "1\n"},
+			{"sys/class/hwmon/hwmon0/temp1_fault": "0\n", "sys/class/hwmon/hwmon0/fan1_fault": "0\n"},
+			nil,
+		}[i])
+	})
+	for i, r := range readings {
+		sensors, fans := []hostmetrics.Sensor{{Name: "jc42", Temp: 30}, {Name: "jc42 2", Temp: 31}}, []hostmetrics.Fan{{Name: "jc42 fan1", RPM: 500}, {Name: "jc42 fan1 2", RPM: 501}}
+		if i == 1 {
+			sensors, fans = sensors[1:], fans[1:]
+		}
+		if !slices.Equal(r.Sample.Sensors, sensors) || !slices.Equal(r.Sample.Fans, fans) {
+			t.Errorf("sample %d: sensors = %+v, fans = %+v, want %+v and %+v", i, r.Sample.Sensors, r.Sample.Fans, sensors, fans)
+		}
+	}
+}
+
 func TestCollector_cpuTemperature(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
