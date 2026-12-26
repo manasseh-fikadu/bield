@@ -1,5 +1,5 @@
 // Package hostmetrics measures the machine Bield runs on: CPU, memory, swap,
-// disks, load, network, temperatures, fans, GPUs and uptime. It reads them from
+// disks, RAID, load, network, temperatures, fans, GPUs and uptime. It reads them from
 // /proc and /sys, so it only works on Linux. Other machines need the agent.
 package hostmetrics
 
@@ -70,6 +70,8 @@ type Sample struct {
 	Fans    []Fan
 	// GPUs are the machine's GPUs.
 	GPUs []GPU
+	// Arrays are the machine's software RAID arrays and ZFS pools.
+	Arrays []Array
 	// Uptime is how long since the machine booted.
 	Uptime time.Duration
 }
@@ -260,6 +262,7 @@ func (r *reader) sample(ctx context.Context, now time.Time) (Sample, error) {
 		s.Temp = r.temperature()
 	}
 	s.GPUs = r.gpus(ctx, now)
+	s.Arrays = r.arrays()
 	if up, err := r.read("proc/uptime"); err == nil {
 		if f := strings.Fields(up); len(f) > 0 {
 			if secs, err := strconv.ParseFloat(f[0], 64); err == nil {

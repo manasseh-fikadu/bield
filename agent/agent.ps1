@@ -419,6 +419,8 @@ function Get-Payload {
       sensors = @()
       fans = @()
       gpus = @()
+      mdstat = @()
+      zfs = @()
       battery = $battery
       uptime = $uptime
       procs = $procCount

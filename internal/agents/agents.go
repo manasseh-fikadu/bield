@@ -43,6 +43,9 @@ const (
 	maxTempAbs = 1000
 	maxRPM     = 1_000_000
 	maxWatts   = 100_000
+	// An array of Linux's has at most 1920 drives.
+	maxArrayDrives = 4096
+	maxFailed      = 16
 )
 
 // ErrVersion means a heartbeat isn't in a format Bield knows.
@@ -95,7 +98,12 @@ type metrics struct {
 	Sensors sensors `json:"sensors"`
 	Fans    fans    `json:"fans"`
 	// GPUs are a Linux machine's GPUs. They came with Disks.
-	GPUs    gpus     `json:"gpus"`
+	GPUs gpus `json:"gpus"`
+	// MDStat is the lines of a Linux machine's /proc/mdstat, which say how its
+	// RAID arrays are, and ZFS the states of its ZFS pools. They came with
+	// Disks.
+	MDStat  lines    `json:"mdstat"`
+	ZFS     pools    `json:"zfs"`
 	Battery *battery `json:"battery"`
 	Uptime  number   `json:"uptime"`
 	Procs   number   `json:"procs"`
@@ -190,6 +198,33 @@ func (d *gpus) UnmarshalJSON(b []byte) error {
 	var list []gpu
 	if json.Unmarshal(b, &list) == nil {
 		*d = list
+	}
+	return nil
+}
+
+// lines is a JSON value that counts only if it's a list of strings.
+type lines []string
+
+func (l *lines) UnmarshalJSON(b []byte) error {
+	var list []string
+	if json.Unmarshal(b, &list) == nil {
+		*l = list
+	}
+	return nil
+}
+
+type pool struct {
+	Name  text `json:"name"`
+	State text `json:"state"`
+}
+
+// pools is a JSON value that counts only if it's a list of pools.
+type pools []pool
+
+func (p *pools) UnmarshalJSON(b []byte) error {
+	var list []pool
+	if json.Unmarshal(b, &list) == nil {
+		*p = list
 	}
 	return nil
 }
@@ -466,6 +501,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 		s.Temp = t
 	}
 	s.Sensors, s.Fans, s.GPUs = temperatures(m.Sensors), fanSpeeds(m.Fans), graphics(m.GPUs)
+	s.Arrays = arrays(m.MDStat, m.ZFS)
 	s.Uptime = time.Duration(upTo(m.Uptime, maxUptime.Seconds())) * time.Second
 
 	rx, tx := m.NetRxTotal.v, m.NetTxTotal.v
@@ -618,6 +654,36 @@ func graphics(list []gpu) []hostmetrics.GPU {
 	return out
 }
 
+// arrays returns the RAID arrays and ZFS pools of a heartbeat, each once.
+func arrays(mdstat []string, zfs []pool) []hostmetrics.Array {
+	var out []hostmetrics.Array
+	add := func(a hostmetrics.Array) {
+		if !slices.ContainsFunc(out, func(o hostmetrics.Array) bool {
+			return o.Name == a.Name && (o.Level == hostmetrics.LevelZFS) == (a.Level == hostmetrics.LevelZFS)
+		}) {
+			out = append(out, a)
+		}
+	}
+	for _, a := range hostmetrics.MDArrays(mdstat) {
+		a.Name, a.Level, a.Drives = clean(text(a.Name), maxShort), clean(text(a.Level), maxShort), min(a.Drives, maxArrayDrives)
+		a.Missing = min(a.Missing, a.Drives)
+		a.Failed = a.Failed[:min(len(a.Failed), maxFailed)]
+		for i, name := range a.Failed {
+			a.Failed[i] = clean(text(name), maxShort)
+		}
+		if p := a.Progress; p != nil {
+			*p = min(*p, 100)
+		}
+		add(a)
+	}
+	for _, p := range zfs {
+		if a, ok := hostmetrics.ZFSPool(clean(p.Name, maxText), string(p.State)); ok {
+			add(a)
+		}
+	}
+	return hostmetrics.SortArrays(out)
+}
+
 // upTo returns n between 0 and most, or 0 if it's missing.
 func upTo(n number, most float64) float64 {
 	if n.v == nil {
@@ -650,6 +716,7 @@ type saved struct {
 	Sensors  []savedSensor `json:"sensors,omitempty"`
 	Fans     []savedFan    `json:"fans,omitempty"`
 	GPUs     []savedGPU    `json:"gpus,omitempty"`
+	Arrays   []savedArray  `json:"arrays,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
 	Hostname string        `json:"hostname,omitempty"`
@@ -689,6 +756,18 @@ type savedGPU struct {
 	Asleep bool        `json:"asleep,omitempty"`
 }
 
+type savedArray struct {
+	Name     string                  `json:"name"`
+	Level    string                  `json:"level,omitempty"`
+	State    hostmetrics.ArrayState  `json:"state"`
+	Drives   int                     `json:"drives,omitempty"`
+	Missing  int                     `json:"missing,omitempty"`
+	Failed   []string                `json:"failed,omitempty"`
+	Action   hostmetrics.ArrayAction `json:"action,omitempty"`
+	Progress *float64                `json:"progress,omitempty"`
+	ZFS      string                  `json:"zfs,omitempty"`
+}
+
 type savedBattery struct {
 	Percent  float64 `json:"percent"`
 	Charging bool    `json:"charging,omitempty"`
@@ -717,6 +796,9 @@ func newSaved(r Report) saved {
 	}
 	for _, v := range s.GPUs {
 		out.GPUs = append(out.GPUs, savedGPU{v.Name, v.Usage, (*savedUsage)(v.Mem), v.Power, v.Temp, v.Asleep})
+	}
+	for _, v := range s.Arrays {
+		out.Arrays = append(out.Arrays, savedArray(v))
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -763,6 +845,9 @@ func (s saved) report(at time.Time) Report {
 	}
 	for _, v := range s.GPUs {
 		r.Sample.GPUs = append(r.Sample.GPUs, hostmetrics.GPU{Name: v.Name, Usage: v.Usage, Mem: (*hostmetrics.Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
+	}
+	for _, v := range s.Arrays {
+		r.Sample.Arrays = append(r.Sample.Arrays, hostmetrics.Array(v))
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}

@@ -751,6 +751,28 @@ gpu_read() {
   is="\"memUsed\":$mu,\"memTotal\":$mt,\"power\":$p,\"temp\":$t"
 }
 
+# Reads how the machine's RAID arrays and ZFS pools are, from the /proc in $1: into mdstat, the lines
+# of the kernel's list of arrays, which the hub makes sense of, and into zfs, the state of each pool.
+# Unlike the zpool command, the file with a pool's state never waits for a pool that hangs.
+linux_raid() {
+  local LC_ALL=C line f name n=0
+  mdstat="" zfs=""
+  if [ -r "$1/mdstat" ]; then
+    while IFS= read -r line; do
+      case "$line" in md* | " "*[!\ ]*) ;; *) continue ;; esac
+      [ "$n" -lt 256 ] || break
+      n=$((n + 1))
+      mdstat="$mdstat${mdstat:+,}$(json_str "$line")"
+    done < "$1/mdstat"
+  fi
+  for f in "$1"/spl/kstat/zfs/*/state; do
+    sys_line "$f" || continue
+    name=${f%/state} name=${name##*/}
+    zfs="$zfs${zfs:+,}{\"name\":$(json_str "$name"),\"state\":$(json_str "$REPLY")}"
+  done
+  mdstat="[$mdstat]" zfs="[$zfs]"
+}
+
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
 # $1. Must pick them the same way the hub does (disks in internal/hostmetrics): not read-only disks,
 # network shares, whose server may not answer, or what holds no disk's files, such as tmpfs. A disk
@@ -864,6 +886,7 @@ $(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", $2 * 1024, $3 * 1024 }')
 EOF
   disks=$(linux_disks /proc)
   drives=$(linux_drives /proc /sys)
+  linux_raid /proc
   read -r load1 load5 load15 _ <<EOF
 $(cat /proc/loadavg)
 EOF
@@ -1015,7 +1038,7 @@ END {
 }
 
 build_payload() {
-  usage=null sensors="[]" fans="[]" gpus="[]"
+  usage=null sensors="[]" fans="[]" gpus="[]" mdstat="[]" zfs="[]"
   case "$OS" in
     Darwin) collect_macos ;;
     Linux) collect_linux ;;
@@ -1023,14 +1046,14 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"gpus":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"gpus":%s,"mdstat":%s,"zfs":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
     "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
-    "$(num "$temp")" "$sensors" "$fans" "$gpus" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
+    "$(num "$temp")" "$sensors" "$fans" "$gpus" "$mdstat" "$zfs" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub
