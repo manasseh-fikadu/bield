@@ -28,11 +28,12 @@
 		codingRanges,
 		compactTokens,
 		defaultCardRange,
-		dollars,
+		costText,
 		limitGroups,
 		minAgentVersion,
 		sourceHint,
 		keptRange,
+		unpricedText,
 		versionBefore,
 		type CodingRange,
 		type Glance
@@ -111,7 +112,7 @@
 			? {
 					enabled: summary.enabled,
 					hasData,
-					cost: summary.totals.cost.total,
+					cost: costText(summary.totals.cost.total, summary.totals.unpricedTokens),
 					live: active,
 					range: rangeLabel
 				}
@@ -120,7 +121,7 @@
 	const claudeNoLimit = $derived(limits.some((r) => r.tool === 'claude' && r.state === 'none'));
 </script>
 
-<Card id="ai-usage" title="AI usage" class="scroll-mt-16 lg:col-span-2">
+<Card id="ai-usage" title="AI usage" class="scroll-mt-16">
 	{#snippet actions()}
 		{#if enabled}
 			<Select
@@ -248,7 +249,7 @@
 					<div class="min-w-0">
 						<dt class="text-[12px] leading-4 text-fg-subtle">Cost · {apiEstimate}</dt>
 						<dd class="mt-1 truncate font-mono text-[20px] leading-6.5 text-fg">
-							{dollars(summary.totals.cost.total)}
+							{costText(summary.totals.cost.total, summary.totals.unpricedTokens)}
 						</dd>
 					</div>
 					<div class="min-w-0">
@@ -289,6 +290,9 @@
 			{/if}
 			<p class="border-t border-line px-4 py-2.5 text-[12px] text-fg-faint">
 				{plural(summary.totals.requests, 'request')}.
+				{#if summary.totals.unpricedTokens > 0}
+					<span class="text-amber-fg">{unpricedText(summary)}.</span>
+				{/if}
 				<a
 					href={resolve('/devices/coding')}
 					class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"

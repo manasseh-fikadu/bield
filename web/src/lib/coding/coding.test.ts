@@ -11,6 +11,7 @@ import {
 	chartSeries,
 	compactTokens,
 	costParts,
+	costText,
 	dollars,
 	dollarsShort,
 	limitGroups,
@@ -19,9 +20,9 @@ import {
 	share,
 	sourceHint,
 	speedParts,
-	tickFormat,
 	toolColor,
 	toolName,
+	unpricedText,
 	versionBefore,
 	windowName
 } from './coding.js';
@@ -88,6 +89,33 @@ describe('dollars', () => {
 
 	test('nothing is a dash', () => {
 		expect(dollars(null)).toBe('—');
+	});
+
+	test.each([
+		{ cost: 12.3, unpriced: 0, want: '$12.30' },
+		{ cost: 0, unpriced: 0, want: '$0.00' },
+		{ cost: 12.3, unpriced: 500, want: '$12.30+' },
+		{ cost: 0, unpriced: 500, want: '—' }
+	])('$cost without $unpriced tokens is $want', ({ cost, unpriced, want }) => {
+		expect(costText(cost, unpriced)).toBe(want);
+	});
+
+	test.each([
+		{ models: ['one'], want: 'Leaves out 4.2M tokens of one, which has no price yet' },
+		{
+			models: ['one', 'two'],
+			want: 'Leaves out 4.2M tokens of one and two, which have no price yet'
+		},
+		{ models: ['a', 'b', 'c'], want: 'Leaves out 4.2M tokens of 3 models, which have no price yet' }
+	])('says what $models.length models without a price leave out', ({ models, want }) => {
+		const summary = {
+			totals: { unpricedTokens: 4_200_000 },
+			models: [
+				{ model: 'listed', priced: true },
+				...models.map((model) => ({ model, priced: false }))
+			]
+		} as unknown as CodingSummary;
+		expect(unpricedText(summary)).toBe(want);
 	});
 
 	test('dollarsShort for an axis', () => {
@@ -311,8 +339,6 @@ describe('series', () => {
 	test('axis and bucket text', () => {
 		expect(axisText('cost', 300)).toBe('$300');
 		expect(axisText('tokens', 2_000_000)).toBe('2M');
-		expect(tickFormat('day')).toEqual({ month: 'short', day: 'numeric' });
-		expect(tickFormat('hour')).toEqual({ hour: 'numeric' });
 		// The day is in the machine's own time zone, so only check what it holds.
 		const day = bucketText(Date.parse('2026-11-06T12:00:00Z'), 'day');
 		expect(day).toContain('Nov');

@@ -323,4 +323,7 @@ func TestCoding_unpricedAndOld(t *testing.T) {
 	if sum.Totals.UnpricedTokens != 15 || !near(sum.Totals.Cost.Total, 0.25) {
 		t.Errorf("Totals = %+v", sum.Totals)
 	}
+	if len(sum.Sessions) != 1 || sum.Sessions[0].UnpricedTokens != 15 || sum.Sessions[0].Tokens.Total != 30 {
+		t.Errorf("Sessions = %+v, want one with 15 of its 30 tokens unpriced", sum.Sessions)
+	}
 }

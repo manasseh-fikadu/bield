@@ -150,6 +150,7 @@ type sessionTally struct {
 	cost             float64
 	tokens           pricing.Tokens
 	reasoning        int64
+	unpriced         int64
 	models           map[string]float64
 	last             time.Time
 }
@@ -213,6 +214,9 @@ func summarizeCoding(in codingInput) CodingSummary {
 		st.tokens.CacheWrite += tk.CacheWrite
 		st.tokens.Output += tk.Output
 		st.reasoning += u.Reasoning
+		if p.Source == pricing.Unpriced {
+			st.unpriced += tokenTotal(tk)
+		}
 		st.models[u.Model] += p.Total
 		if u.Hour.After(st.last) {
 			st.last = u.Hour
@@ -288,7 +292,7 @@ func summarizeCoding(in codingInput) CodingSummary {
 	for k, st := range bySess {
 		cs := CodingSession{
 			DeviceID: in.deviceOf(st.device), Tool: st.tool, ID: st.id, Last: st.last, First: st.last,
-			Cost: st.cost, Models: modelsByCost(st.models),
+			Cost: st.cost, UnpricedTokens: st.unpriced, Models: modelsByCost(st.models),
 			Tokens: CodingTokens{
 				Input: st.tokens.Input, CacheRead: st.tokens.CacheRead, CacheWrite: st.tokens.CacheWrite,
 				Output: st.tokens.Output, Reasoning: st.reasoning, Total: tokenTotal(st.tokens),

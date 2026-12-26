@@ -84,8 +84,8 @@ export interface Glance {
 	enabled: boolean;
 	/** Whether there is anything to show. */
 	hasData: boolean;
-	/** The estimated cost over the card's range. */
-	cost: number;
+	/** The estimated cost over the card's range, as costText writes it. */
+	cost: string;
 	/** How many sessions are going now. */
 	live: number;
 	/** The card's range, such as "7 days". */
@@ -180,6 +180,31 @@ export function dollars(v: number | null | undefined): string {
 		return '<$0.01';
 	}
 	return v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
+
+/**
+ * A cost that leaves out `unpriced` tokens, whose models have no price: a dash
+ * if that's all there is, and otherwise the least it can be, such as $12.30+.
+ */
+export function costText(cost: number, unpriced: number): string {
+	if (unpriced <= 0) {
+		return dollars(cost);
+	}
+	return cost > 0 ? `${dollars(cost)}+` : '—';
+}
+
+/** What a cost leaves out, such as "Leaves out 4.2M tokens of claude-next, which has no price yet". */
+export function unpricedText(summary: CodingSummary): string {
+	const models = [...new Set(summary.models.filter((m) => !m.priced).map((m) => m.model))];
+	const named =
+		models.length > 2
+			? `${models.length} models`
+			: models.length
+				? models.join(' and ')
+				: 'some models';
+	return `Leaves out ${compactTokens(summary.totals.unpricedTokens)} tokens of ${named}, which ${
+		models.length === 1 ? 'has' : 'have'
+	} no price yet`;
 }
 
 /** Dollars for the axis of a chart and for a tooltip that has room for little, such as $300, $1.5k or $0.25. */
@@ -303,11 +328,6 @@ export function bucketText(ts: number, step: string): string {
 			? { month: 'short', day: 'numeric' }
 			: { month: 'short', day: 'numeric', hour: 'numeric' }
 	);
-}
-
-/** How a chart's axis writes a time, for a step of an hour or a day. */
-export function tickFormat(step: string): Intl.DateTimeFormatOptions {
-	return step === 'day' ? { month: 'short', day: 'numeric' } : { hour: 'numeric' };
 }
 
 /** The time zone the browser is in, which the hub makes days of. */

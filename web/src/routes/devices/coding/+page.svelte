@@ -16,10 +16,12 @@
 		codingRanges,
 		compactTokens,
 		costParts,
+		costText,
 		dollars,
 		minAgentVersion,
 		speedParts,
 		tokenParts,
+		unpricedText,
 		type CodingRange,
 		type Metric
 	} from '#lib/coding/coding.js';
@@ -31,6 +33,7 @@
 	import { plural } from '#lib/format.js';
 	import { toast } from '#lib/toast.svelte.js';
 	import { live } from '#lib/live.svelte.js';
+	import { crumb } from '#lib/shell/header.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -42,6 +45,8 @@
 	import TabPanel from '#lib/ui/TabPanel.svelte';
 	import Tabs from '#lib/ui/Tabs.svelte';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
+
+	crumb(() => 'AI usage');
 
 	let range: CodingRange = $state('7d');
 	let tab = $state('cost');
@@ -126,7 +131,9 @@
 		<div class="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
 			<div class="min-w-0">
 				<p class="font-mono text-[36px] leading-11 font-medium tracking-[-0.02em] text-fg">
-					{metric === 'cost' ? dollars(t.cost.total) : compactTokens(t.tokens.total)}
+					{metric === 'cost'
+						? costText(t.cost.total, t.unpricedTokens)
+						: compactTokens(t.tokens.total)}
 				</p>
 				<p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-fg-subtle">
 					{plural(t.sessions, 'session')} ·
@@ -148,6 +155,9 @@
 						{plural(t.requests, 'request')}
 					{/if}
 				</p>
+				{#if metric === 'cost' && t.unpricedTokens > 0}
+					<p class="mt-1 text-[12px] leading-5 text-amber-fg">{unpricedText(summary)}.</p>
+				{/if}
 				<div class="mt-6">
 					<ToolList tools={summary.tools} totals={t} {metric} />
 				</div>
@@ -207,14 +217,7 @@
 			</Card>
 		{/if}
 
-		{#if t.unpricedTokens > 0}
-			<p class="mt-6 text-[12px] leading-5 text-fg-faint">
-				{compactTokens(t.unpricedTokens)} tokens are of models without a price, so they count as nothing
-				in the cost. Prices are from {summary.pricesAsOf}.
-			</p>
-		{:else}
-			<p class="mt-6 text-[12px] leading-5 text-fg-faint">Prices are from {summary.pricesAsOf}.</p>
-		{/if}
+		<p class="mt-6 text-[12px] leading-5 text-fg-faint">Prices are from {summary.pricesAsOf}.</p>
 	{/if}
 {/snippet}
 

@@ -10,7 +10,7 @@
 		bucketText,
 		buckets,
 		compactTokens,
-		dollars,
+		costText,
 		share,
 		toolColor,
 		toolName,
@@ -46,7 +46,8 @@
 		name: string;
 		hint?: string;
 		color?: string;
-		unpriced?: boolean;
+		/** How many of the tokens have no price. */
+		unpriced?: number;
 		off?: boolean;
 		cost: number;
 		tokens: number;
@@ -60,7 +61,7 @@
 				name: m.model,
 				hint: toolName(m.tool),
 				color: toolColor(m.tool),
-				unpriced: !m.priced,
+				unpriced: m.priced ? 0 : m.tokens.total,
 				cost: m.cost,
 				tokens: m.tokens.total
 			}));
@@ -71,6 +72,7 @@
 					key: d.deviceId,
 					name: nameOf(d.deviceId),
 					off: !d.enabled,
+					unpriced: d.totals.unpricedTokens,
 					cost: d.totals.cost.total,
 					tokens: d.totals.tokens.total
 				}));
@@ -138,7 +140,7 @@
 									{#if r.hint}
 										<span class="shrink-0 text-[12px] text-fg-faint">{r.hint}</span>
 									{/if}
-									{#if r.unpriced}
+									{#if r.unpriced && !r.cost}
 										<Badge tone="amber">no price</Badge>
 									{/if}
 									{#if r.off}
@@ -154,8 +156,12 @@
 								{/if}
 							</td>
 							{#if metric === 'cost'}
-								<td class="{td} text-right font-mono text-fg">{dollars(r.cost)}</td>
-								<td class="{td} text-right font-mono text-fg-muted">{share(r.cost, whole)}</td>
+								<td class="{td} text-right font-mono text-fg">
+									{costText(r.cost, r.unpriced ?? 0)}
+								</td>
+								<td class="{td} text-right font-mono text-fg-muted">
+									{r.unpriced && !r.cost ? '—' : share(r.cost, whole)}
+								</td>
 								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell">
 									{compactTokens(r.tokens)}
 								</td>
@@ -163,7 +169,7 @@
 								<td class="{td} text-right font-mono text-fg">{compactTokens(r.tokens)}</td>
 								<td class="{td} text-right font-mono text-fg-muted">{share(r.tokens, whole)}</td>
 								<td class="{td} hidden text-right font-mono text-fg-muted sm:table-cell">
-									{dollars(r.cost)}
+									{costText(r.cost, r.unpriced ?? 0)}
 								</td>
 							{/if}
 						</tr>

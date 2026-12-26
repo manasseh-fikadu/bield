@@ -5,7 +5,7 @@
 <script lang="ts">
 	import type { CodingTool, CodingTotals } from '#lib/api/types.js';
 	import { plural } from '#lib/format.js';
-	import { compactTokens, dollars, share, toolName, type Metric } from './coding.js';
+	import { compactTokens, costText, share, toolName, type Metric } from './coding.js';
 	import ToolMark from './ToolMark.svelte';
 
 	interface Props {
@@ -33,14 +33,22 @@
 					<span class="shrink-0 text-[12px] text-fg-faint">{plural(own.sessions, 'session')}</span>
 				</span>
 				<span class={['shrink-0 font-mono text-fg', compact ? 'text-[13px]' : 'text-[14px]']}>
-					{metric === 'cost' ? dollars(own.cost.total) : compactTokens(own.tokens.total)}
+					{metric === 'cost'
+						? costText(own.cost.total, own.unpricedTokens)
+						: compactTokens(own.tokens.total)}
 				</span>
 			</div>
 			<p class="pl-4 text-[12px] leading-5 text-fg-faint">
 				{#if metric === 'cost'}
-					{share(own.cost.total, totals.cost.total)} of cost · {compactTokens(own.tokens.total)} tokens
+					{#if own.cost.total > 0 || !own.unpricedTokens}
+						{share(own.cost.total, totals.cost.total)} of cost ·
+					{/if}
+					{compactTokens(own.tokens.total)} tokens
 				{:else}
-					{share(own.tokens.total, totals.tokens.total)} of tokens · {dollars(own.cost.total)}
+					{share(own.tokens.total, totals.tokens.total)} of tokens · {costText(
+						own.cost.total,
+						own.unpricedTokens
+					)}
 				{/if}
 			</p>
 		</li>

@@ -7,7 +7,7 @@
 <script lang="ts">
 	import type { CodingSession } from '#lib/api/types.js';
 	import { ago } from '#lib/format.js';
-	import { compactTokens, dollars, modelsText, toolName } from './coding.js';
+	import { compactTokens, costText, modelsText, toolName } from './coding.js';
 	import Live from './Live.svelte';
 	import ToolMark from './ToolMark.svelte';
 
@@ -44,7 +44,9 @@
 				<span class="w-14 text-right font-mono text-[12px] text-fg-muted">
 					{compactTokens(s.tokens.total)}
 				</span>
-				<span class="w-16 text-right font-mono text-[13px] text-fg">{dollars(s.cost)}</span>
+				<span class="w-20 text-right font-mono text-[13px] text-fg">
+					{costText(s.cost, s.unpricedTokens)}
+				</span>
 				<span class="flex w-16 justify-end text-[12px] text-fg-faint">
 					{#if s.active}
 						<Live />

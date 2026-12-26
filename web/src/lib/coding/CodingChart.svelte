@@ -10,7 +10,6 @@
 		bucketText,
 		chartSeries,
 		metricText,
-		tickFormat,
 		toolColor,
 		toolName,
 		type Metric
@@ -70,7 +69,6 @@
 			{height}
 			fill={false}
 			format={(v) => axisText(metric, v)}
-			tickFormat={tickFormat(summary.step)}
 			tooltip={tip}
 		/>
 	{:else}

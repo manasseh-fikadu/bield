@@ -4619,6 +4619,11 @@ export interface CodingSession {
   cost: number /* float64 */;
   tokens: CodingTokens;
   /**
+   * UnpricedTokens are the part of Tokens that Cost leaves out, since
+   * their models have no price.
+   */
+  unpricedTokens: number /* int64 */;
+  /**
    * Active is whether it did anything in the last five minutes.
    */
   active: boolean;

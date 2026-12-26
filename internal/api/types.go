@@ -3236,6 +3236,9 @@ type CodingSession struct {
 	Models []string     `json:"models"`
 	Cost   float64      `json:"cost"`
 	Tokens CodingTokens `json:"tokens"`
+	// UnpricedTokens are the part of Tokens that Cost leaves out, since
+	// their models have no price.
+	UnpricedTokens int64 `json:"unpricedTokens"`
 	// Active is whether it did anything in the last five minutes.
 	Active bool `json:"active"`
 }

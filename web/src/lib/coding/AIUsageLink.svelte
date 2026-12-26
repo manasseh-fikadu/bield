@@ -7,7 +7,7 @@
 <script lang="ts">
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import { dollars, type Glance } from './coding.js';
+	import type { Glance } from './coding.js';
 	import Live from './Live.svelte';
 
 	interface Props {
@@ -25,7 +25,7 @@
 	<Sparkles class="size-3.5 shrink-0" />
 	<span class="text-fg">AI usage</span>
 	{#if glance?.enabled && glance.hasData}
-		<span class="font-mono text-fg">{dollars(glance.cost)}</span>
+		<span class="font-mono text-fg">{glance.cost}</span>
 		<span class="text-fg-faint">{glance.range}</span>
 		{#if glance.live}
 			<Live label="{glance.live} live" />
