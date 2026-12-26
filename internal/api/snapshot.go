@@ -430,6 +430,12 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	for _, v := range s.GPUs {
 		m.GPUs = append(m.GPUs, GPU{Name: v.Name, Usage: v.Usage, Memory: (*Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
 	}
+	for _, v := range s.Arrays {
+		m.Arrays = append(m.Arrays, DiskArray{
+			Name: v.Name, Level: v.Level, State: DiskArrayState(v.State), Detail: arrayDetail(v), Drives: v.Drives, Missing: v.Missing,
+			Failed: v.Failed, Action: string(v.Action), Progress: v.Progress,
+		})
+	}
 	return m
 }
 
@@ -465,6 +471,11 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 		for _, disk := range m.Disks {
 			if pct, ok := percent(disk.usage()); ok && rules.Disk && pct >= t.DiskWarn {
 				reasons = append(reasons, fmt.Sprintf("Disk %s %.0f%% full", disk.Mount, pct))
+			}
+		}
+		for _, a := range m.Arrays {
+			if problem, _ := arrayProblem(a); problem != "" && rules.RAID {
+				reasons = append(reasons, arrayLabel(a)+" "+problem)
 			}
 		}
 		if pct, ok := percent(m.Memory); ok && rules.Memory && pct >= t.MemoryWarn {

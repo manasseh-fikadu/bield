@@ -149,7 +149,11 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 	for _, o := range s.Disks {
 		disks = append(disks, map[string]any{"mount": o.Mount, "used": o.Used, "total": o.Total})
 	}
-	metrics["disks"], metrics["drives"] = disks, drives
+	var pools []map[string]any
+	for _, name := range m.zpools {
+		pools = append(pools, map[string]any{"name": name, "state": "ONLINE"})
+	}
+	metrics["disks"], metrics["drives"], metrics["mdstat"], metrics["zfs"] = disks, drives, m.mdstat, pools
 	if s.Swap != nil {
 		metrics["swapUsed"], metrics["swapTotal"] = s.Swap.Used, s.Swap.Total
 	}

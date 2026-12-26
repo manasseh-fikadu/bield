@@ -36,6 +36,11 @@ export const rules: RuleInfo[] = [
 		description: "A device's agent has stopped reporting."
 	},
 	{ key: 'disk', label: 'Disk full', description: "A device's disk is filling up." },
+	{
+		key: 'raid',
+		label: 'RAID and ZFS',
+		description: 'A Linux RAID array or ZFS pool has lost a drive or stopped working.'
+	},
 	{ key: 'memory', label: 'Memory', description: 'A device is using most of its memory.' },
 	{ key: 'cpu', label: 'CPU', description: 'A device has been busy for a while.' },
 	{ key: 'checks', label: 'Checks', description: 'A check keeps failing.' },

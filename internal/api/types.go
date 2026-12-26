@@ -331,6 +331,8 @@ type AlertRules struct {
 	KeyExpiry bool `json:"keyExpiry"`
 	// AgentStopped is an agent that stopped reporting.
 	AgentStopped bool `json:"agentStopped"`
+	// RAID is a RAID array or ZFS pool that lost a drive or stopped working.
+	RAID bool `json:"raid"`
 	// Disk, Memory and CPU are a device that is past its threshold.
 	Disk   bool `json:"disk"`
 	Memory bool `json:"memory"`
@@ -490,6 +492,7 @@ type ChangeRules struct {
 	Relayed      *bool `json:"relayed,omitempty"`
 	KeyExpiry    *bool `json:"keyExpiry,omitempty"`
 	AgentStopped *bool `json:"agentStopped,omitempty"`
+	RAID         *bool `json:"raid,omitempty"`
 	Disk         *bool `json:"disk,omitempty"`
 	Memory       *bool `json:"memory,omitempty"`
 	CPU          *bool `json:"cpu,omitempty"`
@@ -1020,6 +1023,9 @@ type Metrics struct {
 	Fans    []FanSpeed   `json:"fans,omitempty"`
 	// GPUs are a Linux machine's GPUs. They need agent 1.9.0.
 	GPUs []GPU `json:"gpus,omitempty"`
+	// Arrays are a Linux machine's software RAID arrays, and then its ZFS
+	// pools, by name. They need agent 1.9.0.
+	Arrays []DiskArray `json:"arrays,omitempty"`
 	// Battery is missing if the machine has none.
 	Battery *Battery `json:"battery,omitempty"`
 	// Uptime is how long since the machine booted, in seconds.
@@ -1095,6 +1101,45 @@ type GPU struct {
 	// ask it more then, since that would wake it.
 	Asleep bool `json:"asleep,omitempty"`
 }
+
+// DiskArray is a software RAID array of Linux's, or a ZFS pool.
+type DiskArray struct {
+	// Name is the system's, such as md0 or tank.
+	Name string `json:"name"`
+	// Level is the kind of RAID, such as raid1, or zfs for a ZFS pool. It's
+	// missing for an array that isn't running.
+	Level string         `json:"level,omitempty"`
+	State DiskArrayState `json:"state"`
+	// Detail says how it is in a few words, such as "1 of 2 drives working ·
+	// sdb1 failed · rebuilding, 43% done".
+	Detail string `json:"detail,omitempty"`
+	// Drives is how many drives a RAID array should have, and Missing how many
+	// of those it does without. A ZFS pool has neither.
+	Drives  int `json:"drives,omitempty"`
+	Missing int `json:"missing,omitempty"`
+	// Failed are the drives of a RAID array that failed and are still in it.
+	// None may be missing, if a spare took over.
+	Failed []string `json:"failed,omitempty"`
+	// Action is what a RAID array does to its drives: rebuilding, syncing,
+	// checking or reshaping, or waiting to do one of them. Progress is how far
+	// it is, in percent.
+	Action   string   `json:"action,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+}
+
+// DiskArrayState is how well a DiskArray is.
+type DiskArrayState string
+
+const (
+	DiskArrayStateOK DiskArrayState = "ok"
+	// DiskArrayStateDegraded works, but has lost a drive.
+	DiskArrayStateDegraded DiskArrayState = "degraded"
+	// DiskArrayStateFailed has lost more drives than it can, or stopped
+	// working.
+	DiskArrayStateFailed DiskArrayState = "failed"
+	// DiskArrayStateInactive is a RAID array that has drives but didn't start.
+	DiskArrayStateInactive DiskArrayState = "inactive"
+)
 
 // DeviceInfo is what a machine is.
 type DeviceInfo struct {

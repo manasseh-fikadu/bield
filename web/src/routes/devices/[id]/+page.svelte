@@ -20,6 +20,7 @@
 	import type { Glance } from '#lib/coding/coding.js';
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
 	import { levelText, limitsOf } from '#lib/device.js';
+	import { arrayKind, arrayState } from '#lib/devices/arrays.js';
 	import { busiest, gpuText } from '#lib/devices/gpus.js';
 	import { featuresOf } from '#lib/features.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
@@ -49,7 +50,7 @@
 	} from '#lib/format.js';
 	import type { HistoryRange } from '#lib/history.js';
 	import { live } from '#lib/live.svelte.js';
-	import type { Status } from '#lib/status.js';
+	import { statusMeta, type Status } from '#lib/status.js';
 	import { networkName, networkPlace, routeName, tailnetIP } from '#lib/tailnet.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
@@ -558,6 +559,32 @@
 				<p class="px-4 py-4 text-[13px] text-fg-faint">No system details without the agent.</p>
 			{/if}
 		</Card>
+		{#if show.stats && m?.arrays}
+			<Card title="RAID and ZFS">
+				<ul
+					class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}
+				>
+					{#each m.arrays as a (`${a.level === 'zfs'} ${a.name}`)}
+						{@const state = arrayState(a)}
+						<li class="px-4 py-2.5">
+							<p class="flex items-center gap-2 text-[13px] leading-5">
+								<StatusDot status={state.status} filled />
+								<span class="min-w-0 truncate text-fg">{a.name}</span>
+								<span class="shrink-0 text-fg-faint">{arrayKind(a)}</span>
+								<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
+									{state.text}
+								</span>
+							</p>
+							{#if a.detail}
+								<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
+									{a.detail}
+								</p>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		{/if}
 		{#if show.stats && m?.gpus}
 			<Card title={m.gpus.length > 1 ? 'GPUs' : 'GPU'}>
 				<ul class={['divide-y divide-line', stale(device) && 'opacity-60']}>

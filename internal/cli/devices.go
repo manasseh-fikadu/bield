@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/api"
+	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 )
 
 func deviceCommands() []*Command {
@@ -222,6 +223,9 @@ func runDeviceShow(c *Call) error {
 			for _, o := range m.Disks {
 				v.Field("Disk "+o.Mount, fmt.Sprintf("%s of %s (%s)", bytesLabel(o.Used), bytesLabel(o.Total), share(o.Used, o.Total)))
 			}
+			for _, a := range m.Arrays {
+				v.Field(arrayField(a))
+			}
 			for _, o := range m.Drives {
 				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
 			}
@@ -315,6 +319,23 @@ func summarize(name, unit string, points []api.Point) seriesSummary {
 		s.Avg = &avg
 	}
 	return s
+}
+
+// arrayField returns the name and the state of a RAID array or a ZFS pool.
+func arrayField(a api.DiskArray) (name, value string) {
+	name, is := "RAID "+a.Name, []string{string(a.State)}
+	if a.State == api.DiskArrayStateOK && len(a.Failed) > 0 {
+		is[0] = "failed drive"
+	}
+	if a.Level == hostmetrics.LevelZFS {
+		name = "ZFS pool " + a.Name
+	} else if a.Level != "" {
+		is = append(is, a.Level)
+	}
+	if a.Detail != "" {
+		is = append(is, a.Detail)
+	}
+	return name, strings.Join(is, ", ")
 }
 
 // gpuLabel sums up what a GPU says it's doing.

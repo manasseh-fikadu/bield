@@ -19,6 +19,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/store"
 	"github.com/manasseh-fikadu/bield/internal/systemd"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
@@ -342,6 +343,94 @@ func TestFeed_otherDisks(t *testing.T) {
 		d = beat(`{"diskUsed":10,"diskTotal":100,"disks":[{"mount":"/data","used":40,"total":100}]}`, 2*time.Minute)
 		if got := alertSummary(feed.Latest().Alerts); len(got) != 0 || d.Status != api.StatusOnline {
 			t.Errorf("after the cleanup, alerts = %q and the status is %s, %q, want none and online", got, d.Status, d.StatusReason)
+		}
+	})
+}
+
+// Each RAID array and ZFS pool has an alert of its own, which resolves when
+// it's well again.
+func TestFeed_arrays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := checksStore(t)
+		synctest.Wait()
+		status := &tailnet.Status{
+			State: tailnet.StateRunning,
+			Self:  tailnet.Device{ID: "bield", HostName: "bield", Online: true},
+			Peers: []tailnet.Device{{ID: "nas", HostName: "nas", Online: true}},
+		}
+		reg := agents.NewRegistry(st, nil)
+		prefs := settings.NewCache(st, nil)
+		rule := func(on bool) {
+			t.Helper()
+			if _, _, err := prefs.Update(t.Context(), func(s *settings.Settings) error { s.Rules.RAID = on; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		feed := api.NewFeed(api.FeedOptions{
+			Tailnet: func() tailnet.Snapshot { return tailnet.Snapshot{Status: status, StatusAt: time.Now()} },
+			Agents:  reg, Alerts: alerts.NewEngine(st, nil), Store: st, Settings: prefs,
+		})
+		go feed.Run(t.Context())
+		// beat reports the machine's arrays for two minutes, and returns its state then.
+		beat := func(metrics string) api.Device {
+			t.Helper()
+			var hb agents.Heartbeat
+			if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":1,`+metrics+`}}`), &hb); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(15 * time.Second) {
+				if _, err := reg.Record(t.Context(), "nas", hb, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, d := range feed.Latest().Devices {
+				if d.ID == "nas" {
+					return d
+				}
+			}
+			t.Fatal("the NAS is gone")
+			return api.Device{}
+		}
+
+		const broken = `"mdstat":["md0 : active raid1 sdb1[1](F) sda1[0]","      100 blocks super 1.2 [2/1] [U_]",
+			"md1 : active raid1 sdc1[2] sdb2[1](F) sda2[0]","      100 blocks super 1.2 [2/2] [UU]",
+			"md2 : inactive sdd1[0](S)","      100 blocks super 1.2",
+			"md3 : active raid5 sdg[3] sdf[1] sde[0]","      100 blocks super 1.2 [3/3] [UUU]","      [=>...]  check = 40.2% (1/2) finish=1min"],
+			"zfs":[{"name":"md0","state":"DEGRADED"},{"name":"tank","state":"SUSPENDED"},{"name":"old","state":"FAULTED"},{"name":"well","state":"ONLINE"}]`
+		d := beat(broken)
+		want := []string{
+			"critical: RAID md2 isn't running on nas", "critical: ZFS pool old failed on nas", "critical: ZFS pool tank failed on nas",
+			"warning: RAID md0 degraded on nas", "warning: RAID md1 has a failed drive on nas", "warning: ZFS pool md0 degraded on nas",
+		}
+		got := alertSummary(feed.Latest().Alerts)
+		if !slices.Equal(got, want) {
+			t.Fatalf("alerts = %q, want %q", got, want)
+		}
+		if want := "RAID md0 degraded · RAID md1 has a failed drive · RAID md2 isn't running · ZFS pool md0 degraded · ZFS pool old failed · ZFS pool tank failed"; d.Status != api.StatusAttention || d.StatusReason != want {
+			t.Errorf("status = %s, %q, want %q", d.Status, d.StatusReason, want)
+		}
+		var details []string
+		for _, a := range d.Metrics.Arrays {
+			details = append(details, a.Name+": "+a.Detail)
+		}
+		if want := []string{
+			"md0: 1 of 2 drives working · sdb1 failed", "md1: 2 of 2 drives working · sdb2 failed", "md2: 1 drive, but it didn't start", "md3: 3 drives · checking, 40% done",
+			"md0: A drive is missing or failing: zpool status md0 says which", "old: ZFS can't use it (FAULTED)",
+			"tank: ZFS stopped using it after errors, which often means it lost its drives", "well: ",
+		}; !slices.Equal(details, want) {
+			t.Errorf("details = %q, want %q", details, want)
+		}
+
+		rule(false)
+		if d = beat(broken); len(feed.Latest().Alerts) != 0 || d.Status != api.StatusOnline || len(d.Metrics.Arrays) != 8 {
+			t.Errorf("with the rule off, alerts = %q and the status is %s, want none, online and the arrays", alertSummary(feed.Latest().Alerts), d.Status)
+		}
+		rule(true)
+		if beat(broken); len(feed.Latest().Alerts) != 6 {
+			t.Errorf("with the rule on again, alerts = %q, want 6", alertSummary(feed.Latest().Alerts))
+		}
+		if d = beat(`"mdstat":["md0 : active raid1 sdb1[1] sda1[0]","      100 blocks super 1.2 [2/2] [UU]"],"zfs":[]`); len(feed.Latest().Alerts) != 0 || d.Status != api.StatusOnline {
+			t.Errorf("after the repair, alerts = %q and the status is %s, %q, want none and online", alertSummary(feed.Latest().Alerts), d.Status, d.StatusReason)
 		}
 	})
 }

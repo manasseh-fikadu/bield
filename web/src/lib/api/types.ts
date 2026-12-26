@@ -485,6 +485,10 @@ export interface AlertRules {
    */
   agentStopped: boolean;
   /**
+   * RAID is a RAID array or ZFS pool that lost a drive or stopped working.
+   */
+  raid: boolean;
+  /**
    * Disk, Memory and CPU are a device that is past its threshold.
    */
   disk: boolean;
@@ -708,6 +712,7 @@ export interface ChangeRules {
   relayed?: boolean;
   keyExpiry?: boolean;
   agentStopped?: boolean;
+  raid?: boolean;
   disk?: boolean;
   memory?: boolean;
   cpu?: boolean;
@@ -1497,6 +1502,11 @@ export interface Metrics {
    */
   gpus?: GPU[];
   /**
+   * Arrays are a Linux machine's software RAID arrays, and then its ZFS
+   * pools, by name. They need agent 1.9.0.
+   */
+  arrays?: DiskArray[];
+  /**
    * Battery is missing if the machine has none.
    */
   battery?: Battery;
@@ -1608,6 +1618,62 @@ export interface GPU {
    */
   asleep?: boolean;
 }
+/**
+ * DiskArray is a software RAID array of Linux's, or a ZFS pool.
+ */
+export interface DiskArray {
+  /**
+   * Name is the system's, such as md0 or tank.
+   */
+  name: string;
+  /**
+   * Level is the kind of RAID, such as raid1, or zfs for a ZFS pool. It's
+   * missing for an array that isn't running.
+   */
+  level?: string;
+  state: DiskArrayState;
+  /**
+   * Detail says how it is in a few words, such as "1 of 2 drives working ·
+   * sdb1 failed · rebuilding, 43% done".
+   */
+  detail?: string;
+  /**
+   * Drives is how many drives a RAID array should have, and Missing how many
+   * of those it does without. A ZFS pool has neither.
+   */
+  drives?: number /* int */;
+  missing?: number /* int */;
+  /**
+   * Failed are the drives of a RAID array that failed and are still in it.
+   * None may be missing, if a spare took over.
+   */
+  failed?: string[];
+  /**
+   * Action is what a RAID array does to its drives: rebuilding, syncing,
+   * checking or reshaping, or waiting to do one of them. Progress is how far
+   * it is, in percent.
+   */
+  action?: string;
+  progress?: number /* float64 */;
+}
+/**
+ * DiskArrayState is how well a DiskArray is.
+ */
+export const DiskArrayStateOK = "ok";
+/**
+ * DiskArrayStateDegraded works, but has lost a drive.
+ */
+export const DiskArrayStateDegraded = "degraded";
+/**
+ * DiskArrayStateFailed has lost more drives than it can, or stopped
+ * working.
+ */
+export const DiskArrayStateFailed = "failed";
+/**
+ * DiskArrayStateInactive is a RAID array that has drives but didn't start.
+ */
+export const DiskArrayStateInactive = "inactive";
+export type DiskArrayState = typeof DiskArrayStateOK | typeof DiskArrayStateDegraded | typeof DiskArrayStateFailed | typeof DiskArrayStateInactive;
 /**
  * DeviceInfo is what a machine is.
  */

@@ -49,6 +49,8 @@ type machine struct {
 	disk, diskPerDay  float64
 	disks             []disk   // besides the one that holds /
 	drives            []string // the physical ones, or nil for one with the usual name
+	mdstat            []string // its RAID arrays, as the kernel lists them
+	zpools            []string // its ZFS pools, which are all well
 	fans              []string // if a sensor says how fast they turn
 	gpus              []gpu
 	rx, tx            float64 // bytes per second at a busy time
@@ -201,6 +203,7 @@ var baseCast = []machine{
 		endpoint: netip.MustParseAddrPort("192.168.1.20:41641"), joined: 330 * 24 * time.Hour,
 		agent: true, ssh: true, hasDk: true, name: "NAS", notes: "Media and backups. The 8 TB array is almost full: buy bigger disks.",
 		disks: []disk{{"/mnt/backup", 3660, 61}, {"/mnt/photos", 1830, 34}}, drives: []string{"nvme0n1", "sda", "sdb"},
+		mdstat: []string{"md0 : active raid1 sdb1[1] sda1[0]", "      3837792256 blocks super 1.2 [2/2] [UU]"}, zpools: []string{"photos"},
 		fans: []string{"nct6798 fan1", "nct6798 fan2"},
 		containers: []container{
 			srv("jellyfin", "jellyfin/jellyfin:10.10", "media", 9, 780, port{8096, 8096, "0.0.0.0"}).healthy().volume("jellyfin_config").up(-12 * 24 * time.Hour),

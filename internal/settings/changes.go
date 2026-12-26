@@ -242,12 +242,12 @@ func hours(n int) string {
 
 // ruleLabels name the rules in ruleFlags' order.
 var ruleLabels = []string{
-	"offline devices", "relayed connections", "key expiry", "stopped agents", "disk", "memory", "CPU", "checks", "containers",
+	"offline devices", "relayed connections", "key expiry", "stopped agents", "disk", "RAID arrays and ZFS pools", "memory", "CPU", "checks", "containers",
 	"systemd units", "Bield's own jobs", "AI usage budgets", "threads waiting on you",
 }
 
 func ruleFlags(r Rules) []bool {
-	return []bool{r.Offline, r.Relayed, r.KeyExpiry, r.AgentStopped, r.Disk, r.Memory, r.CPU, r.Checks, r.Containers, r.Units, r.Collectors, r.AIBudget, r.ThreadWaiting}
+	return []bool{r.Offline, r.Relayed, r.KeyExpiry, r.AgentStopped, r.Disk, r.RAID, r.Memory, r.CPU, r.Checks, r.Containers, r.Units, r.Collectors, r.AIBudget, r.ThreadWaiting}
 }
 
 func percent(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" }
