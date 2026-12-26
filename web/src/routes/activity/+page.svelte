@@ -1,26 +1,21 @@
 <script lang="ts">
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
-	import {
-		adminEventKinds,
-		eventActor,
-		eventKindLabels,
-		eventLevelStatus,
-		mergeById
-	} from '#lib/alerts.js';
+	import ActivityRow from '#lib/ActivityRow.svelte';
+	import { adminEventKinds, eventKindLabels, mergeById } from '#lib/alerts.js';
 	import { getEvents } from '#lib/api/client.js';
 	import type { CollectorState, Event, EventKind } from '#lib/api/types.js';
-	import { ago, dateTime } from '#lib/format.js';
+	import { dayText, eventDays } from '#lib/events.js';
+	import { ago } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import type { Status } from '#lib/status.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 	import ErrorState from '#lib/ui/ErrorState.svelte';
@@ -39,7 +34,7 @@
 		)
 	);
 	const filters = $derived<{ value: Filter; label: string }[]>([
-		{ value: 'all', label: 'All' },
+		{ value: 'all', label: 'Everything' },
 		...kinds.map((k) => ({ value: k, label: eventKindLabels[k] }))
 	]);
 	const kind = $derived.by((): Filter => {
@@ -58,6 +53,7 @@
 	}
 
 	let events = $state.raw<Event[] | null>(null);
+	const days = $derived(eventDays(events ?? []));
 	let more = $state(false);
 	let loading = $state(false);
 	let failed = $state(false);
@@ -153,13 +149,22 @@
 <PageHeader
 	title="Activity"
 	description="Devices coming and going, alerts opening and resolving, and what people did in Bield."
-/>
+>
+	{#snippet actions()}
+		<Select
+			bind:value={() => kind, setKind}
+			class="h-7.5! w-auto min-w-36 text-[13px]!"
+			aria-label="Show events"
+		>
+			{#each filters as f (f.value)}
+				<option value={f.value}>{f.label}</option>
+			{/each}
+		</Select>
+	{/snippet}
+</PageHeader>
 
-<div class="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+<div class="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
 	<div class="min-w-0">
-		<div class="mb-3 overflow-x-auto">
-			<Segmented bind:value={() => kind, setKind} options={filters} label="Show events" />
-		</div>
 		<Card>
 			{#if failed}
 				<ErrorState title="Couldn't load the activity log" onretry={() => attempt++} />
@@ -174,35 +179,19 @@
 					Nothing of this kind has happened in the last 30 days.
 				</EmptyState>
 			{:else}
-				<ul class="divide-y divide-line">
-					{#each events as e (e.id)}
-						{@const device = deviceName(e.deviceId)}
-						<li class="flex items-start gap-3 px-4 py-2.5">
-							<StatusDot status={eventLevelStatus[e.level]} class="mt-1.5" />
-							<div class="min-w-0 flex-1">
-								<p class="text-[13px] leading-5 break-words text-fg">{e.message}</p>
-								<p class="font-mono text-[11px] text-fg-faint">
-									{eventKindLabels[e.kind] ?? e.kind}
-									{#if device && e.deviceId}
-										·
-										<a
-											href={resolve('/devices/[id]', { id: e.deviceId })}
-											class="text-fg-subtle hover:text-fg hover:underline"
-										>
-											{device}
-										</a>
-									{/if}
-									{#if e.actor}
-										· {eventActor(e)}
-									{/if}
-								</p>
-							</div>
-							<span class="shrink-0 num text-[11px] text-fg-faint" title={dateTime(e.at)}>
-								{ago(e.at, now)}
-							</span>
-						</li>
-					{/each}
-				</ul>
+				{#each days as day (day.at)}
+					<section class="border-t border-line first:border-t-0">
+						<h2 class="border-b border-line bg-canvas/50 px-4 py-1.5 text-[12px] text-fg-subtle">
+							{dayText(day.at, now)}
+						</h2>
+						<ul class="divide-y divide-line">
+							<!-- By its oldest event, which stays the same as newer ones join the row. -->
+							{#each day.rows as row ((row.earlier.at(-1) ?? row.event).id)}
+								<ActivityRow {row} {deviceName} {now} />
+							{/each}
+						</ul>
+					</section>
+				{/each}
 			{/if}
 		</Card>
 		{#if more && events && events.length > 0}
