@@ -45,6 +45,18 @@ test('the overview shows the demo tailnet', async ({ page }) => {
 	expect(problems).toEqual([]);
 });
 
+test("the overview's numbers open what they count", async ({ page }) => {
+	const problems = await visit(page, '/');
+	const main = page.getByRole('main');
+
+	await main.getByRole('link', { name: /^Checks passing/ }).click();
+	await expect(page).toHaveURL(/\/checks/);
+	await page.goto('/');
+	await main.getByRole('link', { name: /^Containers up/ }).click();
+	await expect(page).toHaveURL(/\/docker/);
+	expect(problems).toEqual([]);
+});
+
 for (const [path, heading] of [
 	['/devices', 'Devices'],
 	['/alerts', 'Alerts'],
@@ -143,6 +155,21 @@ test('a laptop shows its battery, temperature and swap, and their history', asyn
 	for (const title of ['Disk', 'Load, 1 minute', 'Temperature', 'Battery']) {
 		await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible();
 	}
+	expect(problems).toEqual([]);
+});
+
+test("a device page's charts say their values and share the time pointed at", async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const network = page.getByRole('slider', { name: /^Network/ });
+	await network.scrollIntoViewIfNeeded();
+	await expect(network).toBeVisible();
+	const box = (await network.boundingBox())!;
+	const pointed = page.locator('[role="slider"][aria-valuenow]');
+	await expect(pointed).toHaveCount(0);
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await expect.poll(() => pointed.count()).toBeGreaterThan(2);
 	expect(problems).toEqual([]);
 });
 
@@ -279,6 +306,18 @@ test('the AI usage page adds up what the AI tools used, and a device has a card'
 	// The card has every range of the AI usage page.
 	await page.getByLabel('AI usage range').selectOption('30d');
 	await expect(jump).toContainText('30 days');
+	expect(problems).toEqual([]);
+});
+
+test('the agents page has the rarer actions in a menu', async ({ page }) => {
+	const problems = await visit(page, '/devices/agents');
+
+	await page
+		.getByRole('button', { name: "More for NAS's agent" })
+		.locator('visible=true')
+		.first()
+		.click();
+	await expect(page.getByRole('menuitem', { name: 'Revoke' })).toBeVisible();
 	expect(problems).toEqual([]);
 });
 
