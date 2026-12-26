@@ -52,19 +52,39 @@ func TestCollector_disks(t *testing.T) {
 	}
 }
 
+// In a container, the disk of the host that holds / also holds a volume, and
+// other disks of the host hold others.
 func TestCollector_disksInContainer(t *testing.T) {
 	t.Parallel()
-	sys := newFake()
-	// The disk of the host that holds / also holds a volume, and another
-	// disk of the host holds another.
-	sys.change(map[string]string{"proc/self/mountinfo": "1 0 0:60 / / rw - overlay none rw,lowerdir=/x\n" +
-		"2 1 8:2 /volumes/bield /var/lib/bield rw - ext4 /dev/sda2 rw\n" +
-		"3 1 8:2 /hosts /etc/hosts rw - ext4 /dev/sda2 rw\n" +
-		"4 1 8:17 / /srv rw - ext4 /dev/sdb1 rw\n"})
-	sys.others = map[string][2]uint64{"/var/lib/bield": {60 * gib, 40 * gib}, "/srv": {gib, 2 * gib}}
-	got := collect(t, sys, 1, nil)[0].Sample.Disks
-	want := []hostmetrics.Disk{{Mount: "/srv", Used: gib, Total: 3 * gib}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("disks = %+v, want %+v", got, want)
+	const (
+		root   = "1 0 0:60 / / rw - overlay none rw,lowerdir=/x\n"
+		volume = "2 1 8:2 /volumes/bield /var/lib/bield rw - ext4 /dev/sda2 rw\n"
+		hosts  = "3 1 8:2 /hosts /etc/hosts rw - ext4 /dev/sda2 rw\n"
+		srv    = "4 1 8:17 / /srv rw - ext4 /dev/sdb1 rw\n"
+	)
+	for _, tt := range []struct {
+		name, mounts string
+		srv          [2]uint64
+		want         []hostmetrics.Disk
+	}{
+		{"another size", root + volume + hosts + srv, [2]uint64{gib, 2 * gib}, []hostmetrics.Disk{{Mount: "/srv", Used: gib, Total: 3 * gib}}},
+		{"the same size", root + volume + hosts + srv, [2]uint64{10 * gib, 90 * gib}, []hostmetrics.Disk{{Mount: "/srv", Used: 10 * gib, Total: 100 * gib}}},
+		{"the same size and use", root + volume + hosts + srv, [2]uint64{60 * gib, 40 * gib}, []hostmetrics.Disk{{Mount: "/srv", Used: 60 * gib, Total: 100 * gib}}},
+		{"no files of the host, the same size", root + volume + srv, [2]uint64{10 * gib, 90 * gib}, []hostmetrics.Disk{{Mount: "/srv", Used: 10 * gib, Total: 100 * gib}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sys := newFake()
+			sys.change(map[string]string{"proc/self/mountinfo": tt.mounts})
+			sys.others = map[string][2]uint64{
+				// Written to since / was read.
+				"/var/lib/bield": {60*gib + 4096, 40*gib - 4096},
+				"/etc/hosts":     {60 * gib, 40 * gib},
+				"/srv":           tt.srv,
+			}
+			if got := collect(t, sys, 1, nil)[0].Sample.Disks; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("disks = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

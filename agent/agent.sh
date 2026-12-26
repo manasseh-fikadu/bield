@@ -417,7 +417,12 @@ function text(s,    i, o) {
   if (KIND[m] == "zfs") { SPACE[m] = SRC[m]; sub(/\/.*/, "", SPACE[m]); SPACE[m] = "zfs:" SPACE[m] }
 }
 END {
-  if (KIND["/"] == "overlay") print "overlay /"
+  if (KIND["/"] == "overlay") {
+    # Docker keeps these files on the disk that holds its containers, which an overlay does not name.
+    k = split("/etc/hostname /etc/hosts /etc/resolv.conf", F, " ")
+    for (i = 1; i <= k && host == ""; i++) if (SRC[F[i]] ~ /^\/dev\//) host = DEV[F[i]]
+    print "overlay|" host " /"
+  }
   for (i = 1; i <= n; i++) {
     m = P[i]
     if (m == "/" || m == "/boot/efi" || m == "/efi" || m ~ /^\/var\/lib\/(docker|containers|kubelet)\//) continue
@@ -432,6 +437,17 @@ END {
   done <<< "$list"
   if [ "${#mounts[@]}" -eq 0 ] || [ "${mounts[*]}" = / ]; then printf '[]'; return; fi
   { printf '%s\n@df\n' "$list"; df -kP "${mounts[@]}" 2>/dev/null; } | awk '
+# Whether m, on the disk dev, is on the one that holds the / of a container. That is a disk of the
+# host, which its volumes can be on too. Without its number, other disks can have the same size, and
+# files can be written while df runs.
+function holds_root(m, dev,    R, size, d) {
+  size = USED["/"] + FREE["/"]
+  if (USED[m] + FREE[m] != size) return 0
+  split(KEY["/"], R, "|")
+  if (R[2] != "") return dev == R[2]
+  d = USED[m] - USED["/"]
+  return (d < 0 ? -d : d) <= size / 100
+}
 /^@df$/ { df = 1; next }
 !df { i = index($0, " "); if (i) KEY[substr($0, i + 1)] = substr($0, 1, i - 1); next }
 match($0, /[0-9]%  *\//) {
@@ -452,8 +468,7 @@ END {
     split(KEY[m], K, "|")
     if (K[2] in SEEN) continue
     SEEN[K[2]] = 1
-    # In a container, / is a folder of a disk of the host, which its volumes can be on too.
-    if ("/" in USED && USED[m] + FREE[m] == USED["/"] + FREE["/"]) continue
+    if ("/" in USED && holds_root(m, K[2])) continue
     if (K[1] in FIRST) {
       f = FIRST[K[1]]
       USED[f] += USED[m]; if (FREE[m] > FREE[f]) FREE[f] = FREE[m]
