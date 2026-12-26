@@ -390,7 +390,8 @@
 									<span class="block truncate text-[12px] text-fg-faint">
 										{[
 											s.command,
-											s.createdAt && `started ${ago(s.createdAt, now)}`,
+											s.createdAt &&
+												`started ${ago(s.createdAt, Math.max(now, Date.parse(s.createdAt)))}`,
 											s.attached > 0 && 'open somewhere else'
 										]
 											.filter(Boolean)
@@ -577,7 +578,10 @@
 							{s.command || 'shell'} · {s.attached > 0
 								? `${plural(s.attached, 'client')} attached`
 								: 'detached'}
-							{#if s.createdAt}· started {ago(s.createdAt, now)}{/if}
+							{#if s.createdAt}· started {ago(
+									s.createdAt,
+									Math.max(now, Date.parse(s.createdAt))
+								)}{/if}
 						</p>
 					</div>
 					{#if ending === s.name}
