@@ -9,11 +9,14 @@
 	import { revokeAgent } from '#lib/api/client.js';
 	import type { Device } from '#lib/api/types.js';
 	import { deviceIcon } from '#lib/device.js';
+	import { machinesOf } from '#lib/alerts.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
+	import AgentActions from '#lib/devices/AgentActions.svelte';
 	import AgentUninstall from '#lib/devices/AgentUninstall.svelte';
-	import UninstallAgent from '#lib/devices/UninstallAgent.svelte';
+	import UpdateAgents from '#lib/devices/UpdateAgents.svelte';
 	import { dateTime, osLabel, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
+	import { crumb } from '#lib/shell/header.svelte.js';
 	import { networkName, networkPlace } from '#lib/tailnet.js';
 	import type { Status } from '#lib/status.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -24,7 +27,8 @@
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 
-	const devices = $derived(live.snapshot?.devices ?? []);
+	const devices = $derived(machinesOf(live.snapshot?.devices ?? []));
+	crumb(() => 'Agents');
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
 	const reporting = $derived(devices.filter((d) => d.measuredBy).length);
 
@@ -93,8 +97,13 @@
 	{/snippet}
 </PageHeader>
 
-<div class="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+<div class="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
 	<Card title="Machines">
+		{#snippet actions()}
+			<AdminOnly>
+				<UpdateAgents devices={devices.filter((d) => d.agent?.outdated)} />
+			</AdminOnly>
+		{/snippet}
 		{#if !live.snapshot}
 			{#each [1, 2, 3] as i (i)}
 				<div class="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0">
@@ -120,7 +129,7 @@
 						>
 							<Icon class="size-4" strokeWidth={1.6} />
 						</span>
-						<span class="min-w-0 flex-1">
+						<span class="min-w-0 flex-1 basis-34">
 							<a
 								href={resolve('/devices/[id]', { id: d.id })}
 								class="block truncate text-[14px] font-medium text-fg hover:underline pointer-coarse:-my-1.5 pointer-coarse:py-1.5"
@@ -128,32 +137,25 @@
 								{d.name}
 							</a>
 							<span
-								class="block truncate font-mono text-[11px] text-fg-subtle"
+								class="block font-mono text-[11px] text-fg-subtle sm:truncate"
 								title={enrolledTitle(d)}
 							>
 								{osLabel(d.os)}{info.detail ? ` · ${info.detail}` : ''}
 							</span>
 						</span>
-						<span class={['flex shrink-0 items-center gap-1.5 text-[12px]', tone[info.status]]}>
+						<span
+							class={['ml-auto flex shrink-0 items-center gap-1.5 text-[12px]', tone[info.status]]}
+						>
 							<StatusDot status={info.status} />
 							{info.label}
 						</span>
 						<AdminOnly>
 							{#if d.agent}
-								<span class="flex shrink-0 gap-1">
-									<AddAgent
-										device={d}
-										label={d.agent.outdated ? 'Update' : 'Re-enroll'}
-										size="xs"
-										variant="ghost"
-									/>
-									{#if d.ssh?.state === 'ok'}
-										<UninstallAgent device={d} />
-									{/if}
-									<Button size="xs" variant="ghost" onclick={() => askRevoke(d)}>Revoke</Button>
+								<span class="flex shrink-0 items-center gap-1">
+									<AgentActions device={d} onrevoke={() => askRevoke(d)} />
 								</span>
 							{:else if d.measuredBy !== 'hub' && agentRuns(d.os)}
-								<AddAgent device={d} label="Add" size="xs" variant="ghost" />
+								<AddAgent device={d} label="Add" size="xs" />
 							{/if}
 						</AdminOnly>
 					</li>

@@ -35,6 +35,8 @@
 		 * the device has no agent keeps it until the dialog closes.
 		 */
 		open?: boolean;
+		/** Whether to draw the button. Without it, what opens the dialog calls `start`. */
+		button?: boolean;
 	}
 
 	let {
@@ -44,7 +46,8 @@
 		size = 'sm',
 		icon,
 		class: className,
-		open = $bindable(false)
+		open = $bindable(false),
+		button = true
 	}: Props = $props();
 
 	let code = $state<AgentCode | null>(null);
@@ -77,7 +80,8 @@
 		}
 	}
 
-	async function start() {
+	/** Opens the dialog, with a new command. */
+	export async function start() {
 		open = true;
 		code = null;
 		error = null;
@@ -137,7 +141,9 @@
 	);
 </script>
 
-<Button {variant} {size} {icon} class={className} onclick={start}>{label}</Button>
+{#if button}
+	<Button {variant} {size} {icon} class={className} onclick={start}>{label}</Button>
+{/if}
 
 {#snippet spinner()}
 	<span

@@ -58,6 +58,13 @@ describe('agentState', () => {
 			status: 'online',
 			detail: 'Bield runs here and measures it · agent v1.3.0'
 		},
+		{
+			name: 'the hub with an old agent',
+			device: device('linux', { ...reporting, outdated: true }, { measuredBy: 'hub' }),
+			label: 'Update available',
+			status: 'attention',
+			detail: 'agent v1.3.0 · Bield measures this machine itself'
+		},
 		{ name: 'no agent', device: device('macOS'), label: 'Not installed', status: 'unknown' },
 		{
 			name: 'an OS the agent skips',
@@ -77,14 +84,14 @@ describe('agentState', () => {
 			device: device('linux', reporting),
 			label: 'Reporting',
 			status: 'online',
-			detail: 'v1.3.0 · heartbeat just now'
+			detail: 'heartbeat just now · v1.3.0'
 		},
 		{
 			name: 'an old version',
 			device: device('linux', { ...reporting, version: '1.2.0', outdated: true }),
 			label: 'Update available',
 			status: 'attention',
-			detail: 'v1.2.0 · heartbeat just now'
+			detail: 'heartbeat just now · v1.2.0'
 		},
 		{
 			name: 'stopped',
@@ -110,7 +117,7 @@ describe('agentState', () => {
 			}),
 			label: 'Not enrolled',
 			status: 'attention',
-			detail: 'v1.2.0 · last heartbeat 5m ago'
+			detail: 'last heartbeat 5m ago · v1.2.0'
 		}
 	])('$name', ({ device, label, status, detail }) => {
 		expect(agentState(device, now)).toEqual({ label, status, detail });

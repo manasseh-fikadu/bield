@@ -1,6 +1,6 @@
 <!--
-	A button that removes a device's agent over SSH, after the admin confirms,
-	for the user Bield logs in as. The agent tells Bield to forget it, so the
+	A dialog that removes a device's agent over SSH, after the admin confirms,
+	for the user Bield logs in as. What opens it calls `ask`. The agent tells Bield to forget it, so the
 	device stops showing one when it works. Only admins can use it.
 -->
 <script lang="ts">
@@ -22,7 +22,7 @@
 	/** What the uninstall printed, if it failed. */
 	let failed = $state<AgentRun | null>(null);
 
-	function ask() {
+	export function ask() {
 		failed = null;
 		open = true;
 	}
@@ -45,8 +45,6 @@
 		}
 	}
 </script>
-
-<Button size="xs" variant="ghost" onclick={ask}>Uninstall</Button>
 
 <Dialog
 	bind:open

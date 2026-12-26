@@ -20,6 +20,13 @@ export interface AgentState {
 export function agentState(d: Device, now: number): AgentState {
 	const a = d.agent;
 	if (d.measuredBy === 'hub') {
+		if (a?.outdated) {
+			return {
+				label: 'Update available',
+				status: 'attention',
+				detail: `agent v${a.version} · Bield measures this machine itself`
+			};
+		}
 		const detail = 'Bield runs here and measures it';
 		return {
 			label: 'Built in',
@@ -42,7 +49,7 @@ export function agentState(d: Device, now: number): AgentState {
 	const last = `last heartbeat ${ago(a.lastSeen, now)}`;
 	if (!a.enrolledAt) {
 		// Its heartbeats stopped when enrollment replaced the shared token.
-		return { label: 'Not enrolled', status: 'attention', detail: `v${a.version} · ${last}` };
+		return { label: 'Not enrolled', status: 'attention', detail: `${last} · v${a.version}` };
 	}
 	if (!d.online) {
 		return { label: 'Offline', status: 'unknown', detail: last };
@@ -50,7 +57,7 @@ export function agentState(d: Device, now: number): AgentState {
 	if (a.stale) {
 		return { label: 'Stopped reporting', status: 'attention', detail: last };
 	}
-	const detail = `v${a.version} · heartbeat ${ago(a.lastSeen, now)}`;
+	const detail = `heartbeat ${ago(a.lastSeen, now)} · v${a.version}`;
 	if (a.outdated) {
 		return { label: 'Update available', status: 'attention', detail };
 	}
