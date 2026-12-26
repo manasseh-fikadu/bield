@@ -26,6 +26,11 @@
 #   BIELD_ADMINS      logins to make admins, separated by commas
 #   TS_AUTHKEY        a Tailscale or Headscale auth key, to skip logging Bield in by hand
 #
+# BIELD_NVIDIA=true lets the service use Nvidia's driver, to read this machine's
+# Nvidia GPUs. It's off by default, since someone who takes over Bield could then
+# use the driver too. It works on an installed Bield as well, stays on through
+# upgrades, and BIELD_NVIDIA=false turns it off again.
+#
 # BIELD_RELEASES_URL replaces where releases are downloaded from, for a mirror.
 set -euo pipefail
 
@@ -35,6 +40,7 @@ DATA_DIR=/var/lib/bield
 ENV_DIR=/etc/bield
 ENV_FILE=$ENV_DIR/bield.env
 UNIT=/etc/systemd/system/bield.service
+NVIDIA_CONF=$UNIT.d/nvidia.conf
 LIB_DIR=/usr/local/lib/bield
 UPGRADE_UNIT=/etc/systemd/system/bield-upgrade
 # Bield makes this file to ask for the latest release, and bield-upgrade.path
@@ -76,6 +82,16 @@ case ${BIELD_TAILSCALE:-embedded} in
   *) die "BIELD_TAILSCALE is \"$BIELD_TAILSCALE\", but it has to be embedded or host" ;;
 esac
 
+nvidia=
+[ ! -e "$NVIDIA_CONF" ] || nvidia=true
+had_nvidia=$nvidia
+case ${BIELD_NVIDIA-} in
+  "") ;;
+  true) nvidia=true ;;
+  false) nvidia= ;;
+  *) die "BIELD_NVIDIA is \"$BIELD_NVIDIA\", but it has to be true or false" ;;
+esac
+
 version=${BIELD_VERSION:-}
 if [ -z "$version" ]; then
   # The latest release redirects to its own page, which names the tag.
@@ -94,8 +110,10 @@ esac
 installed=
 if [ -x "$BIN" ]; then
   installed=$("$BIN" version 2>/dev/null || true)
-  # A service that isn't running gets the full install again, to start it.
-  if [ "$installed" = "$version" ] && systemctl is-enabled --quiet bield 2>/dev/null &&
+  # A service that isn't running gets the full install again, to start it, and
+  # so does one whose access to Nvidia's driver changes.
+  if [ "$installed" = "$version" ] && [ "$nvidia" = "$had_nvidia" ] &&
+    systemctl is-enabled --quiet bield 2>/dev/null &&
     systemctl is-active --quiet bield; then
     say "Bield $version is already installed."
     exit 0
@@ -220,6 +238,28 @@ WantedBy=multi-user.target
 EOF
 mv -f "$UNIT.new" "$UNIT"
 
+if [ -n "$nvidia" ]; then
+  install -d -m 0755 "$UNIT.d"
+  # DevicePolicy=closed still keeps Bield from every device but Nvidia's and
+  # the likes of /dev/null. /dev/dxg is the GPU in WSL.
+  cat >"$NVIDIA_CONF.new" <<EOF
+# Lets Bield use Nvidia's driver, to read this machine's GPUs. install.sh made
+# this file, and removes it when it runs with BIELD_NVIDIA=false.
+[Unit]
+After=nvidia-persistenced.service
+
+[Service]
+PrivateDevices=false
+DevicePolicy=closed
+DeviceAllow=char-nvidia* rw
+DeviceAllow=/dev/dxg rw
+EOF
+  mv -f "$NVIDIA_CONF.new" "$NVIDIA_CONF"
+elif [ -n "$had_nvidia" ]; then
+  rm -f "$NVIDIA_CONF"
+  rmdir "$UNIT.d" 2>/dev/null || true
+fi
+
 if [ -n "$upgrader" ]; then
   cat >"$UPGRADE_UNIT.path.new" <<EOF
 [Unit]
@@ -273,6 +313,16 @@ elif [ -n "$installed" ]; then
   [ -z "$backup" ] || say "The backup from before is $backup."
 else
   say "Installed Bield $version."
+fi
+if [ -n "$nvidia" ] && [ -z "$had_nvidia" ]; then
+  say
+  say "Bield can use Nvidia's driver now, to read this machine's GPUs. That makes the service"
+  say "less locked down: someone who takes over Bield could use the GPUs too, or a hole in the"
+  say "driver. To turn it off, run this script again with BIELD_NVIDIA=false."
+  command -v nvidia-smi >/dev/null || [ -x /usr/lib/wsl/lib/nvidia-smi ] ||
+    say "There's no nvidia-smi on this machine yet. It comes with Nvidia's driver, and Bield needs it."
+elif [ -z "$nvidia" ] && [ -n "$had_nvidia" ]; then
+  say "Bield can't use Nvidia's driver any more."
 fi
 if [ -n "$fresh" ]; then
   say
