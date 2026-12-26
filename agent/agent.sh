@@ -3,6 +3,8 @@
 # Bield agent: sends a metrics heartbeat to the hub every INTERVAL seconds.
 # Works on macOS (bash 3.2) and Linux. Needs only curl and standard system tools. Reading
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
+# Parts of how it reads GPUs come from Beszel (https://github.com/henrygd/beszel), Copyright (c) 2024
+# henrygd, under the MIT license too: see LICENSE-Beszel next to this file in Bield's repository.
 set -u
 
 AGENT_VERSION="1.9.0"
@@ -287,9 +289,44 @@ linux_drives() {
 # Reads the first line of a file in /sys into REPLY, trimmed, and says whether there was anything.
 # Some files are there but can't be read, such as those of a sensor that's off.
 sys_line() {
+  local at=$SECONDS
   REPLY=""
+  if slow_file "$1"; then return 1; fi
   [ -r "$1" ] && { read -r REPLY < "$1"; } 2>/dev/null
+  slow_done "$1" "$at"
   [ -n "$REPLY" ]
+}
+
+# When AMD's driver can't reach the GPU, reading a file of it keeps a CPU core busy for seconds, and
+# then fails. So a file that took more than a second to fail is left alone for 30 seconds, and twice
+# as long every time it happens again, up to 10 minutes, as Beszel does (see LICENSE-Beszel). The
+# hub does too (device in internal/hostmetrics). The SLOW_ arrays are these files, for how long, and
+# until when.
+SLOW_FILE=() SLOW_WAIT=() SLOW_UNTIL=()
+
+# Says whether to leave the file $1 alone.
+slow_file() {
+  local i=0
+  while [ "$i" -lt "${#SLOW_FILE[@]}" ]; do
+    if [ "${SLOW_FILE[$i]}" = "$1" ]; then [ "$SECONDS" -lt "${SLOW_UNTIL[$i]}" ]; return; fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
+# Notes how reading the file $1 went, which started at $2 and left REPLY empty if it failed.
+slow_done() {
+  local i=0 wait=0
+  if [ -n "$REPLY" ] && [ "${#SLOW_FILE[@]}" -eq 0 ]; then return; fi
+  while [ "$i" -lt "${#SLOW_FILE[@]}" ] && [ "${SLOW_FILE[$i]}" != "$1" ]; do i=$((i + 1)); done
+  if [ -n "$REPLY" ]; then
+    [ "$i" -eq "${#SLOW_FILE[@]}" ] || SLOW_WAIT[i]=0
+  elif [ $((SECONDS - $2)) -ge 2 ]; then
+    [ "$i" -eq "${#SLOW_FILE[@]}" ] || wait=$((SLOW_WAIT[i] * 2))
+    [ "$wait" -ge 30 ] || wait=30
+    [ "$wait" -le 600 ] || wait=600
+    SLOW_FILE[i]=$1 SLOW_WAIT[i]=$wait SLOW_UNTIL[i]=$((SECONDS + wait))
+  fi
 }
 
 # Reads the number in a sensor's input file into REPLY, unless the chip says that the sensor is
@@ -297,6 +334,12 @@ sys_line() {
 sensor() {
   if sys_line "${1%_input}_fault" && [ "$REPLY" = 1 ]; then return 1; fi
   sys_line "$1" && [[ "$REPLY" =~ ^-?[0-9]{1,9}$ ]]
+}
+
+# Reads the thousandths of a degree in a temperature sensor's input file into REPLY. A header with
+# nothing on it reads 0, or a number that no part of a machine has.
+sensor_temp() {
+  sensor "$1" && [ "$REPLY" -ne 0 ] && [ "$REPLY" -ge -40000 ] && [ "$REPLY" -lt 125000 ]
 }
 
 # Reads the temperature sensors and fans in $1/class/hwmon into sensors and fans, for the heartbeat,
@@ -311,6 +354,9 @@ linux_sensors() {
   for dir in "$1"/class/hwmon/hwmon*; do
     sys_line "$dir/name" || continue
     driver=$REPLY chip=$REPLY
+    # Reading the sensors of a GPU that can go to sleep keeps it awake, or wakes it. linux_gpus has
+    # its temperature.
+    if gpu_about "$dir/device/uevent" && gpu_can_sleep "$dir/device"; then continue; fi
     case "$driver" in
       coretemp | k10temp | k8temp | zenpower | via_cputemp | cputemp | cpu_thermal) chip=CPU ;;
       nvme)
@@ -330,10 +376,8 @@ linux_sensors() {
       label=$REPLY
       # The package's sensor is as hot as its hottest core.
       case "$first/$label" in "Package id"*"/Core "[0-9]*) continue ;; esac
-      sensor "$input" || continue
+      sensor_temp "$input" || continue
       t=$REPLY
-      # A header with nothing on it reads 0, or a number that no part of a machine has.
-      if [ "$t" -eq 0 ] || [ "$t" -lt -40000 ] || [ "$t" -ge 125000 ]; then continue; fi
       if [ "$chip" = CPU ]; then
         # Some of AMD's CPUs add an offset to Tctl, for the fans, and have the real temperature in
         # Tdie.
@@ -385,6 +429,305 @@ milli() {
   local t=${1#-} sign=""
   [ "$1" = "$t" ] || sign=-
   printf '%s%d.%d' "$sign" $((t / 1000)) $((t % 1000 / 100))
+}
+
+# Reads the uevent file of a PCI device into gpu_driver and gpu_id, and says whether it's a display
+# controller.
+gpu_about() {
+  local line class=""
+  gpu_driver="" gpu_id=""
+  [ -r "$1" ] || return 1
+  while read -r line; do
+    case "$line" in
+      DRIVER=*) gpu_driver=${line#*=} ;;
+      PCI_CLASS=*) class=${line#*=} ;;
+      PCI_ID=*) gpu_id=${line#*=} ;;
+    esac
+  done < "$1"
+  [[ "$class" =~ ^3[0-9A-F]{4}$ ]]
+}
+
+# Says whether the system may turn off the GPU at $1 when nothing uses it: it's allowed to, and no
+# display that's on is connected to it.
+gpu_can_sleep() {
+  local f
+  sys_line "$1/power/control" && [ "$REPLY" = auto ] || return 1
+  for f in "$1"/drm/card*/card*-*/dpms; do
+    if sys_line "$f" && [ "$REPLY" = On ] && sys_line "${f%/*}/status" && [ "$REPLY" = connected ]; then return 1; fi
+  done
+}
+
+# Reads a file that holds a number that isn't negative into REPLY.
+gpu_count() {
+  sys_line "$1" && [[ "$REPLY" =~ ^[0-9]{1,18}$ ]]
+}
+
+# Prints the maker and model of the GPU with the PCI ID $2, such as 1002:747E, from the list of PCI
+# IDs under $1 that most systems have, or nothing. The name on the box is in brackets. AMD's own list
+# goes first, which comes with its driver's library, since it tells models with the same chip apart by
+# their revision, $3, on lines such as "747E,	C8,	AMD Radeon RX 7800 XT".
+gpu_name() {
+  local f=$1/usr/share/libdrm/amdgpu.ids name
+  if [ "${2%:*}" = 1002 ] && [ -n "$3" ] && [ -r "$f" ]; then
+    name=$(LC_ALL=C awk -v id="$2" -v rev="$3" '
+BEGIN { FS = ","; split(toupper(id), I, ":"); rev = toupper(rev) }
+{ r = $2; gsub(/[ \t]/, "", r) }
+NF > 2 && toupper($1) == I[2] && "0X" toupper(r) == rev {
+  n = $0; sub(/^[^,]*,[^,]*,/, "", n); gsub(/^[ \t]+|[ \t\r]+$/, "", n)
+  if (n != "" && n !~ /^(AMD|ATI) /) n = "AMD " n
+  print n
+  exit
+}' "$f")
+    if [ -n "$name" ]; then printf '%s' "$name"; return; fi
+  fi
+  for f in "$1/usr/share/misc/pci.ids" "$1/usr/share/hwdata/pci.ids"; do
+    [ -r "$f" ] || continue
+    LC_ALL=C awk -v id="$2" '
+BEGIN { split(tolower(id), I, ":"); M["10de"] = "NVIDIA "; M["1002"] = "AMD "; M["8086"] = "Intel " }
+/^#/ { next }
+!/^\t/ { if (on) exit; on = index($0, I[1] " ") == 1; next }
+on && index($0, "\t" I[2] " ") == 1 {
+  n = substr($0, length(I[2]) + 3)
+  if (i = index(n, "[")) { n = substr(n, i + 1); sub(/\].*/, "", n) }
+  gsub(/^ +| +$/, "", n)
+  print M[I[1]] n
+  exit
+}' "$f"
+    return
+  done
+}
+
+# Reads what the programs on the Intel GPUs did since the last heartbeat, from their files in the
+# /proc in $1, into gpu_busy: a line for each GPU, with its PCI address and the percentage of time
+# the busiest of its kinds of engines was. It adds up the programs whose files the agent can read,
+# which are its own user's unless it's root. $2 is the time in milliseconds. GPU_WORK is what they
+# had done by GPU_WORK_AT. A program can have the same client open more than once.
+GPU_WORK="" GPU_WORK_AT=0
+gpu_work() {
+  local out
+  out=$({
+    printf '%s\n@\n' "$GPU_WORK"
+    printf '%s\0' "$1"/[0-9]*/fdinfo/* | xargs -0 grep -hsE '^drm-(driver|client-id|pdev|engine|cycles|total-cycles)'
+  } | LC_ALL=C awk -v ms=$(($2 - GPU_WORK_AT)) '
+function client(    e) {
+  if (driver == "i915" || driver == "xe") {
+    for (e in CAP) ENGINES[pdev " " e] = CAP[e]
+    for (e in BUSY) if (driver == "i915" || TOTAL[e] > 0) WORK[pdev " " id " " e] = BUSY[e] " " (TOTAL[e] + 0)
+  }
+  split("", CAP); split("", BUSY); split("", TOTAL)
+}
+!now { if ($0 == "@") now = 1; else if (NF == 5) PREV[$1 " " $2 " " $3] = $4 " " $5; next }
+{ k = $1; sub(/:$/, "", k) }
+k == "drm-driver" { client(); driver = $2; next }
+k == "drm-client-id" { id = $2; next }
+k == "drm-pdev" { pdev = $2; next }
+sub(/^drm-engine-capacity-/, "", k) { CAP[k] = $2; next }
+sub(/^drm-engine-/, "", k) || sub(/^drm-cycles-/, "", k) { BUSY[k] = $2; next }
+sub(/^drm-total-cycles-/, "", k) { TOTAL[k] = $2 }
+END {
+  client()
+  for (k in WORK) {
+    print "work", k, WORK[k]
+    if (!(k in PREV) || ms <= 0) continue
+    split(WORK[k], C, " "); split(PREV[k], P, " "); split(k, K, " ")
+    if (C[1] < P[1] || C[2] < P[2]) continue
+    over = C[2] > 0 ? C[2] - P[2] : ms * 1000000
+    share = over > 0 ? (C[1] - P[1]) / over : 0
+    SHARE[K[1] " " K[3]] += share > 1 ? 1 : share
+  }
+  for (k in SHARE) {
+    split(k, K, " ")
+    share = SHARE[k] / (ENGINES[k] > 1 ? ENGINES[k] : 1)
+    if (share > 1) share = 1
+    if (!(K[1] in PCT) || share > PCT[K[1]]) PCT[K[1]] = share
+  }
+  for (k in PCT) printf "busy %s %.1f\n", k, PCT[k] * 100
+}')
+  GPU_WORK=$(sed -n 's/^work //p' <<< "$out") GPU_WORK_AT=$2
+  gpu_busy=$(sed -n 's/^busy //p' <<< "$out")
+}
+
+# Reads the average of the counters of how long the Intel GPU at $1 has been idle, in milliseconds,
+# into REPLY.
+gpu_idle() {
+  local f n=0 sum=0
+  for f in "$1"/drm/card*/gt/gt*/rc6_residency_ms "$1"/tile*/gt*/gtidle/idle_residency_ms "$1"/drm/card*/power/rc6_residency_ms; do
+    case "$f" in */power/*) [ "$n" -eq 0 ] || continue ;; esac
+    if gpu_count "$f"; then sum=$((sum + REPLY)) n=$((n + 1)); fi
+  done
+  [ "$n" -gt 0 ] && REPLY=$((sum / n))
+}
+
+# Runs nvidia-smi and puts a line for each GPU in nvidia, with commas between the fields. When the
+# driver hangs, nvidia-smi does for good, so it gets NVIDIA_WAIT seconds, and isn't run again while
+# it's there as NVIDIA_PID.
+NVIDIA_PID="" NVIDIA_WAIT=10
+nvidia_smi() {
+  local cmd=nvidia-smi line end=0
+  nvidia=""
+  if [ -n "$NVIDIA_PID" ] && kill -0 "$NVIDIA_PID" 2>/dev/null; then return; fi
+  NVIDIA_PID=""
+  command -v "$cmd" >/dev/null 2>&1 || cmd=/usr/lib/wsl/lib/nvidia-smi
+  command -v "$cmd" >/dev/null 2>&1 || return
+  exec 7< <(exec "$cmd" --query-gpu=pci.bus_id,name,utilization.gpu,memory.used,memory.total,power.draw,temperature.gpu --format=csv,noheader,nounits 2>/dev/null)
+  NVIDIA_PID=$!
+  while IFS= read -r -t "$NVIDIA_WAIT" line <&7 || { end=$?; false; }; do nvidia="$nvidia${line//, /,}"$'\n'; done
+  # read says more than 128 when the time is up.
+  if [ "$end" -gt 128 ]; then kill "$NVIDIA_PID" 2>/dev/null; else NVIDIA_PID=""; fi
+  exec 7<&-
+}
+
+# Reads the machine's GPUs into gpus, for the heartbeat, from the system under $1. $2 is the time in
+# milliseconds. Must read them the same way the hub does (gpus in internal/hostmetrics). It never
+# reads a GPU that the system turned off to save power, which would wake it, and leaves an idle one
+# that can go to sleep alone for a minute after reading it, since reading keeps it awake. The GPU_
+# arrays are the GPUs so far: their addresses, names, and what they did (GPU_LAST) when they were
+# read (GPU_READ), with the usage apart (GPU_USED), how long they had been idle, and when, the energy
+# they had used, in microjoules, and when, and the kind of an AMD GPU (GPU_METRICS), as gpu_shares
+# reads it.
+GPU_ADDR=() GPU_NAME=() GPU_READ=() GPU_LAST=() GPU_USED=() GPU_IDLE=() GPU_IDLE_AT=()
+GPU_ENERGY=() GPU_ENERGY_AT=() GPU_METRICS=()
+linux_gpus() {
+  local LC_ALL=C root=$1 now=$2 none='"memUsed":null,"memTotal":null,"power":null,"temp":null'
+  local f dir addr i c n=0 count=0 nvidia="" ask="" smi="" smi_asleep="" intel="" gpu_busy="" used is a name u mu mt p t
+  local dirs=() drivers=() asleep=() rests=() idx=() gpu_driver gpu_id seen=$'\n'
+  gpus=""
+  [ ! -e "$root/dev/dxg" ] || smi=1 ask=1 # WSL, which has no PCI devices
+  for f in "$root"/sys/bus/pci/devices/*/uevent; do
+    gpu_about "$f" || continue
+    case "$gpu_driver" in nvidia | nouveau | amdgpu | radeon | i915 | xe) ;; *) continue ;; esac
+    dir=${f%/uevent} addr=${f%/uevent} addr=${addr##*/} i=0
+    while [ "$i" -lt "${#GPU_ADDR[@]}" ] && [ "${GPU_ADDR[$i]}" != "$addr" ]; do i=$((i + 1)); done
+    if [ "$i" -eq "${#GPU_ADDR[@]}" ]; then
+      sys_line "$dir/revision"
+      GPU_ADDR[i]=$addr GPU_NAME[i]=$(gpu_name "$root" "$gpu_id" "$REPLY") GPU_READ[i]="" GPU_LAST[i]=$none GPU_USED[i]="" GPU_IDLE[i]=0 GPU_IDLE_AT[i]=""
+      GPU_ENERGY[i]=0 GPU_ENERGY_AT[i]="" GPU_METRICS[i]=""
+    fi
+    dirs[n]=$dir drivers[n]=$gpu_driver idx[n]=$i asleep[n]="" rests[n]=""
+    sys_line "$dir/power/runtime_status"
+    case "$REPLY" in suspended | suspending) asleep[n]=1 ;; esac
+    # Its usage is under 1%, or unknown.
+    case "${GPU_USED[$i]}" in "" | 0 | 0.*)
+      if [ -n "${GPU_READ[$i]}" ] && [ $((now - GPU_READ[i])) -lt 60000 ] && gpu_can_sleep "$dir"; then rests[n]=1; fi ;;
+    esac
+    case "$gpu_driver" in
+      nvidia)
+        smi=1
+        [ -z "${asleep[$n]}" ] || smi_asleep=1
+        [ -n "${rests[$n]}" ] || ask=1 ;;
+      i915 | xe) intel=1 ;;
+    esac
+    n=$((n + 1))
+  done
+  # nvidia-smi wakes every Nvidia GPU, also if it's asked about one.
+  if [ -n "$smi" ] && [ -n "$ask" ] && [ -z "$smi_asleep" ]; then nvidia_smi; fi
+  [ -z "$intel" ] || gpu_work "$root/proc" "$now"
+
+  c=0
+  while [ "$c" -lt "$n" ]; do
+    i=${idx[$c]} dir=${dirs[$c]} addr=${GPU_ADDR[$i]} used="" is=$none name=${GPU_NAME[$i]}
+    while read -r a u; do [ "$a" != "$addr" ] || used=$u; done <<< "$gpu_busy"
+    if [ -n "${asleep[$c]}" ]; then
+      used=0 GPU_READ[i]="" GPU_IDLE_AT[i]="" GPU_ENERGY_AT[i]=""
+    elif [ "${drivers[$c]}" = nvidia ] && { [ -n "$smi_asleep" ] || [ -n "$ask" ]; }; then
+      while IFS=, read -r a name u mu mt p t; do
+        # The address has 8 digits for the domain, and Linux has 4.
+        [ "${#a}" -ge 12 ] && [ "$(printf '%s' "${a: -12}" | tr 'A-F' 'a-f')" = "$addr" ] || continue
+        used=$u is=$(nvidia_json "$mu" "$mt" "$p" "$t") GPU_READ[i]=$now
+        [ -n "${GPU_NAME[$i]}" ] || GPU_NAME[i]=$name
+      done <<< "$nvidia"
+      # The ones left are for WSL.
+      nvidia=$(grep -iv "^[0-9a-f]*$addr," <<< "$nvidia")
+      name=${GPU_NAME[$i]}
+    elif [ -n "${rests[$c]}" ] && case "$used" in "" | 0 | 0.*) true ;; *) false ;; esac; then
+      is=${GPU_LAST[$i]} used=${used:-${GPU_USED[$i]}}
+    else
+      gpu_read "$dir" "$i" "$now"
+      GPU_READ[i]=$now
+    fi
+    GPU_LAST[i]=$is GPU_USED[i]=$used
+    if [ -z "$name" ]; then case "${drivers[$c]}" in nvidia | nouveau) name="NVIDIA GPU" ;; amdgpu | radeon) name="AMD GPU" ;; *) name="Intel GPU" ;; esac; fi
+    gpu_add "$name" "$used" "$is" "${asleep[$c]}"
+    c=$((c + 1))
+  done
+  while IFS=, read -r a name u mu mt p t; do
+    [ -z "$name" ] || gpu_add "$name" "$u" "$(nvidia_json "$mu" "$mt" "$p" "$t")" ""
+  done <<< "$nvidia"
+  gpus="[$gpus]"
+}
+
+# Adds the GPU called $1 to gpus, with a usage of $2, the fields $3, and asleep if $4 isn't empty.
+gpu_add() {
+  local name
+  sensor_name gpu "$1"
+  [ "$count" -lt 16 ] || return 0
+  count=$((count + 1))
+  gpus="$gpus${gpus:+,}{\"name\":$(json_str "$name"),\"usage\":$(num "$2"),$3,\"asleep\":$([ -n "$4" ] && echo true || echo false)}"
+}
+
+# Prints the fields of a GPU from what nvidia-smi says: MiB used and in total, watts and degrees.
+# What a GPU doesn't have is in brackets, such as [N/A].
+nvidia_json() {
+  local used=null total=null
+  if [[ "$1/$2" =~ ^[0-9]+/[1-9][0-9]*$ ]]; then used=$(($1 * 1048576)) total=$(($2 * 1048576)); fi
+  printf '"memUsed":%s,"memTotal":%s,"power":%s,"temp":%s' "$used" "$total" "$(num "$3")" "$(num "$4")"
+}
+
+# Says whether the AMD GPU at $1, with $3 bytes of its own memory, uses the machine's as well since
+# it's in the CPU. $2 is where it is in the GPU_ arrays. The third byte of gpu_metrics is the version
+# of its layout, which is 1 for cards, and 2 or 3 for GPUs in a CPU. Older GPUs don't have it, and
+# one with less than 2 GiB is taken for one in a CPU. The idea is Beszel's (see LICENSE-Beszel).
+gpu_shares() {
+  local f=$1/gpu_metrics at=$SECONDS
+  if [ -z "${GPU_METRICS[$2]}" ] && [ -r "$f" ] && ! slow_file "$f"; then
+    REPLY=$(od -An -tu1 -j2 -N1 "$f" 2>/dev/null | tr -d ' \n')
+    slow_done "$f" "$at"
+    GPU_METRICS[$2]=$REPLY
+  fi
+  case "${GPU_METRICS[$2]}" in 1) return 1 ;; 2 | 3) return 0 ;; esac
+  [ "$3" -lt 2147483648 ]
+}
+
+# Reads the thousandths of a watt that the GPU at $1 drew since the last time it was asked into
+# REPLY, from the energy that it counts, as Intel's cards do. $2 is where it is in the GPU_ arrays,
+# and $3 the time. The first counter is the whole card's.
+gpu_power() {
+  local f was=${GPU_ENERGY[$2]} at=${GPU_ENERGY_AT[$2]}
+  for f in "$1"/hwmon/hwmon*/energy*_input; do
+    gpu_count "$f" || continue
+    GPU_ENERGY[$2]=$REPLY GPU_ENERGY_AT[$2]=$3
+    [ -n "$at" ] && [ "$3" -gt "$at" ] && [ "$REPLY" -ge "$was" ] && REPLY=$(((REPLY - was) / ($3 - at)))
+    return
+  done
+  return 1
+}
+
+# Reads what the driver of the GPU at $1 says in /sys into is, and into used if it isn't known yet.
+# $2 is where it is in the GPU_ arrays, and $3 the time.
+gpu_read() {
+  local mu=null mt=null p=null t=null f was=${GPU_IDLE[$2]} at=${GPU_IDLE_AT[$2]}
+  if gpu_count "$1/gpu_busy_percent"; then used=$REPLY
+  elif gpu_idle "$1"; then
+    GPU_IDLE[$2]=$REPLY GPU_IDLE_AT[$2]=$3
+    # The driver says how long the GPU was idle, but not how busy it was when it wasn't.
+    if [ -z "$used" ] && [ -n "$at" ] && [ "$3" -gt "$at" ] && [ $(((REPLY - was) * 100)) -ge $((($3 - at) * 95)) ]; then used=0; fi
+  fi
+  if gpu_count "$1/mem_info_vram_used"; then
+    mu=$REPLY
+    if gpu_count "$1/mem_info_vram_total" && [ "$REPLY" -gt 0 ]; then mt=$REPLY; else mu=null; fi
+    if [ "$mu" != null ] && gpu_shares "$1" "$2" "$mt" && gpu_count "$1/mem_info_gtt_used"; then
+      f=$REPLY
+      if gpu_count "$1/mem_info_gtt_total"; then mu=$((mu + f)) mt=$((mt + REPLY)); fi
+    fi
+  fi
+  for f in "$1"/hwmon/hwmon*/power1_average "$1"/hwmon/hwmon*/power1_input; do
+    if gpu_count "$f"; then p=$(milli $((REPLY / 1000))); break; fi
+  done
+  if [ "$p" = null ] && gpu_power "$1" "$2" "$3"; then p=$(milli "$REPLY"); fi
+  for f in "$1"/hwmon/hwmon*/temp*_input; do
+    if sensor_temp "$f"; then t=$(milli "$REPLY"); break; fi
+  done
+  is="\"memUsed\":$mu,\"memTotal\":$mt,\"power\":$p,\"temp\":$t"
 }
 
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
@@ -492,6 +835,10 @@ EOF
   procs=$(awk '{ split($4, a, "/"); print a[2] }' /proc/loadavg)
 
   linux_sensors /sys
+  local up
+  read -r up _ < /proc/uptime
+  up=${up/./}
+  linux_gpus "" $((10#$up * 10))
   temp="$cpu_temp"
   local z t type
   [ -n "$temp" ] || for z in /sys/class/thermal/thermal_zone*; do
@@ -632,7 +979,7 @@ END {
 }
 
 build_payload() {
-  usage=null sensors="[]" fans="[]"
+  usage=null sensors="[]" fans="[]" gpus="[]"
   case "$OS" in
     Darwin) collect_macos ;;
     Linux) collect_linux ;;
@@ -640,14 +987,14 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"gpus":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
     "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
-    "$(num "$temp")" "$sensors" "$fans" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
+    "$(num "$temp")" "$sensors" "$fans" "$gpus" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub

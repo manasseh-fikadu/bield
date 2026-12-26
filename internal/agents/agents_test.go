@@ -49,6 +49,7 @@ func TestRegistry_Record(t *testing.T) {
 				"diskUsed":100,"diskTotal":500,"disks":[{"mount":"/mnt/b","used":30,"total":40},{"mount":"/data","used":10,"total":20}],
 				"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
 				"sensors":[{"name":"nvme0","temp":38.5},{"name":"CPU Tctl","temp":45.5}],"fans":[{"name":"thinkpad fan1","rpm":2400}],
+				"gpus":[{"name":"NVIDIA A2","usage":35.5,"memUsed":4,"memTotal":16,"power":41.2,"temp":60,"asleep":false},{"name":"AMD GPU","usage":0,"memUsed":null,"memTotal":null,"power":null,"temp":null,"asleep":true}],
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -58,6 +59,10 @@ func TestRegistry_Record(t *testing.T) {
 					Disk: &hostmetrics.Usage{Used: 100, Total: 500}, Temp: new(45.5), Uptime: time.Hour,
 					Sensors: []hostmetrics.Sensor{{Name: "CPU Tctl", Temp: 45.5}, {Name: "nvme0", Temp: 38.5}},
 					Fans:    []hostmetrics.Fan{{Name: "thinkpad fan1", RPM: 2400}},
+					GPUs: []hostmetrics.GPU{
+						{Name: "NVIDIA A2", Usage: new(35.5), Mem: &hostmetrics.Usage{Used: 4, Total: 16}, Power: new(41.2), Temp: new(60.0)},
+						{Name: "AMD GPU", Usage: new(0.0), Asleep: true},
+					},
 					Disks: []hostmetrics.Disk{
 						{Mount: "/data", Used: 10, Total: 20},
 						{Mount: "/mnt/b", Used: 30, Total: 40},
@@ -242,6 +247,31 @@ func TestRegistry_Record_sensors(t *testing.T) {
 		if s.CPU == nil || len(s.Sensors) != tt.temps || len(s.Fans) != tt.speeds {
 			t.Errorf("%s: sensors = %+v, fans = %+v, want %d and %d", tt.name, s.Sensors, s.Fans, tt.temps, tt.speeds)
 		}
+	}
+}
+
+func TestRegistry_Record_gpus(t *testing.T) {
+	t.Parallel()
+	many := strings.Repeat(`{"name":"%s"},`, hostmetrics.MaxGPUs+3)
+	for i := range hostmetrics.MaxGPUs + 3 {
+		many = strings.Replace(many, "%s", fmt.Sprintf("g%d", i), 1)
+	}
+	for _, tt := range []struct {
+		name, gpus string
+		want       int
+	}{
+		{"of the wrong type", `{"name":"a"}`, 0},
+		{"without a name, or twice", `[{"usage":5},{"name":"a"},{"name":"a","usage":5}]`, 1},
+		{"too many", "[" + strings.TrimSuffix(many, ",") + "]", hostmetrics.MaxGPUs},
+	} {
+		if s := record(t, `{"v":1,"metrics":{"cpu":1,"gpus":`+tt.gpus+`}}`); s.CPU == nil || len(s.GPUs) != tt.want {
+			t.Errorf("%s: GPUs = %+v, want %d", tt.name, s.GPUs, tt.want)
+		}
+	}
+	got := record(t, `{"v":1,"metrics":{"gpus":[{"name":"a","usage":180,"memUsed":9,"memTotal":4,"power":-3,"temp":5000,"asleep":"no"}]}}`).GPUs
+	want := []hostmetrics.GPU{{Name: "a", Usage: new(100.0), Mem: &hostmetrics.Usage{Used: 4, Total: 4}, Power: new(0.0)}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a GPU out of range = %+v, want %+v", got, want)
 	}
 }
 

@@ -41,6 +41,7 @@ const (
 	maxUptime  = 100 * 365 * 24 * time.Hour
 	maxTempAbs = 1000
 	maxRPM     = 1_000_000
+	maxWatts   = 100_000
 )
 
 // ErrVersion means a heartbeat isn't in a format Bield knows.
@@ -90,8 +91,10 @@ type metrics struct {
 	Temp       number `json:"temp"`
 	// Sensors and Fans are a Linux machine's temperature sensors and fans.
 	// They came with Disks.
-	Sensors sensors  `json:"sensors"`
-	Fans    fans     `json:"fans"`
+	Sensors sensors `json:"sensors"`
+	Fans    fans    `json:"fans"`
+	// GPUs are a Linux machine's GPUs. They came with Disks.
+	GPUs    gpus     `json:"gpus"`
 	Battery *battery `json:"battery"`
 	Uptime  number   `json:"uptime"`
 	Procs   number   `json:"procs"`
@@ -163,6 +166,27 @@ type fans []fan
 
 func (d *fans) UnmarshalJSON(b []byte) error {
 	var list []fan
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type gpu struct {
+	Name     text   `json:"name"`
+	Usage    number `json:"usage"`
+	MemUsed  number `json:"memUsed"`
+	MemTotal number `json:"memTotal"`
+	Power    number `json:"power"`
+	Temp     number `json:"temp"`
+	Asleep   flag   `json:"asleep"`
+}
+
+// gpus is a JSON value that counts only if it's a list of GPUs.
+type gpus []gpu
+
+func (d *gpus) UnmarshalJSON(b []byte) error {
+	var list []gpu
 	if json.Unmarshal(b, &list) == nil {
 		*d = list
 	}
@@ -435,7 +459,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	if t := m.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
 		s.Temp = t
 	}
-	s.Sensors, s.Fans = temperatures(m.Sensors), fanSpeeds(m.Fans)
+	s.Sensors, s.Fans, s.GPUs = temperatures(m.Sensors), fanSpeeds(m.Fans), graphics(m.GPUs)
 	s.Uptime = time.Duration(upTo(m.Uptime, maxUptime.Seconds())) * time.Second
 
 	rx, tx := m.NetRxTotal.v, m.NetTxTotal.v
@@ -565,6 +589,29 @@ func fanSpeeds(list []fan) []hostmetrics.Fan {
 	return out
 }
 
+// graphics returns the GPUs of a heartbeat that have a name, in its order, each
+// once.
+func graphics(list []gpu) []hostmetrics.GPU {
+	var out []hostmetrics.GPU
+	for _, v := range list {
+		name := clean(v.Name, maxText)
+		if name == "" || slices.ContainsFunc(out, func(o hostmetrics.GPU) bool { return o.Name == name }) {
+			continue
+		}
+		g := hostmetrics.GPU{Name: name, Usage: percent(v.Usage), Mem: usage(v.MemUsed, v.MemTotal), Asleep: bool(v.Asleep)}
+		if v.Power.v != nil {
+			g.Power = new(upTo(v.Power, maxWatts))
+		}
+		if t := v.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
+			g.Temp = t
+		}
+		if out = append(out, g); len(out) == hostmetrics.MaxGPUs {
+			break
+		}
+	}
+	return out
+}
+
 // upTo returns n between 0 and most, or 0 if it's missing.
 func upTo(n number, most float64) float64 {
 	if n.v == nil {
@@ -596,6 +643,7 @@ type saved struct {
 	Temp     *float64      `json:"temp,omitempty"`
 	Sensors  []savedSensor `json:"sensors,omitempty"`
 	Fans     []savedFan    `json:"fans,omitempty"`
+	GPUs     []savedGPU    `json:"gpus,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
 	Hostname string        `json:"hostname,omitempty"`
@@ -626,6 +674,15 @@ type savedFan struct {
 	RPM  float64 `json:"rpm"`
 }
 
+type savedGPU struct {
+	Name   string      `json:"name"`
+	Usage  *float64    `json:"usage,omitempty"`
+	Mem    *savedUsage `json:"mem,omitempty"`
+	Power  *float64    `json:"power,omitempty"`
+	Temp   *float64    `json:"temp,omitempty"`
+	Asleep bool        `json:"asleep,omitempty"`
+}
+
 type savedBattery struct {
 	Percent  float64 `json:"percent"`
 	Charging bool    `json:"charging,omitempty"`
@@ -651,6 +708,9 @@ func newSaved(r Report) saved {
 	}
 	for _, v := range s.Fans {
 		out.Fans = append(out.Fans, savedFan(v))
+	}
+	for _, v := range s.GPUs {
+		out.GPUs = append(out.GPUs, savedGPU{v.Name, v.Usage, (*savedUsage)(v.Mem), v.Power, v.Temp, v.Asleep})
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -694,6 +754,9 @@ func (s saved) report(at time.Time) Report {
 	}
 	for _, v := range s.Fans {
 		r.Sample.Fans = append(r.Sample.Fans, hostmetrics.Fan(v))
+	}
+	for _, v := range s.GPUs {
+		r.Sample.GPUs = append(r.Sample.GPUs, hostmetrics.GPU{Name: v.Name, Usage: v.Usage, Mem: (*hostmetrics.Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
