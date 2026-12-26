@@ -102,6 +102,7 @@ func (b ChangeSettings) apply(s *settings.Settings) error {
 		set(&ru.KeyExpiry, r.KeyExpiry)
 		set(&ru.AgentStopped, r.AgentStopped)
 		set(&ru.RAID, r.RAID)
+		set(&ru.SMART, r.SMART)
 		set(&ru.Disk, r.Disk)
 		set(&ru.Memory, r.Memory)
 		set(&ru.CPU, r.CPU)

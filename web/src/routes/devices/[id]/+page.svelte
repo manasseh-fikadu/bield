@@ -22,6 +22,7 @@
 	import { levelText, limitsOf } from '#lib/device.js';
 	import { arrayKind, arrayState } from '#lib/devices/arrays.js';
 	import { busiest, gpuText } from '#lib/devices/gpus.js';
+	import { driveState } from '#lib/devices/health.js';
 	import { featuresOf } from '#lib/features.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
@@ -580,6 +581,30 @@
 									{a.detail}
 								</p>
 							{/if}
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		{/if}
+		{#if show.stats && m?.health}
+			<Card title="Drive health">
+				<ul
+					class={['max-h-80 divide-y divide-line overflow-y-auto', stale(device) && 'opacity-60']}
+				>
+					{#each m.health as d (d.name)}
+						{@const state = driveState(d)}
+						<li class="px-4 py-2.5">
+							<p class="flex items-center gap-2 text-[13px] leading-5">
+								<StatusDot status={state.status} filled />
+								<span class="shrink-0 text-fg">{d.name}</span>
+								<span class="min-w-0 truncate text-fg-faint" title={d.model}>{d.model}</span>
+								<span class={['ml-auto shrink-0', statusMeta[state.status].text]}>
+									{state.text}
+								</span>
+							</p>
+							<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
+								{[d.detail, d.asleep ? `as of ${ago(d.at, now)}` : ''].filter(Boolean).join(', ')}
+							</p>
 						</li>
 					{/each}
 				</ul>

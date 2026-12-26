@@ -454,6 +454,8 @@ func TestAgentSetup(t *testing.T) {
 	want := api.AgentSetup{
 		Version:                 agent.Version,
 		UninstallCommand:        "curl -fsSL https://" + bieldHost + "/api/agent/uninstall.sh | bash",
+		SMARTCommand:            "curl -fsSL https://" + bieldHost + "/api/agent/smart.sh | sudo bash",
+		SMARTRemoveCommand:      "curl -fsSL https://" + bieldHost + "/api/agent/smart.sh | sudo bash -s -- --remove",
 		WindowsUninstallCommand: agent.WindowsCommand("https://" + bieldHost + "/api/agent/windows/uninstall"),
 	}
 	if got != want {
@@ -464,6 +466,10 @@ func TestAgentSetup(t *testing.T) {
 	rec = serve(h, newRequest(t, http.MethodGet, "/api/agent/uninstall.sh", serverIP))
 	if rec.Code != http.StatusOK || rec.Body.String() != agent.Uninstall() {
 		t.Errorf("GET /api/agent/uninstall.sh = %d, want 200 and the script", rec.Code)
+	}
+	rec = serve(h, newRequest(t, http.MethodGet, "/api/agent/smart.sh", serverIP))
+	if rec.Code != http.StatusOK || rec.Body.String() != agent.InstallSMART() {
+		t.Errorf("GET /api/agent/smart.sh = %d, want 200 and the script", rec.Code)
 	}
 	rec = serve(h, newRequest(t, http.MethodGet, "/api/agent/windows/uninstall", serverIP))
 	if rec.Code != http.StatusOK || rec.Body.String() != agent.UninstallWindows() || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {

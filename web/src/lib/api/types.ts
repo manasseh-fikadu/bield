@@ -489,6 +489,10 @@ export interface AlertRules {
    */
   raid: boolean;
   /**
+   * SMART is a drive that starts to fail, or is worn out.
+   */
+  smart: boolean;
+  /**
    * Disk, Memory and CPU are a device that is past its threshold.
    */
   disk: boolean;
@@ -713,6 +717,7 @@ export interface ChangeRules {
   keyExpiry?: boolean;
   agentStopped?: boolean;
   raid?: boolean;
+  smart?: boolean;
   disk?: boolean;
   memory?: boolean;
   cpu?: boolean;
@@ -1507,6 +1512,12 @@ export interface Metrics {
    */
   arrays?: DiskArray[];
   /**
+   * Health is the S.M.A.R.T. health of a Linux machine's drives, by name. It
+   * needs agent 1.9.0, and root to read it on the machine once an hour, which
+   * AgentSetup.SMARTCommand sets up.
+   */
+  health?: DriveHealth[];
+  /**
    * Battery is missing if the machine has none.
    */
   battery?: Battery;
@@ -1674,6 +1685,79 @@ export const DiskArrayStateFailed = "failed";
  */
 export const DiskArrayStateInactive = "inactive";
 export type DiskArrayState = typeof DiskArrayStateOK | typeof DiskArrayStateDegraded | typeof DiskArrayStateFailed | typeof DiskArrayStateInactive;
+/**
+ * DriveHealth is what a drive says about its own health (S.M.A.R.T.). A number
+ * is missing if the drive doesn't say.
+ */
+export interface DriveHealth {
+  /**
+   * Name is the system's name for the drive, such as sda or nvme0n1.
+   */
+  name: string;
+  /**
+   * Model is its maker and model.
+   */
+  model?: string;
+  state: DriveState;
+  /**
+   * Detail says how it is in a few words, such as "8 unreadable sectors ·
+   * 34°C · on for 7.5 years".
+   */
+  detail?: string;
+  /**
+   * At is when the drive said so. Bield asks once an hour, but doesn't wake a
+   * drive that's asleep.
+   */
+  at: string /* RFC 3339 */;
+  asleep?: boolean;
+  /**
+   * Temp is in degrees Celsius, and Hours how long it has been on.
+   */
+  temp?: number /* float64 */;
+  hours?: number /* float64 */;
+  /**
+   * Used is how much of the wear it's made for an SSD has had, in percent,
+   * which can be over 100. Spare is how much of its spare space an NVMe
+   * drive has left, in percent.
+   */
+  used?: number /* float64 */;
+  spare?: number /* float64 */;
+  /**
+   * Reallocated is how many bad sectors it replaced with spare ones, Pending
+   * how many it can't read and may replace, and Uncorrectable how many it
+   * couldn't read in its own scan. MediaErrors is how often an NVMe drive
+   * couldn't read what it had stored.
+   */
+  reallocated?: number /* float64 */;
+  pending?: number /* float64 */;
+  uncorrectable?: number /* float64 */;
+  mediaErrors?: number /* float64 */;
+}
+/**
+ * DriveState is how healthy a drive is.
+ */
+export const DriveStateOK = "ok";
+/**
+ * DriveStateFailing says of itself that it's about to fail.
+ */
+export const DriveStateFailing = "failing";
+/**
+ * DriveStateUnreadable has sectors it can't read.
+ */
+export const DriveStateUnreadable = "unreadable";
+/**
+ * DriveStateWorn is an SSD that has had all the wear it's made for.
+ */
+export const DriveStateWorn = "worn";
+/**
+ * DriveStateHot is hotter, or colder, than it can take.
+ */
+export const DriveStateHot = "hot";
+/**
+ * DriveStateUnknown hasn't said yet, or doesn't.
+ */
+export const DriveStateUnknown = "unknown";
+export type DriveState = typeof DriveStateOK | typeof DriveStateFailing | typeof DriveStateUnreadable | typeof DriveStateWorn | typeof DriveStateHot | typeof DriveStateUnknown;
 /**
  * DeviceInfo is what a machine is.
  */
@@ -1952,6 +2036,12 @@ export interface AgentSetup {
    * runs in PowerShell or cmd, as an administrator.
    */
   windowsUninstallCommand: string;
+  /**
+   * SMARTCommand has root read the health of a Linux machine's drives once an
+   * hour, and SMARTRemoveCommand undoes that.
+   */
+  smartCommand: string;
+  smartRemoveCommand: string;
 }
 /**
  * AgentCode is the response to POST /api/agent/codes: the commands that

@@ -49,6 +49,10 @@ func newStub(t *testing.T) *stub {
 			{ID: "nas1", Name: "NAS", HostName: "nas", DNSName: "nas.example.ts.net", Docker: true,
 				Metrics: &api.Metrics{Disk: &api.Usage{Used: 20 << 30, Total: 100 << 30}, Disks: []api.MountedDisk{{Mount: "/mnt/backup", Used: 61 << 30, Total: 100 << 30}},
 					Drives: []api.DriveIO{{Name: "sda", Read: 2 << 20, Write: 512}},
+					Health: []api.DriveHealth{
+						{Name: "sda", Model: "WDC WD40EFRX", State: api.DriveStateUnreadable, Detail: "8 unreadable sectors · 34°C"},
+						{Name: "sdb", State: api.DriveStateUnknown, Detail: "asleep"},
+					},
 					Arrays: []api.DiskArray{
 						{Name: "md0", Level: "raid1", State: api.DiskArrayStateDegraded, Detail: "1 of 2 drives working · sdb1 failed"},
 						{Name: "md1", State: api.DiskArrayStateInactive, Detail: "1 drive, but it didn't start"},
@@ -405,7 +409,8 @@ func TestDevices_whatAMachineReports(t *testing.T) {
 	r.want(t, 0, "(61%)", "")
 	r.want(t, 0, "Disk I/O sda", "")
 	r.want(t, 0, "2.0 MiB/s read, 512 B/s written", "")
-	for name, want := range map[string]string{"RAID md0": "degraded, raid1, 1 of 2 drives working · sdb1 failed", "RAID md1": "inactive, 1 drive, but it didn't start", "RAID md2": "failed drive, raid5, 3 of 3 drives working · sdd failed", "ZFS pool tank": "ok"} {
+	for name, want := range map[string]string{"RAID md0": "degraded, raid1, 1 of 2 drives working · sdb1 failed", "RAID md1": "inactive, 1 drive, but it didn't start", "RAID md2": "failed drive, raid5, 3 of 3 drives working · sdd failed", "ZFS pool tank": "ok",
+		"Drive sda": "unreadable, WDC WD40EFRX, 8 unreadable sectors · 34°C", "Drive sdb": "unknown, asleep"} {
 		if !regexp.MustCompile(`(?m)^` + name + ` +` + want + `$`).MatchString(r.stdout) {
 			t.Errorf("devices show = %q, want %s: %s", r.stdout, name, want)
 		}
