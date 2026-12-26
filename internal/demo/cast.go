@@ -50,6 +50,7 @@ type machine struct {
 	disks             []disk   // besides the one that holds /
 	drives            []string // the physical ones, or nil for one with the usual name
 	mdstat            []string // its RAID arrays, as the kernel lists them
+	health            string   // what its drives say of their health, as agent/smart.sh writes it, with %[1]d for when
 	zpools            []string // its ZFS pools, which are all well
 	fans              []string // if a sensor says how fast they turn
 	gpus              []gpu
@@ -204,6 +205,9 @@ var baseCast = []machine{
 		agent: true, ssh: true, hasDk: true, name: "NAS", notes: "Media and backups. The 8 TB array is almost full: buy bigger disks.",
 		disks: []disk{{"/mnt/backup", 3660, 61}, {"/mnt/photos", 1830, 34}}, drives: []string{"nvme0n1", "sda", "sdb"},
 		mdstat: []string{"md0 : active raid1 sdb1[1] sda1[0]", "      3837792256 blocks super 1.2 [2/2] [UU]"}, zpools: []string{"photos"},
+		health: `{"name":"nvme0n1","at":%[1]d,"model":"Samsung SSD 980 500GB","passed":true,"temp":39,"hours":7920,"used":6,"spare":100,"spareMin":10,"warning":0,"mediaErrors":0},` +
+			`{"name":"sda","at":%[1]d,"model":"WDC WD40EFPX-68C6CN0","passed":true,"temp":34,"hours":21900,"reallocated":0,"pending":0,"uncorrectable":0},` +
+			`{"name":"sdb","at":%[1]d,"model":"WDC WD40EFPX-68C6CN0","passed":true,"temp":35,"hours":21900,"reallocated":8,"pending":0,"uncorrectable":0}`,
 		fans: []string{"nct6798 fan1", "nct6798 fan2"},
 		containers: []container{
 			srv("jellyfin", "jellyfin/jellyfin:10.10", "media", 9, 780, port{8096, 8096, "0.0.0.0"}).healthy().volume("jellyfin_config").up(-12 * 24 * time.Hour),

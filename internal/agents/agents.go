@@ -102,11 +102,14 @@ type metrics struct {
 	// MDStat is the lines of a Linux machine's /proc/mdstat, which say how its
 	// RAID arrays are, and ZFS the states of its ZFS pools. They came with
 	// Disks.
-	MDStat  lines    `json:"mdstat"`
-	ZFS     pools    `json:"zfs"`
-	Battery *battery `json:"battery"`
-	Uptime  number   `json:"uptime"`
-	Procs   number   `json:"procs"`
+	MDStat lines `json:"mdstat"`
+	ZFS    pools `json:"zfs"`
+	// SMART is the report about a Linux machine's drives that root writes once
+	// an hour, if someone set that up. It came with Disks.
+	SMART   json.RawMessage `json:"smart"`
+	Battery *battery        `json:"battery"`
+	Uptime  number          `json:"uptime"`
+	Procs   number          `json:"procs"`
 }
 
 type battery struct {
@@ -502,6 +505,11 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	}
 	s.Sensors, s.Fans, s.GPUs = temperatures(m.Sensors), fanSpeeds(m.Fans), graphics(m.GPUs)
 	s.Arrays = arrays(m.MDStat, m.ZFS)
+	s.Health = hostmetrics.ParseHealth(m.SMART, now)
+	for i := range s.Health {
+		d := &s.Health[i]
+		d.Name, d.Model = clean(text(d.Name), maxShort), clean(text(d.Model), maxText)
+	}
 	s.Uptime = time.Duration(upTo(m.Uptime, maxUptime.Seconds())) * time.Second
 
 	rx, tx := m.NetRxTotal.v, m.NetTxTotal.v
@@ -717,6 +725,7 @@ type saved struct {
 	Fans     []savedFan    `json:"fans,omitempty"`
 	GPUs     []savedGPU    `json:"gpus,omitempty"`
 	Arrays   []savedArray  `json:"arrays,omitempty"`
+	Health   []savedHealth `json:"health,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
 	Hostname string        `json:"hostname,omitempty"`
@@ -768,6 +777,24 @@ type savedArray struct {
 	ZFS      string                  `json:"zfs,omitempty"`
 }
 
+type savedHealth struct {
+	Name          string    `json:"name"`
+	Model         string    `json:"model,omitempty"`
+	At            time.Time `json:"at"`
+	Asleep        bool      `json:"asleep,omitempty"`
+	Passed        *bool     `json:"passed,omitempty"`
+	Temp          *float64  `json:"temp,omitempty"`
+	Hours         *float64  `json:"hours,omitempty"`
+	Used          *float64  `json:"used,omitempty"`
+	Spare         *float64  `json:"spare,omitempty"`
+	SpareMin      *float64  `json:"spareMin,omitempty"`
+	Warning       *float64  `json:"warning,omitempty"`
+	MediaErrors   *float64  `json:"mediaErrors,omitempty"`
+	Reallocated   *float64  `json:"reallocated,omitempty"`
+	Pending       *float64  `json:"pending,omitempty"`
+	Uncorrectable *float64  `json:"uncorrectable,omitempty"`
+}
+
 type savedBattery struct {
 	Percent  float64 `json:"percent"`
 	Charging bool    `json:"charging,omitempty"`
@@ -799,6 +826,9 @@ func newSaved(r Report) saved {
 	}
 	for _, v := range s.Arrays {
 		out.Arrays = append(out.Arrays, savedArray(v))
+	}
+	for _, v := range s.Health {
+		out.Health = append(out.Health, savedHealth(v))
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -848,6 +878,9 @@ func (s saved) report(at time.Time) Report {
 	}
 	for _, v := range s.Arrays {
 		r.Sample.Arrays = append(r.Sample.Arrays, hostmetrics.Array(v))
+	}
+	for _, v := range s.Health {
+		r.Sample.Health = append(r.Sample.Health, hostmetrics.DriveHealth(v))
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}

@@ -27,6 +27,7 @@ Bield raises an alert when a rule's condition is true, and resolves it after the
 | Agent stopped | An [agent](agent.md) hasn't sent a heartbeat for 90 seconds. | | | Warning |
 | Disk full | One of a device's disks is filling up. | Warning at, critical at (percent) | 85, 95 | Warning, then critical |
 | RAID and ZFS | A Linux machine's software [RAID array or ZFS pool](agent.md#raid-and-zfs) has lost a drive or stopped working. | | | Warning, critical when it failed or isn't running |
+| Drive health | A drive of a Linux machine that has [drive health](agent.md#drive-health) set up can't read some of its sectors, is worn out or too hot, or says it's failing. | | | Warning, critical when it's failing |
 | Memory | A device uses most of its memory. | Threshold (percent) | 92 | Warning |
 | CPU | A device has been busy for a while. | Threshold (percent), over minutes (1 to 60) | 90, 5 | Warning |
 | Checks | A [check](pages.md#checks) keeps failing. | Failures in a row before an alert (1 to 100) | 2 | Critical, and warning for a device that doesn't answer pings |
@@ -36,7 +37,7 @@ Bield raises an alert when a rule's condition is true, and resolves it after the
 | AI usage budget | The [AI tools](coding.md) used 80% of a budget, or all of it. | The [AI usage budget](#ai-usage-budget) card | no budget | Warning at 80%, critical at 100% |
 | Thread waiting on you | A thread of Claude Code, Codex or OpenCode has asked a question 2 minutes ago, or any thread has been working with no activity for 10 minutes, which is how permission prompts show. | | | Warning |
 
-All fourteen rules are on by default, and the AI usage budget raises nothing until you set a budget. A few details:
+All fifteen rules are on by default, and the AI usage budget raises nothing until you set a budget. A few details:
 
 - A device only alerts when it's offline if it has been seen before and its **Alert when offline** switch is on. That switch is on for everything except phones and tablets.
 - A device that is online but misses its pings alerts if its **Alert on missed pings** switch is on. It takes as many missed pings in a row, a minute apart, as the checks' failures before an alert. That switch is on for everything except phones and tablets, which can stay on the tailnet while they sleep and don't answer. With it off, the device's ping check still fails on the Checks page, and the device says it isn't answering pings without needing attention.
@@ -44,6 +45,7 @@ All fourteen rules are on by default, and the AI usage budget raises nothing unt
 - Disk, memory and CPU alerts need measurements. Bield measures the machine it runs on if that's Linux, and every other machine needs [the agent](agent.md). The CPU figure is the average over the window you set.
 - Each [disk of a device](agent.md#which-disks) has an alert of its own, with the same limits. The alert names the disk, unless it's the one that holds `/` or the Windows system drive.
 - Each RAID array and ZFS pool has an alert of its own. A RAID array's stays open until the drive that failed is out of it, even if a spare took over.
+- Each drive has an alert of its own. Bield reads the drives once an hour, so the alert can take that long to open, and to resolve after you replace the drive.
 - Container alerts are about the containers on the machine Bield runs on. A container that is unhealthy or restarting alerts as a warning. One that is dead, was killed for using too much memory, or exited with an error alerts as critical. One that exited cleanly (exit code 0, 130, 137 or 143) alerts as a warning only if its restart policy is `always` or `unless-stopped`, so a one-shot job that finishes doesn't alert.
 - A thread is a live session of a coding tool on a machine whose [AI tools](coding.md) Bield watches. No tool writes down a permission prompt, and Pi doesn't write down its questions, so those show as a thread working with no activity: the alert says it "may be waiting", since a long command with no output looks the same. A finished turn never alerts. The alert names the tool, the machine and the project folder, not the thread's title; viewers get it without the folder, here and in the activity log, as they don't see project names elsewhere either. It resolves a minute after the thread has new activity, stops waiting, ends, or its agent stops reporting.
 - A unit alerts as failed whether Bield watches it or not. A [watched unit](#watched-units) that is inactive also alerts.

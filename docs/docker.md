@@ -75,6 +75,7 @@ Bield measures the machine it runs on from `/proc` and `/sys`. Inside a containe
 | CPU, memory, load, uptime, disk I/O, temperatures, fans, RAID arrays, ZFS pools and the disk that holds `/` | The host's, since the container shares its kernel | |
 | GPUs | The host's, without their model, and with Nvidia's driver only that they're there | |
 | The host's other disks | None | Mounting a folder of each, read-only |
+| [Drive health](agent.md#drive-health) | None | Setting it up on the host, and mounting its `/var/lib/bield-smart`, see below |
 | Processes | Only Bield's own | The host's `/proc` |
 | Host name | The container's ID | `hostname:` |
 | Network traffic | The container's, not the host's | `network_mode: host` |
@@ -100,6 +101,8 @@ services:
 Bield then reads `/host/proc`, `/host/sys` and `/host/etc`. It only reads them, and the mounts let it read what any user on the host can read. For the host's processes alone, there is a shorter way: `pid: host` shows them in the container's own `/proc`, with no mounts and no `BIELD_HOST_ROOT`.
 
 Bield only sees the host's [other disks](agent.md#which-disks) that are mounted in its container. Add one as a volume at the same path, such as `/mnt/backup:/mnt/backup:ro`, and Bield charts it and alerts when it's full. An empty folder on the disk will do, if you'd rather not show Bield its files: `/mnt/backup/empty:/mnt/backup:ro`.
+
+For the [health of the host's drives](agent.md#drive-health), run that command on the host, and add `/var/lib/bield-smart:/var/lib/bield-smart:ro`, or `/var/lib/bield-smart:/host/var/lib/bield-smart:ro` if you set `BIELD_HOST_ROOT`.
 
 The alternative is to leave the container alone and run [the agent](../agent) on the host. In embedded mode, the host is a device like any other, so it reports its metrics to Bield through the agent.
 
