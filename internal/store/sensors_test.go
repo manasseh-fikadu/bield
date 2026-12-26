@@ -34,7 +34,7 @@ func TestStore_SensorHistory(t *testing.T) {
 		}
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
-		if got, want := count(t, s, "SELECT COUNT(*) FROM sensor_metrics WHERE device_id = 'nas'"), 2*49*60; got > want {
+		if got, want := count(t, s, "SELECT COUNT(*) FROM sensor_metrics WHERE device = (SELECT id FROM history_devices WHERE device_id = 'nas')"), 2*49*60; got > want {
 			t.Fatalf("%d raw samples are left, want those of 2 days, at most %d", got, want)
 		}
 

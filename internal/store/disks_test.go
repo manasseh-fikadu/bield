@@ -36,7 +36,7 @@ func TestStore_DiskHistory(t *testing.T) {
 		}
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
-		if got := count(t, s, "SELECT COUNT(DISTINCT mount) FROM disk_metrics WHERE device_id = 'laptop'"); got != 1 {
+		if got := count(t, s, "SELECT COUNT(DISTINCT mount) FROM disk_metrics WHERE device = (SELECT id FROM history_devices WHERE device_id = 'laptop')"); got != 1 {
 			t.Fatalf("raw samples of %d disks are left, want /data's only", got)
 		}
 

@@ -49,3 +49,13 @@ func RetentionQueries() map[string]string {
 
 // Prune deletes what has expired at now, as the store does once an hour.
 func (s *Store) Prune(ctx context.Context, now time.Time) { s.prune(ctx, now) }
+
+// FoldQueries returns the queries that sum up history into buckets, by series
+// and the length of the buckets.
+func FoldQueries() map[string]string {
+	out := map[string]string{}
+	for _, sr := range allSeries {
+		out[sr.name+" fine"], out[sr.name+" coarse"] = sr.fine, sr.coarse
+	}
+	return out
+}
