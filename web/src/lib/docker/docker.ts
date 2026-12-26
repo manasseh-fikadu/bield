@@ -13,6 +13,11 @@ export function shortId(id: string): string {
 	return id.replace(/^sha256:/, '').slice(0, 12);
 }
 
+/** The image a container runs, for showing: one with no name left is its ID, cut short. */
+export function imageText(image: string): string {
+	return /^(sha256:)?[0-9a-f]{64}$/.test(image) ? `untagged image ${shortId(image)}` : image;
+}
+
 /** Whether a container is running, or about to be. */
 export function isUp(state: string): boolean {
 	return state === 'running' || state === 'restarting' || state === 'paused';
@@ -99,7 +104,14 @@ export interface RowGroup {
 	containers: DockerContainerRow[];
 }
 
-/** Groups containers by compose project, by name, and then the ones in none. */
+/** Where a container goes in the list: crashed, then needing attention, then stopped, then up. */
+const rowRank: Record<Status, number> = { offline: 0, attention: 1, unknown: 2, online: 3 };
+
+/**
+ * Groups containers by compose project. Containers that aren't up come first
+ * in their project, and so do projects that have one. Otherwise projects are
+ * by name, and the containers in none are last.
+ */
 export function groupRows(rows: DockerContainerRow[]): RowGroup[] {
 	const projects = new Map<string, DockerContainerRow[]>();
 	const loose: DockerContainerRow[] = [];
@@ -116,7 +128,10 @@ export function groupRows(rows: DockerContainerRow[]): RowGroup[] {
 	if (loose.length > 0) {
 		out.push({ project: null, containers: loose });
 	}
-	return out;
+	const rank = (c: DockerContainerRow) => rowRank[rowStatus(c)];
+	return out
+		.map((g) => ({ ...g, containers: g.containers.toSorted((a, b) => rank(a) - rank(b)) }))
+		.sort((a, b) => rank(a.containers[0]) - rank(b.containers[0]));
 }
 
 /** Whether a container matches a filter: every word of it is somewhere in its details. */

@@ -1,4 +1,4 @@
-// How many containers run on each machine with Docker, for Overview. The
+// How many containers run on each machine with Docker, for Overview and the Docker page. The
 // snapshot only has the hub's, so this asks each machine, once a minute.
 
 import type { Device } from '#lib/api/types.js';

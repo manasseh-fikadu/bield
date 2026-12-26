@@ -12,6 +12,7 @@
 	import ContainerList from '#lib/docker/ContainerList.svelte';
 	import ContainerPanel from '#lib/docker/ContainerPanel.svelte';
 	import { totals } from '#lib/docker/docker.js';
+	import { ContainerCounts } from '#lib/docker/fleet.svelte.js';
 	import ImagesTab from '#lib/docker/ImagesTab.svelte';
 	import { containerCounts, pacedOverview, parseTab } from '#lib/docker/list.js';
 	import NetworksTab from '#lib/docker/NetworksTab.svelte';
@@ -34,6 +35,23 @@
 
 	/** The machines whose Docker Bield can read. */
 	const devices = $derived((live.snapshot?.devices ?? []).filter((d) => d.docker));
+	/** How many containers run on each machine, for the picker, which needs none for one. */
+	const fleet = new ContainerCounts();
+	const fleetIds = $derived(devices.length > 1 ? devices.map((d) => d.id).join(' ') : '');
+	$effect(() => {
+		const ids = fleetIds;
+		return ids ? fleet.start(ids.split(' ')) : undefined;
+	});
+
+	/** A machine in the picker, such as "web-1 · 26 of 27 up". */
+	function deviceText(d: Device): string {
+		if (!d.online && !d.ssh?.hub) {
+			return `${d.name} (offline)`;
+		}
+		const c = fleet.byDevice.get(d.id);
+		return c ? `${d.name} · ${c.running} of ${c.total} up` : d.name;
+	}
+
 	/** The device in ?device=, or else the first. */
 	const device = $derived.by((): Device | undefined => {
 		const wanted = page.url.searchParams.get('device');
@@ -183,7 +201,7 @@
 								aria-label="Device"
 							>
 								{#each devices as d (d.id)}
-									<option value={d.id}>{d.name}{d.online || d.ssh?.hub ? '' : ' (offline)'}</option>
+									<option value={d.id}>{deviceText(d)}</option>
 								{/each}
 							</Select>
 						{/if}
@@ -196,12 +214,12 @@
 									class="flex items-center gap-2 text-[12px] leading-4 text-fg-muted max-sm:hidden"
 								>
 									<Switch id="{uid}-stopped" bind:checked={showStopped.value} />
-									<label for="{uid}-stopped">Stopped</label>
+									<label for="{uid}-stopped">Show stopped</label>
 								</span>
 								<Input
 									bind:value={query}
 									placeholder="Filter by name or port"
-									class="h-6.5! w-28 rounded-[5px] px-2! text-[12px]! sm:w-45"
+									class="h-6.5! rounded-[5px] px-2! text-[12px]! max-sm:hidden sm:w-45"
 									aria-label="Filter containers"
 									autocomplete="off"
 									spellcheck={false}
@@ -210,12 +228,26 @@
 						{/snippet}
 						<TabPanel value="containers" class="border-t border-line outline-none">
 							{#if tab === 'containers'}
+								<div class="flex items-center gap-3 border-b border-line px-4 py-2 sm:hidden">
+									<Input
+										bind:value={query}
+										placeholder="Filter by name or port"
+										class="min-w-0 flex-1"
+										aria-label="Filter containers"
+										autocomplete="off"
+										spellcheck={false}
+									/>
+									<label class="flex shrink-0 items-center gap-2 text-[12px] text-fg-muted">
+										<Switch bind:checked={showStopped.value} />
+										Show stopped
+									</label>
+								</div>
 								<ContainerList
 									poll={containers}
 									deviceId={deviceId!}
 									deviceName={deviceName!}
 									{query}
-									showStopped={showStopped.value}
+									bind:showStopped={showStopped.value}
 									open={openRow?.name ?? null}
 									onopen={setOpen}
 								/>

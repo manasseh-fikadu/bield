@@ -9,11 +9,12 @@
 	import { resolve } from '$app/paths';
 	import type { DockerContainerDetail, DockerStats } from '#lib/api/types.js';
 	import MetricTile from '#lib/devices/MetricTile.svelte';
+	import { tileGrid } from '#lib/devices/tiles.js';
 	import { ago, bytes, dateTime, duration, percent, plural, rate, ratio } from '#lib/format.js';
 	import Card from '#lib/ui/Card.svelte';
 	import CopyButton from '#lib/ui/CopyButton.svelte';
 	import DataRow from '#lib/ui/DataRow.svelte';
-	import { argv, shortId } from '../docker.js';
+	import { argv, imageText, shortId } from '../docker.js';
 	import HealthCard from './HealthCard.svelte';
 	import {
 		composeFileNames,
@@ -67,7 +68,7 @@
 	</div>
 {/snippet}
 
-<div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+<div class={['mb-4 grid gap-3', tileGrid(7)]}>
 	<MetricTile
 		label="CPU"
 		value={s ? percent(s.cpu, 1) : '—'}
@@ -88,15 +89,18 @@
 	/>
 	<MetricTile
 		label="Network"
-		small
-		value={s ? `↓ ${rate(s.netRx)}` : '—'}
-		sub={s ? `↑ ${rate(s.netTx)}` : undefined}
+		ways={[
+			{ mark: '↓', name: 'Down', value: rate(s?.netRx) },
+			{ mark: '↑', name: 'Up', value: rate(s?.netTx) }
+		]}
 	/>
 	<MetricTile
 		label="Disk I/O"
-		small
-		value={s ? `R ${rate(s.blkReadRate)}` : '—'}
-		sub={s ? `W ${rate(s.blkWriteRate)} · ${bytes(s.blkWrite)} written` : undefined}
+		ways={[
+			{ mark: 'R', name: 'Read', value: rate(s?.blkReadRate) },
+			{ mark: 'W', name: 'Write', value: rate(s?.blkWriteRate) }
+		]}
+		sub={s?.blkWrite != null ? `${bytes(s.blkWrite)} written in all` : undefined}
 	/>
 	<MetricTile
 		label={running ? 'Uptime' : 'Stopped'}
@@ -112,7 +116,7 @@
 	<MetricTile
 		label="Restarts"
 		value={String(d.restartCount)}
-		sub={d.restartPolicy ? `policy: ${d.restartPolicy.name}` : 'no restart policy'}
+		sub={d.restartPolicy ? `policy ${d.restartPolicy.name}` : 'no restart policy'}
 	/>
 	<MetricTile
 		label="PIDs"
@@ -141,11 +145,9 @@
 		<HealthCard container={d} {now} />
 		<Card title="Configuration">
 			<dl>
-				<DataRow label="Image" copy={d.image}>{d.image}</DataRow>
+				<DataRow label="Image" copy={d.image}>{imageText(d.image)}</DataRow>
 				<DataRow label="Image ID" copy={d.imageId}>
-					{shortId(d.imageId)}{#if d.imageSize != null}<span class="text-fg-subtle">
-							· {bytes(d.imageSize)}
-						</span>{/if}
+					{shortId(d.imageId)}{d.imageSize != null ? ` · ${bytes(d.imageSize)}` : ''}
 				</DataRow>
 				{#if d.imageDigest}
 					<DataRow label="Digest" copy={d.imageDigest}>

@@ -22,7 +22,7 @@
 	import { containerHref } from './containerLink.js';
 	import AdminNotice from './detail/AdminNotice.svelte';
 	import { statsEnded } from './detail/helpers.js';
-	import { actionsFor, portLabel, shortId } from './docker.js';
+	import { actionsFor, imageText, portLabel, shortId } from './docker.js';
 	import { rowNote } from './list.js';
 	import { LiveStats } from './livestats.svelte.js';
 	import LiveCharts from './LiveCharts.svelte';
@@ -150,7 +150,7 @@
 		<TabPanel value="details" class="min-h-0 flex-1 overflow-y-auto">
 			{#if tab === 'details'}
 				<dl class="flex flex-col gap-2.25 p-4">
-					<DataRow flat label="Image" copy={c.image}>{c.image}</DataRow>
+					<DataRow flat label="Image" copy={c.image}>{imageText(c.image)}</DataRow>
 					<DataRow flat label="ID" copy={c.id}>{shortId(c.id)}</DataRow>
 					{#if c.project}
 						<DataRow flat label="Project">{c.project}</DataRow>

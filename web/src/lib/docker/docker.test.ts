@@ -5,6 +5,7 @@ import {
 	actionsFor,
 	argv,
 	groupRows,
+	imageText,
 	matchesFilter,
 	portLabel,
 	rowStatus,
@@ -119,6 +120,28 @@ test('groupRows groups by project, by name, and then the loose ones', () => {
 		[null, ['z']]
 	]);
 	expect(groupRows([])).toEqual([]);
+});
+
+test('groupRows puts what is not up first, and the projects that have it', () => {
+	const rows = [
+		row({ name: 'a', project: 'blog' }),
+		row({ name: 'b', project: 'shop' }),
+		row({ name: 'c', project: 'shop', state: 'exited', exitCode: 0 }),
+		row({ name: 'd', project: 'shop', state: 'exited', exitCode: 1 }),
+		row({ name: 'e', project: 'shop', health: 'unhealthy' })
+	];
+	expect(groupRows(rows).map((g) => [g.project, g.containers.map((c) => c.name)])).toEqual([
+		['shop', ['d', 'e', 'c', 'b']],
+		['blog', ['a']]
+	]);
+});
+
+test.each([
+	{ image: 'nginx:1.27', want: 'nginx:1.27' },
+	{ image: `sha256:${'0a'.repeat(32)}`, want: 'untagged image 0a0a0a0a0a0a' },
+	{ image: '0a'.repeat(32), want: 'untagged image 0a0a0a0a0a0a' }
+])('imageText of $image', ({ image, want }) => {
+	expect(imageText(image)).toBe(want);
 });
 
 describe('matchesFilter', () => {

@@ -1,5 +1,6 @@
 <!--
-	The containers of one device, by compose project. It shows what `poll` has
+	The containers of one device, by compose project, the ones with trouble
+	first. It shows what `poll` has
 	loaded: a placeholder while the first load is on its way, why it failed, or
 	the list, with a note if a refresh failed since.
 -->
@@ -16,7 +17,7 @@
 	import { buttonClass } from '#lib/ui/button.js';
 	import ContainerRow from './ContainerRow.svelte';
 	import { groupRows } from './docker.js';
-	import { visibleRows } from './list.js';
+	import { firstPort, visibleRows } from './list.js';
 	import type { Poll } from './poll.svelte.js';
 
 	interface Props {
@@ -25,14 +26,23 @@
 		deviceName: string;
 		/** What to filter by. */
 		query: string;
-		showStopped: boolean;
+		/** Whether the stopped ones are listed too. */
+		showStopped?: boolean;
 		/** The name of the container open in the panel, if one is. */
 		open: string | null;
 		/** Opens a container in the panel. */
 		onopen: (name: string) => void;
 	}
 
-	let { poll, deviceId, deviceName, query, showStopped, open, onopen }: Props = $props();
+	let {
+		poll,
+		deviceId,
+		deviceName,
+		query,
+		showStopped = $bindable(true),
+		open,
+		onopen
+	}: Props = $props();
 
 	// The time moves on for "up 3m" and "stopped 3h ago".
 	let now = $state(Date.now());
@@ -54,7 +64,27 @@
 	const all = $derived(poll.data?.containers ?? []);
 	const shown = $derived(visibleRows(all, query, showStopped));
 	const groups = $derived(groupRows(shown));
+	/** The Port column is only there if a container publishes one. */
+	const ports = $derived(shown.some((c) => firstPort(c.ports)));
 </script>
+
+{#snippet group(g: (typeof groups)[number])}
+	<span class="flex items-center justify-between gap-3">
+		{#if g.project}
+			<span
+				class="truncate font-mono text-[12px] leading-4 text-fg-muted"
+				title="The compose project {g.project}"
+			>
+				{g.project}
+			</span>
+		{:else}
+			<span class="text-[12px] leading-4 text-fg-muted"> Not in a compose project </span>
+		{/if}
+		<span class="shrink-0 text-[12px] leading-4 text-fg-faint">
+			{g.containers.filter((c) => c.state === 'running').length} of {g.containers.length} up
+		</span>
+	</span>
+{/snippet}
 
 {#if poll.error && !poll.data}
 	<div class="p-4 sm:p-6">
@@ -104,7 +134,14 @@
 			{#if query.trim()}
 				No containers match “{query.trim()}”.
 			{:else}
-				No containers are up. Turn on “Show stopped” to see the rest.
+				No containers are up.
+				<button
+					type="button"
+					class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
+					onclick={() => (showStopped = true)}
+				>
+					Show the {all.length} stopped
+				</button>
 			{/if}
 		</p>
 	{:else}
@@ -115,33 +152,30 @@
 						<th class="h-7.5 pr-3 pl-4 font-normal sm:pl-11">Container</th>
 						<th class="w-16 text-right font-normal sm:w-30">CPU</th>
 						<th class="w-21 text-right font-normal max-sm:hidden">Memory</th>
-						<th class="w-15 text-right font-normal max-sm:hidden">Port</th>
+						{#if ports}
+							<th class="w-20 text-right font-normal max-sm:hidden">Port</th>
+						{/if}
 						<th class="w-16 pr-4 text-right font-normal sm:pr-6">Up</th>
 					</tr>
 				</thead>
 				{#each groups as g (g.project ?? '')}
 					<tbody>
 						<tr class="h-7.5 border-t border-line bg-canvas">
-							<th colspan="5" class="px-4 font-normal sm:px-6">
-								<span class="flex items-center justify-between gap-3">
-									{#if g.project}
-										<span class="truncate font-mono text-[12px] leading-4 text-fg-muted">
-											{g.project}
-										</span>
-										<span class="shrink-0 text-[12px] leading-4 text-fg-faint">
-											Compose project
-										</span>
-									{:else}
-										<span class="text-[12px] leading-4 text-fg-muted">Standalone</span>
-										<span class="shrink-0 text-[12px] leading-4 text-fg-faint">
-											Not in a project
-										</span>
-									{/if}
-								</span>
+							<!-- As many columns as show at each width: more would take room from the names. -->
+							<th colspan="3" class="px-4 font-normal sm:hidden">{@render group(g)}</th>
+							<th colspan={ports ? 5 : 4} class="px-6 font-normal max-sm:hidden">
+								{@render group(g)}
 							</th>
 						</tr>
 						{#each g.containers as c (c.id)}
-							<ContainerRow container={c} {deviceId} {now} open={open === c.name} {onopen} />
+							<ContainerRow
+								container={c}
+								{deviceId}
+								{now}
+								{ports}
+								open={open === c.name}
+								{onopen}
+							/>
 						{/each}
 					</tbody>
 				{/each}

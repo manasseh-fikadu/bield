@@ -218,14 +218,14 @@ describe('memoryAxisMax', () => {
 
 describe('labels', () => {
 	test('bytes', () => {
-		expect(bytesLabel(0)).toBe('0B');
-		expect(bytesLabel(512 * MB)).toBe('512MB');
-		expect(bytesLabel(2 * GB)).toBe('2GB');
+		expect(bytesLabel(0)).toBe('0 B');
+		expect(bytesLabel(512 * MB)).toBe('512 MB');
+		expect(bytesLabel(2 * GB)).toBe('2 GB');
 	});
 
 	test('rates', () => {
-		expect(rateLabel(0)).toBe('0B/s');
-		expect(rateLabel(KB)).toBe('1.0K/s');
-		expect(rateLabel(512 * KB)).toBe('512K/s');
+		expect(rateLabel(0)).toBe('0 B/s');
+		expect(rateLabel(KB)).toBe('1.0 KB/s');
+		expect(rateLabel(512 * KB)).toBe('512 KB/s');
 	});
 });

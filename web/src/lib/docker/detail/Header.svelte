@@ -12,7 +12,7 @@
 	import CopyButton from '#lib/ui/CopyButton.svelte';
 	import { actionCopy, actionIcons } from '../actions.js';
 	import type { DockerAction } from '../api.js';
-	import { actionsFor, shortId } from '../docker.js';
+	import { actionsFor, imageText, shortId } from '../docker.js';
 	import StateBadge from '../StateBadge.svelte';
 	import { badgeOf } from './helpers.js';
 
@@ -52,7 +52,7 @@
 				{/if}
 			</div>
 			<p class="mt-0.5 flex min-w-0 items-center gap-1 font-mono text-[12px] text-fg-subtle">
-				<span class="truncate">{d.image} · {shortId(d.id)} · {deviceName}</span>
+				<span class="truncate">{imageText(d.image)} · {shortId(d.id)} · {deviceName}</span>
 				<span class="shrink-0"><CopyButton value={d.id} label="Copy container ID" /></span>
 			</p>
 		</div>

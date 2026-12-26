@@ -11,7 +11,7 @@
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 	import { getDockerHistory } from './api.js';
 	import { containerHref } from './containerLink.js';
-	import { rowStatus } from './docker.js';
+	import { imageText, rowStatus } from './docker.js';
 	import { firstPort, rowNote } from './list.js';
 
 	interface Props {
@@ -19,13 +19,15 @@
 		deviceId: string;
 		/** When "up for" is measured from, in Unix milliseconds. */
 		now: number;
+		/** Whether the list has a column for ports. */
+		ports: boolean;
 		/** It's the one open in the panel. */
 		open: boolean;
 		/** Opens it in the panel. */
 		onopen: (name: string) => void;
 	}
 
-	let { container: c, deviceId, now, open, onopen }: Props = $props();
+	let { container: c, deviceId, now, ports, open, onopen }: Props = $props();
 
 	const status = $derived(rowStatus(c));
 	const running = $derived(c.state === 'running');
@@ -64,7 +66,7 @@
 						{onclick}
 						aria-current={open ? 'true' : undefined}
 						class={[
-							'shrink-0 text-[13px] leading-4.5 font-medium after:absolute after:inset-0 focus-visible:rounded-sm',
+							'max-w-full shrink-0 truncate text-[13px] leading-4.5 font-medium after:absolute after:inset-0 focus-visible:rounded-sm',
 							running ? 'text-fg' : 'text-fg-muted'
 						]}
 					>
@@ -77,7 +79,7 @@
 					{/if}
 				</span>
 				<span class="truncate font-mono text-[12px] leading-4 text-fg-faint" title={c.image}>
-					{c.image}
+					{imageText(c.image)}
 				</span>
 			</span>
 		</span>
@@ -100,14 +102,13 @@
 	>
 		{running && c.stats?.memUsed != null ? bytes(c.stats.memUsed) : '—'}
 	</td>
-	<td
-		class={[
-			'w-15 text-right font-mono text-[12px] leading-4 whitespace-nowrap max-sm:hidden',
-			port ? 'text-fg-muted' : 'text-fg-faint'
-		]}
-	>
-		{port ? `${port.port}${port.more ? ` +${port.more}` : ''}` : '—'}
-	</td>
+	{#if ports}
+		<td
+			class="w-20 text-right font-mono text-[12px] leading-4 whitespace-nowrap text-fg-muted max-sm:hidden"
+		>
+			{port ? `${port.port}${port.more ? ` +${port.more}` : ''}` : ''}
+		</td>
+	{/if}
 	<td
 		class={[
 			'w-16 pr-4 text-right font-mono text-[12px] leading-4 sm:pr-6',

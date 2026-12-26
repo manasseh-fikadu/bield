@@ -2,7 +2,7 @@
 
 import type { DockerStats } from '#lib/api/types.js';
 import { niceMax, type Point } from '#lib/charts/path.js';
-import { bytes, rateShort } from '#lib/format.js';
+import { bytes, rate } from '#lib/format.js';
 import { stepValues } from '#lib/history.js';
 
 /** The color of each series, as the Docker pages draw it. */
@@ -116,12 +116,12 @@ export function memoryAxisMax(values: readonly (number | null)[], limit: number 
 	return binaryAxisMax(values, 1024 ** 2);
 }
 
-/** Bytes on an axis, in a few characters, such as 512MB. */
+/** Bytes on an axis, without decimals, such as 512 MB. */
 export function bytesLabel(v: number): string {
-	return bytes(v, 0).replace(' ', '');
+	return bytes(v, 0);
 }
 
-/** Bytes per second on an axis, such as 1.0K/s. */
+/** Bytes per second on an axis, such as 1.0 KB/s. */
 export function rateLabel(v: number): string {
-	return `${rateShort(v)}/s`;
+	return rate(v);
 }
