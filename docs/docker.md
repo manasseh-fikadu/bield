@@ -72,7 +72,7 @@ Bield measures the machine it runs on from `/proc` and `/sys`. Inside a containe
 
 | | Without setup | What fixes it |
 | --- | --- | --- |
-| CPU, memory, load, uptime, disk I/O, temperatures, fans and the disk that holds `/` | The host's, since the container shares its kernel | |
+| CPU, memory, load, uptime, disk I/O, temperatures, fans, RAID arrays, ZFS pools and the disk that holds `/` | The host's, since the container shares its kernel | |
 | GPUs | The host's, without their model, and with Nvidia's driver only that they're there | |
 | The host's other disks | None | Mounting a folder of each, read-only |
 | Processes | Only Bield's own | The host's `/proc` |

@@ -8,7 +8,7 @@ The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends 
 
 ## What you get
 
-With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperatures, fans, GPUs, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperatures, fans, GPUs and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
+With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperatures, fans, GPUs, RAID arrays, ZFS pools, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperatures, fans, GPUs and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, RAID arrays and ZFS pools, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
 
 Bield doesn't need an agent for the machine it runs on. On Linux it measures that machine itself, and the Agents page lists it as **Built in**. If Bield runs on a Mac, it can't measure that machine, so install the agent on it like any other.
 
@@ -28,6 +28,28 @@ Bield picks the disks of its own machine the same way. Its systemd service can't
 From 1.9.0 the agent also reports what the machine reads from and writes to each of its physical drives, up to 32. They go by the system's name for the drive, such as `sda` or `nvme0n1`, `disk0` on a Mac, and the drive's letters on Windows, such as `C: D:`. That's by drive and not by mount point, so it counts everything the machine does with the drive, swap and the parts of a RAID, LVM or ZFS pool included. A write to a mirror of two drives shows on both.
 
 RAID, LVM, loop and zram devices don't show themselves, since what they do shows on the drives under them. Neither do optical drives, or disk images on a Mac. In a virtual machine, the drives are the virtual ones.
+
+### RAID and ZFS
+
+On Linux, from 1.9.0, the agent reports how the machine's software RAID arrays (`md`) and ZFS pools are, up to 32. They're on the machine's page under **RAID and ZFS**, and Bield raises an [alert](settings.md#alerts) when one loses a drive or stops working. It reads files that the kernel keeps, `/proc/mdstat` and `/proc/spl/kstat/zfs`, so it needs neither root nor the `mdadm` and `zpool` commands.
+
+| | What it means | Alert |
+| --- | --- | --- |
+| Healthy | It has all its drives. | |
+| Degraded | It works, but a drive is missing or failing. Another failure can lose the data. | Warning |
+| Failed drive | A spare took over from a drive that failed, and the failed one is still in the RAID array. | Warning |
+| Failed | It lost more drives than it can, or ZFS can't use the pool. | Critical |
+| Not running | The RAID array has drives, but didn't start. | Critical |
+
+- For a RAID array, Bield says how many of its drives work, which one failed, and how far a rebuild or a check is. For a ZFS pool the kernel only says its state, so run `zpool status` on the machine to see which drive it is.
+- The alert of a RAID array resolves when it's whole again and the failed drive is out of it, such as after `mdadm /dev/md0 --remove /dev/sdb1`.
+- Bield goes by the state that ZFS gives a pool. ZFS can call a pool online though drives have errors, and even though files are damaged, such as when the only drive of a pool has just gone. Only `zpool status` shows those, so keep ZFS's own scrubs and mails on.
+- Some NAS systems, such as Synology's, keep their own system on a RAID array with room for more drives than are in it, which looks degraded all the time. **Acknowledge** that alert, and it stays quiet.
+- An array that didn't assemble at all, or a pool that isn't imported, isn't in what the kernel lists. So one that was there before leaves the page, and its alert resolves.
+- RAID that a hardware controller, LVM or Btrfs does itself doesn't show. RAID of the motherboard shows if Linux runs it, as with Intel's.
+- The agents for macOS and Windows don't report any.
+
+Bield reads those of its own machine the same way.
 
 ### Temperatures and fans
 

@@ -50,6 +50,7 @@ A machine's page has:
 - **History**, with charts for 1 hour to 90 days: CPU and memory, network, the round-trip time, each disk, the [reads and writes](agent.md#disk-io) of each drive, load, [temperatures and fans](agent.md#temperatures-and-fans), [GPUs](agent.md#gpus), and battery. All but the first three only show if the machine reports them. With several temperature sensors, fans or GPUs, pick the one to show above the chart. Point at the first to see what was running then, and click for all of it.
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
 - **Disks**: each file system and how full it is. With [SSH access](ssh.md#disks), Bield reads them itself, and admins open one to see which folders fill it. Without it, the list has [the disks the machine reports](agent.md#which-disks), if there's more than one.
+- **RAID and ZFS**: how a Linux machine's [RAID arrays and ZFS pools](agent.md#raid-and-zfs) are, if it has any.
 - Its **Tailscale** details: addresses, tags, the route (with a link to **Peer relay** when it's through DERP) and endpoint, the home relay, the key's expiry, and how much traffic has passed. Tags are set in Tailscale, not in Bield, and viewers see them too.
 - Your note on it, the **System** details the agent reports, and the cards for [SSH access](ssh.md), [VS Code](vscode.md) and the agent.
 
