@@ -34,6 +34,8 @@ func TestManager_dockerOverTailscaleSSH(t *testing.T) {
 	}{
 		{name: "system socket", socket: system, viaCommand: true},
 		{name: "socket in the home", socket: "/home/alice/.docker/run/docker.sock"},
+		{name: "another user's socket", socket: "/root/.docker/run/docker.sock", viaCommand: true},
+		{name: "a NUL in the path", socket: "/var/run/docker.so\x00ck", wantErr: ssh.ErrBadArg.Error()},
 		{name: "no docker command", socket: system, stderr: "sh: 1: exec: docker: not found\n", viaCommand: true, wantErr: "docker: not found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,4 +97,66 @@ func TestManager_dockerOverTailscaleSSH(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestManager_dockerCommandStalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t, envOptions{noRun: true})
+		e.laptop.TailscaleSSH(sshtest.PolicyAccept)
+		ended := make(chan struct{}, 10)
+		e.laptop.Handle(func(x *sshtest.Exec) int {
+			if !strings.Contains(x.Command, "dial-stdio") {
+				_, _ = io.WriteString(x.Stdout, "docker=/var/run/docker.sock\n")
+				return 0
+			}
+			// It neither reads nor answers until the session ends.
+			for range x.Resized {
+			}
+			ended <- struct{}{}
+			return 0
+		})
+		e.setUp(t, "laptop", "alice")
+		a, err := e.m.Check(t.Context(), "laptop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Docker == nil || *a.Docker || !strings.Contains(a.DockerError, "no answer from Docker") {
+			t.Errorf("Check = %+v, want no answer from Docker", a)
+		}
+		synctest.Wait()
+		if len(ended) != 1 {
+			t.Fatal("the check left the docker command running")
+		}
+		<-ended
+
+		conn, err := e.m.DialDocker(t.Context(), "laptop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 2)
+		go func() {
+			_, err := conn.Write(make([]byte, 8<<20))
+			done <- err
+		}()
+		go func() {
+			_, err := conn.Read(make([]byte, 1))
+			done <- err
+		}()
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Fatalf("a read or write ended before Close: %v", <-done)
+		}
+		if err := conn.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+		synctest.Wait()
+		if len(done) != 2 || len(ended) != 1 {
+			t.Fatalf("after Close, %d of 2 calls and %d of 1 commands ended", len(done), len(ended))
+		}
+		for range 2 {
+			if err := <-done; err == nil {
+				t.Error("a read or write worked on a closed connection")
+			}
+		}
+	})
 }

@@ -279,10 +279,15 @@ func (s *Server) TailscaleSSH(p Policy) {
 	s.tailscale = &p
 }
 
-// tailscaleForwards reports whether Tailscale SSH forwards the socket at
-// path: it only does in the user's home, /tmp and /run/user.
-func tailscaleForwards(path string) bool {
-	return slices.ContainsFunc([]string{"/home/", "/root/", "/tmp/", "/run/user/"}, func(dir string) bool {
+// tailscaleForwards reports whether Tailscale SSH forwards the socket at path
+// for user: it only does in the user's own home and /run/user folder, and in
+// /tmp. Everyone but root has the UID 1000 here.
+func tailscaleForwards(user, path string) bool {
+	home, uid := "/home/"+user+"/", "1000"
+	if user == "root" {
+		home, uid = "/root/", "0"
+	}
+	return slices.ContainsFunc([]string{home, "/tmp/", "/run/user/" + uid + "/"}, func(dir string) bool {
 		return strings.HasPrefix(path, dir)
 	})
 }
@@ -461,7 +466,7 @@ func (s *Server) serve(conn net.Conn) {
 			}
 			s.mu.Lock()
 			h := s.sockets[msg.SocketPath]
-			prohibited := s.tailscale != nil && !tailscaleForwards(msg.SocketPath)
+			prohibited := s.tailscale != nil && !tailscaleForwards(sconn.User(), msg.SocketPath)
 			s.mu.Unlock()
 			if prohibited {
 				_ = nc.Reject(gossh.Prohibited, fmt.Sprintf("socket path %q is not in an allowed directory: ssh: rejected", msg.SocketPath))
