@@ -32,20 +32,7 @@ TINYAUTH_OIDC_CLIENTS_BIELD_NAME=Bield
 
 Keep Tinyauth's `/data` on a volume, since its signing key and its sessions are in there. Then restart Tinyauth.
 
-## 2. Work out who gets in
-
-Bield gives roles by a person's subject ID, the `sub` in Tinyauth's tokens. Tinyauth doesn't show it, but it makes it from the username and the client ID, so you can work it out. For the user `alice` in `TINYAUTH_AUTH_USERS`:
-
-```sh
-python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, ":".join(sys.argv[1:])))' alice <client ID>
-```
-
-Do this for each person. Someone with no role sees "access denied" after they sign in.
-
-> [!NOTE]
-> A new username or a new client ID gives a person a new subject ID, and they lose their role in Bield until you add the new one.
-
-## 3. Set up Bield
+## 2. Set up Bield
 
 Add these to Bield's environment. With the install script, that's `/etc/bield/bield.env`.
 
@@ -56,13 +43,25 @@ BIELD_OIDC_ISSUER=https://auth.example.org
 BIELD_OIDC_CLIENT_ID=<client ID>
 BIELD_OIDC_CLIENT_SECRET=<client secret>
 BIELD_OIDC_TOKEN_ENCRYPTION_KEY=<output of: openssl rand -base64 32>
+```
+
+The other settings are in the [configuration reference](configuration.md#openid-connect). To keep Tailscale sign-in as well, use `BIELD_AUTH_MODE=both`, and read there which address the proxy must use.
+
+## 3. Choose who gets in
+
+Restart Bield and have each person open `https://bield.example.org` and sign in. Tinyauth asks for the username and password, and then whether to continue to Bield. They see "access denied", because nobody has a role yet, with their subject ID below it. That's the `sub` in Tinyauth's tokens, and Bield gives roles by it.
+
+Start with yourself, and add the IDs that people send you to Bield's environment:
+
+```sh
 BIELD_OIDC_ADMIN_SUBJECTS='["<alice's subject ID>"]'
 BIELD_OIDC_VIEWER_SUBJECTS='["<bob's subject ID>"]'
 ```
 
-Restart Bield and open `https://bield.example.org`. Tinyauth asks for the username and password, and then whether to continue to Bield.
+Restart Bield again, and they can sign in.
 
-The other settings are in the [configuration reference](configuration.md#openid-connect). To keep Tailscale sign-in as well, use `BIELD_AUTH_MODE=both`, and read there which address the proxy must use.
+> [!NOTE]
+> A new username or a new client ID gives a person a new subject ID, and they lose their role in Bield until you add the new one.
 
 ## Groups don't work yet
 
@@ -81,6 +80,6 @@ Removing someone from Tinyauth stops new sign-ins, but it doesn't end the Bield 
 
 | What you see | What to do |
 | --- | --- |
-| "access denied" after signing in | The person has no role. Check their subject ID, and that it's made from the client ID that Bield uses |
+| "access denied" after signing in | The person has no role. Check that the subject ID on the page is in Bield's settings |
 | "sign-in temporarily unavailable" | Bield can't reach Tinyauth, or doesn't trust its certificate. Look for `OIDC discovery unavailable` in Bield's log |
 | "The provided redirect URI is not trusted" | The callback address in Tinyauth has to be exactly `BIELD_OIDC_PUBLIC_URL` with `/auth/oidc/callback` after it |
