@@ -15,7 +15,7 @@
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with AGENT_VERSION in agent.sh.
-$AgentVersion = '1.8.1'
+$AgentVersion = '1.9.0'
 
 $Mode = 'loop'
 foreach ($a in $args) {
@@ -339,6 +339,14 @@ function Get-Payload {
       [long]$d.Size - [long]$d.FreeSpace
     }
   }
+  # The other local drives (type 3): not removable ones, network drives or CDs. A drive that
+  # BitLocker keeps locked has no size.
+  $disks = @(Read-Value {
+    Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size -and $_.DeviceID -ne $env:SystemDrive } |
+      Sort-Object DeviceID | Select-Object -First 32 | ForEach-Object {
+        [ordered]@{ mount = [string]$_.DeviceID; used = [long]$_.Size - [long]$_.FreeSpace; total = [long]$_.Size }
+      }
+  } | Where-Object { $_ })
   $netRx, $netTx = Read-Value { Get-NetTotals }
 
   $temp = Read-Value {
@@ -388,6 +396,7 @@ function Get-Payload {
       swapTotal = $swapTotal
       diskUsed = $diskUsed
       diskTotal = $diskTotal
+      disks = $disks
       netRxTotal = $netRx
       netTxTotal = $netTx
       temp = $temp

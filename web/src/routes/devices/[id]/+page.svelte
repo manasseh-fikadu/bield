@@ -483,8 +483,7 @@
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
-	{#if device.os !== 'windows' && show.stats}
-		<!-- Bield reads disks with sh scripts, which Windows doesn't run. -->
+	{#if show.stats}
 		<DiskCard {device} />
 	{/if}
 

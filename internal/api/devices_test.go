@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -196,8 +197,10 @@ func TestDeviceHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = st.AddMetrics(t.Context(), []store.MetricsRow{
-		{DeviceID: "laptop", At: minute.Add(-20 * time.Minute), CPU: new(10.0), Mem: new(40.0), NetRx: new(100.0), Disk: new(70.0), Load1: new(1.0), Temp: new(40.0)},
-		{DeviceID: "laptop", At: minute.Add(-20*time.Minute + 30*time.Second), CPU: new(20.0), Mem: new(60.0), NetRx: new(300.0), Disk: new(72.0), Load1: new(2.0), Temp: new(50.0)},
+		{DeviceID: "laptop", At: minute.Add(-20 * time.Minute), CPU: new(10.0), Mem: new(40.0), NetRx: new(100.0), Disk: new(70.0), Load1: new(1.0), Temp: new(40.0),
+			Disks: []store.DiskUse{{Mount: "/data", Used: 30}, {Mount: "/mnt/old", Used: 5}}},
+		{DeviceID: "laptop", At: minute.Add(-20*time.Minute + 30*time.Second), CPU: new(20.0), Mem: new(60.0), NetRx: new(300.0), Disk: new(72.0), Load1: new(2.0), Temp: new(50.0),
+			Disks: []store.DiskUse{{Mount: "/data", Used: 40}}},
 		// Bield's own machine.
 		{DeviceID: store.HubID, At: minute.Add(-5 * time.Minute), CPU: new(50.0)},
 	})
@@ -247,6 +250,16 @@ func TestDeviceHistory(t *testing.T) {
 		}
 	}
 
+	disks := map[string]string{}
+	for _, d := range got.Disks {
+		for _, p := range d.Used {
+			disks[d.Mount] += pointString(time.UnixMilli(p.TS), p.V)
+		}
+	}
+	if want := map[string]string{"/data": pointString(at, new(35.0)), "/mnt/old": pointString(at, new(5.0))}; len(got.Disks) != 2 || !maps.Equal(disks, want) {
+		t.Errorf("the other disks = %+v, want %q", got.Disks, want)
+	}
+
 	// The hub's metrics are kept apart from its node's ID.
 	rec = serve(h, newRequest(t, http.MethodGet, "/api/devices/bield/history?range=1h", phoneIP))
 	var hub api.DeviceHistory
@@ -255,6 +268,9 @@ func TestDeviceHistory(t *testing.T) {
 	}
 	if len(hub.CPU) != 1 || *hub.CPU[0].V != 50 {
 		t.Errorf("hub CPU = %+v, want the hub's one point", hub.CPU)
+	}
+	if hub.Disks == nil || len(hub.Disks) != 0 {
+		t.Errorf("hub disks = %#v, want an empty list", hub.Disks)
 	}
 
 	for target, code := range map[string]int{
@@ -417,7 +433,7 @@ func TestFeed_recordsMetrics(t *testing.T) {
 		// The hub measures itself every 5 seconds for 2 minutes, and an agent
 		// sends a heartbeat every 15 seconds.
 		var hb agents.Heartbeat
-		if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":3,"battery":{"pct":70}}}`), &hb); err != nil {
+		if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":3,"battery":{"pct":70},"disks":[{"mount":"/data","used":1,"total":4}]}}`), &hb); err != nil {
 			t.Fatal(err)
 		}
 		for i := range 24 {
@@ -450,6 +466,10 @@ func TestFeed_recordsMetrics(t *testing.T) {
 		}
 		if laptop := rows("laptop"); len(laptop) != 4 || *laptop[0].CPU != 3 {
 			t.Errorf("laptop rows = %d, want 4 with the agent's CPU", len(laptop))
+		}
+		disks, err := st.DiskHistory(t.Context(), "laptop", start, time.Second)
+		if err != nil || len(disks) != 4 || disks[0].DiskUse != (store.DiskUse{Mount: "/data", Used: 25}) {
+			t.Errorf("laptop disks = %+v, %v, want 4 rows of /data at 25%%", disks, err)
 		}
 	})
 }

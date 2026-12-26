@@ -1,0 +1,12 @@
+Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/sda2 1050 600 400 60% /
+/dev/sda1 105 20 80 20% /boot
+/dev/mapper/vg-data 5000 4500 500 90% /data
+/dev/mapper/vg-data 5000 4500 500 90% /srv/data
+/dev/sdb1 2100 500 1500 25% /mnt/My Disk
+tank 3100 100 3000 4% /tank
+tank/media 8000 5000 3000 63% /tank/media
+tank/small 1000 900 100 90% /tank/small
+/dev/sde1 64 16 48 25% /mnt/usb
+/dev/sdg 900 300 600 34% /vol
+/dev/sdg 900 300 600 34% /vol/sub

@@ -205,6 +205,11 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "read a device's history", err)
 		return
 	}
+	disks, err := h.opts.Store.DiskHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
 	out := DeviceHistory{
 		From: from, To: to, Step: step.Milliseconds(),
 		CPU:     make([]Point, len(metrics)),
@@ -213,6 +218,7 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		Load:    make([]Point, len(metrics)),
 		Temp:    make([]Point, len(metrics)),
 		Battery: make([]Point, len(metrics)),
+		Disks:   []DiskHistory{},
 		NetRx:   make([]Point, len(metrics)),
 		NetTx:   make([]Point, len(metrics)),
 		RTT:     make([]Point, 0, len(pings)),
@@ -223,6 +229,13 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		out.Disk[i], out.Load[i] = Point{ts, b.Disk}, Point{ts, b.Load1}
 		out.Temp[i], out.Battery[i] = Point{ts, b.Temp}, Point{ts, b.Battery}
 		out.NetRx[i], out.NetTx[i] = Point{ts, b.NetRx}, Point{ts, b.NetTx}
+	}
+	for _, b := range disks {
+		if n := len(out.Disks); n == 0 || out.Disks[n-1].Mount != b.Mount {
+			out.Disks = append(out.Disks, DiskHistory{Mount: b.Mount})
+		}
+		d := &out.Disks[len(out.Disks)-1]
+		d.Used = append(d.Used, Point{b.Start.UnixMilli(), &b.Used})
 	}
 	for _, b := range pings {
 		p := Point{TS: b.Start.UnixMilli()}

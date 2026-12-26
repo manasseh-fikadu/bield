@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -45,7 +46,8 @@ func newStub(t *testing.T) *stub {
 	}
 	mux.HandleFunc("GET /api/snapshot", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, api.Snapshot{Devices: []api.Device{
-			{ID: "nas1", Name: "NAS", HostName: "nas", DNSName: "nas.example.ts.net", Docker: true},
+			{ID: "nas1", Name: "NAS", HostName: "nas", DNSName: "nas.example.ts.net", Docker: true,
+				Metrics: &api.Metrics{Disk: &api.Usage{Used: 20 << 30, Total: 100 << 30}, Disks: []api.MountedDisk{{Mount: "/mnt/backup", Used: 61 << 30, Total: 100 << 30}}}},
 			{ID: "pi1", Name: "Pi", HostName: "pi", DNSName: "pi.example.ts.net"},
 		}})
 	})
@@ -68,6 +70,12 @@ func newStub(t *testing.T) *stub {
 		s.mu.Unlock()
 		return body
 	}
+	mux.HandleFunc("GET /api/devices/nas1/history", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, api.DeviceHistory{
+			Disk:  []api.Point{{TS: 1, V: new(20.0)}},
+			Disks: []api.DiskHistory{{Mount: "/mnt/backup", Used: []api.Point{{TS: 1, V: new(59.0)}, {TS: 2, V: new(61.0)}}}},
+		})
+	})
 	mux.HandleFunc("GET /api/devices/nas1/disk", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, api.DiskOverview{FileSystems: []api.DiskFileSystem{
 			{Mount: "/", Type: "ext4", Size: 100 << 30, Used: 95 << 30, Free: 5 << 30, Inodes: 1000, InodesUsed: 100},
@@ -368,6 +376,18 @@ func TestControl(t *testing.T) {
 	}
 	if got := s.saw(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+func TestDevices_otherDisks(t *testing.T) {
+	t.Parallel()
+	s := newStub(t)
+	r := s.run(t, "", "devices", "show", "nas")
+	r.want(t, 0, "Disk /mnt/backup", "")
+	r.want(t, 0, "(61%)", "")
+	r = s.run(t, "", "devices", "history", "nas")
+	if !regexp.MustCompile(`(?m)^Disk /mnt/backup +61% +59% +60% +61%`).MatchString(r.stdout) {
+		t.Errorf("devices history = %q, want a row for /mnt/backup", r.stdout)
 	}
 }
 

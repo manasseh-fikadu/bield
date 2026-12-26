@@ -1463,9 +1463,14 @@ export interface Metrics {
   memory?: Usage;
   swap?: Usage;
   /**
-   * Disk is the file system that holds /.
+   * Disk is the file system that holds /, or the Windows system drive.
    */
   disk?: Usage;
+  /**
+   * Disks are the machine's other disks, by mount point: not read-only
+   * ones or network shares. They need agent 1.9.0.
+   */
+  disks?: MountedDisk[];
   /**
    * NetRx and NetTx are bytes per second received and sent lately.
    */
@@ -1499,6 +1504,18 @@ export interface Battery {
  * Usage is how much of something is used, in bytes.
  */
 export interface Usage {
+  used: number /* uint64 */;
+  total: number /* uint64 */;
+}
+/**
+ * MountedDisk is a disk of a machine other than the one that holds /, and how
+ * much of it is used, in bytes.
+ */
+export interface MountedDisk {
+  /**
+   * Mount is where it's mounted, such as /data or D:.
+   */
+  mount: string;
   used: number /* uint64 */;
   total: number /* uint64 */;
 }
@@ -1655,6 +1672,11 @@ export interface DeviceHistory {
   temp: Point[];
   battery: Point[];
   /**
+   * Disks are the average percentages used of the device's other disks, by
+   * mount point. A disk that's gone stays for as long as the range has it.
+   */
+  disks: DiskHistory[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */
@@ -1666,6 +1688,17 @@ export interface DeviceHistory {
    * ping in the step got a reply.
    */
   rtt: Point[];
+}
+/**
+ * DiskHistory is how full a disk was, for each step in which the device
+ * reported it.
+ */
+export interface DiskHistory {
+  /**
+   * Mount is as in MountedDisk.
+   */
+  mount: string;
+  used: Point[];
 }
 /**
  * Point is a value at a time.

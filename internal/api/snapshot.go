@@ -415,6 +415,9 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	if s.Disk != nil {
 		m.Disk = &Usage{Used: s.Disk.Used, Total: s.Disk.Total}
 	}
+	for _, d := range s.Disks {
+		m.Disks = append(m.Disks, MountedDisk{Mount: d.Mount, Used: d.Used, Total: d.Total})
+	}
 	return m
 }
 
@@ -446,6 +449,11 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	if m := d.Metrics; m != nil {
 		if pct, ok := percent(m.Disk); ok && rules.Disk && pct >= t.DiskWarn {
 			reasons = append(reasons, fmt.Sprintf("Disk %.0f%% full", pct))
+		}
+		for _, disk := range m.Disks {
+			if pct, ok := percent(disk.usage()); ok && rules.Disk && pct >= t.DiskWarn {
+				reasons = append(reasons, fmt.Sprintf("Disk %s %.0f%% full", disk.Mount, pct))
+			}
 		}
 		if pct, ok := percent(m.Memory); ok && rules.Memory && pct >= t.MemoryWarn {
 			reasons = append(reasons, fmt.Sprintf("Memory %.0f%% used", pct))
@@ -497,6 +505,8 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	}
 	return StatusOnline, "Online"
 }
+
+func (d MountedDisk) usage() *Usage { return &Usage{Used: d.Used, Total: d.Total} }
 
 // percent returns how much of u is used, in percent.
 func percent(u *Usage) (float64, bool) {

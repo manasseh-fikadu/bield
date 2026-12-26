@@ -32,3 +32,19 @@ func TestLocal_readsUnderTheRoot(t *testing.T) {
 		t.Error("read proc/stat, which the root doesn't have, so Local isn't confined to the root")
 	}
 }
+
+func TestLocal_statfs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "hosts")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sys := hostmetrics.Local("/")
+	if used, avail, err := sys.Statfs(dir); err != nil || used+avail == 0 {
+		t.Errorf("Statfs(a folder) = %d, %d, %v, want a disk", used, avail, err)
+	}
+	if _, _, err := sys.Statfs(file); err == nil {
+		t.Error("Statfs(a file) worked, want an error")
+	}
+}

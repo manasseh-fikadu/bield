@@ -1,0 +1,6 @@
+/boot 20 100
+/data 4500 5000
+/mnt/My Disk 500 2000
+/mnt/usb 16 64
+/tank 6000 9000
+/vol 300 900

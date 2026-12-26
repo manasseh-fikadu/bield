@@ -5,7 +5,7 @@
 # OpenCode sessions also takes sqlite3 or python3, and is skipped without either.
 set -u
 
-AGENT_VERSION="1.8.1"
+AGENT_VERSION="1.9.0"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -105,6 +105,49 @@ function emit(    i, g, key, sep, tc, tm, u) {
 }
 '
 
+# Reads lines of how full disks are, "used total mount" with the sizes in bytes, and prints the
+# heartbeat's "disks". A mount point can have spaces in it.
+disks_json() {
+  local used total mount out="" n=0
+  while read -r used total mount; do
+    [ -n "$mount" ] && [ "$n" -lt 32 ] || continue
+    out="$out${out:+,}{\"mount\":$(json_str "$mount"),\"used\":$(num "$used"),\"total\":$(num "$total")}"
+    n=$((n + 1))
+  done
+  printf '[%s]' "$out"
+}
+
+# The Mac's other disks: what's mounted in /Volumes, but not read-only disks such as disk images, or
+# network shares. APFS volumes share the space of their container, so those next to the system's ($1)
+# are left out, and each other container counts once. So is a Time Machine disk, which fills up by
+# design. df -l doesn't ask the servers of network shares.
+macos_disks() {
+  { mount 2>/dev/null; echo '@tm'; tmutil destinationinfo 2>/dev/null; echo '@df'; df -klP 2>/dev/null; } |
+    awk -v sys="$1" '
+function container(dev) { sub(/^\/dev\//, "", dev); if (match(dev, /^disk[0-9]+/)) dev = substr(dev, 1, RLENGTH); return dev }
+/^@tm$/ { at = 1; next }
+/^@df$/ { at = 2; next }
+!at {
+  i = index($0, " on /Volumes/")
+  if (!i || !match($0, / \([^(]*\)$/)) next
+  m = substr($0, i + 4, RSTART - i - 4); o = ", " substr($0, RSTART + 2, RLENGTH - 3) ","
+  if (o ~ /, read-only,/ || o !~ /, local,/) next
+  OK[m] = 1; if (o ~ /^, apfs,/) APFS[m] = 1
+  next
+}
+at == 1 { if (/^Mount Point/) { sub(/^[^:]*: */, ""); delete OK[$0] } next }
+{
+  if (!match($0, /[0-9]%  *\/Volumes\//)) next
+  m = substr($0, RSTART + RLENGTH - 9)
+  n = split(substr($0, 1, RSTART + 1), F, " ")
+  if (!(m in OK)) next
+  key = (m in APFS) ? container($1) : $1
+  if (key == container(sys) || key in SEEN) next
+  SEEN[key] = 1
+  if (F[n - 3] > 0) printf "%.0f %.0f %s\n", (F[n - 3] - F[n - 1]) * 1024, F[n - 3] * 1024, m
+}' | LC_ALL=C sort -k3 | disks_json
+}
+
 collect_macos() {
   cpu=$(top -l 2 -n 0 -s 1 2>/dev/null | awk '/CPU usage/ { idle=$7 } END { gsub("%", "", idle); if (idle != "") printf "%.1f", 100 - idle }')
   cores=$(sysctl -n hw.ncpu 2>/dev/null)
@@ -125,6 +168,7 @@ EOF
   disk_total=$(echo "$df_line" | awk '{ printf "%.0f", $2 * 1024 }')
   # APFS volumes share one container, so "used" is everything that isn't free.
   disk_used=$(echo "$df_line" | awk '{ printf "%.0f", ($2 - $4) * 1024 }')
+  disks=$(macos_disks "${df_line%% *}")
   read -r load1 load5 load15 <<EOF
 $(sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2, $3, $4 }')
 EOF
@@ -198,6 +242,97 @@ linux_memory() {
   }' "$1/meminfo" "$arc"
 }
 
+# Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
+# $1. Must pick them the same way the hub does (disks in internal/hostmetrics): not read-only disks,
+# network shares, whose server may not answer, or what holds no disk's files, such as tmpfs. A disk
+# mounted twice counts once, at the shortest mount point, and so does a ZFS pool, whose datasets
+# share what's free. The kernel writes a space in a mount point as \040.
+linux_disks() {
+  local list mnt mounts=()
+  list=$(awk '
+function text(s,    i, o) {
+  o = ""
+  while (i = index(s, "\\")) {
+    if (substr(s, i, 4) == "\\040") o = o substr(s, 1, i - 1) " "
+    else if (substr(s, i, 4) == "\\134") o = o substr(s, 1, i - 1) "\\"
+    else return ""
+    s = substr(s, i + 4)
+  }
+  return o s
+}
+{
+  for (i = 7; i <= NF && $i != "-"; i++) ;
+  m = text($5)
+  if (i + 3 > NF || m == "") next
+  if (!(m in DEV)) P[++n] = m
+  DEV[m] = $3; KIND[m] = $(i + 1); SRC[m] = $(i + 2); OPT[m] = "," $(i + 3) ","
+  SPACE[m] = $3
+  if (KIND[m] == "zfs") { SPACE[m] = SRC[m]; sub(/\/.*/, "", SPACE[m]); SPACE[m] = "zfs:" SPACE[m] }
+}
+END {
+  if (KIND["/"] == "overlay") {
+    # Docker keeps these files on the disk that holds its containers, which an overlay does not name.
+    k = split("/etc/hostname /etc/hosts /etc/resolv.conf", F, " ")
+    for (i = 1; i <= k && host == ""; i++) if (SRC[F[i]] ~ /^\/dev\//) host = DEV[F[i]]
+    print "overlay|" host " /"
+  }
+  for (i = 1; i <= n; i++) {
+    m = P[i]
+    if (m == "/" || m == "/boot/efi" || m == "/efi" || m ~ /^\/var\/lib\/(docker|containers|kubelet)\//) continue
+    if (SPACE[m] == SPACE["/"] || OPT[m] ~ /,ro,/) continue
+    if (KIND[m] != "zfs" && (SRC[m] !~ /^\/dev\// || KIND[m] ~ /^(fuse|fuse[.].*|overlay|squashfs|iso9660|udf)$/)) continue
+    print SPACE[m] "|" DEV[m] " " m
+  }
+}' "$1/self/mountinfo" 2>/dev/null)
+  while read -r _ mnt; do
+    # A container has files mounted from a disk of its host, such as /etc/hosts.
+    [ -n "$mnt" ] && [ -d "$mnt" ] && mounts+=("$mnt")
+  done <<< "$list"
+  if [ "${#mounts[@]}" -eq 0 ] || [ "${mounts[*]}" = / ]; then printf '[]'; return; fi
+  { printf '%s\n@df\n' "$list"; df -kP "${mounts[@]}" 2>/dev/null; } | awk '
+# Whether m, on the disk dev, is on the one that holds the / of a container. That is a disk of the
+# host, which its volumes can be on too. Without its number, other disks can have the same size, and
+# files can be written while df runs.
+function holds_root(m, dev,    R, size, d) {
+  size = USED["/"] + FREE["/"]
+  if (USED[m] + FREE[m] != size) return 0
+  split(KEY["/"], R, "|")
+  if (R[2] != "") return dev == R[2]
+  d = USED[m] - USED["/"]
+  return (d < 0 ? -d : d) <= size / 100
+}
+/^@df$/ { df = 1; next }
+!df { i = index($0, " "); if (i) KEY[substr($0, i + 1)] = substr($0, 1, i - 1); next }
+match($0, /[0-9]%  *\//) {
+  m = substr($0, RSTART + RLENGTH - 1)
+  k = split(substr($0, 1, RSTART), F, " ")
+  if (!(m in KEY) || m in USED) next
+  USED[m] = F[k - 2]; FREE[m] = F[k - 1]; P[++n] = m
+}
+END {
+  for (i = 2; i <= n; i++) {
+    m = P[i]
+    for (j = i - 1; j && (length(P[j]) > length(m) || (length(P[j]) == length(m) && P[j] > m)); j--) P[j + 1] = P[j]
+    P[j + 1] = m
+  }
+  for (i = 1; i <= n; i++) {
+    m = P[i]
+    if (m == "/" || !(USED[m] + FREE[m])) continue
+    split(KEY[m], K, "|")
+    if (K[2] in SEEN) continue
+    SEEN[K[2]] = 1
+    if ("/" in USED && holds_root(m, K[2])) continue
+    if (K[1] in FIRST) {
+      f = FIRST[K[1]]
+      USED[f] += USED[m]; if (FREE[m] > FREE[f]) FREE[f] = FREE[m]
+      continue
+    }
+    FIRST[K[1]] = m; OUT[++o] = m
+  }
+  for (i = 1; i <= o; i++) printf "%.0f %.0f %s\n", USED[OUT[i]] * 1024, (USED[OUT[i]] + FREE[OUT[i]]) * 1024, OUT[i]
+}' | LC_ALL=C sort -k3 | disks_json
+}
+
 collect_linux() {
   local t1 i1 t2 i2 p1 p2
   read -r t1 i1 <<EOF
@@ -218,6 +353,7 @@ EOF
   read -r disk_total disk_used <<EOF
 $(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", $2 * 1024, $3 * 1024 }')
 EOF
+  disks=$(linux_disks /proc)
   read -r load1 load5 load15 _ <<EOF
 $(cat /proc/loadavg)
 EOF
@@ -372,13 +508,13 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
-    "$(num "$disk_used")" "$(num "$disk_total")" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
+    "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
     "$(num "$temp")" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
