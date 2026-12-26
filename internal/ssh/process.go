@@ -47,6 +47,9 @@ func (m *Manager) Start(ctx context.Context, deviceID, script string, args ...st
 }
 
 func (m *Manager) start(ctx context.Context, t target, script string, args ...string) (*Process, error) {
+	if err := checkArgs(args); err != nil {
+		return nil, err
+	}
 	if t.windows {
 		return nil, ErrWindows
 	}
