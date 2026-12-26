@@ -230,12 +230,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 | Reporting | Heartbeats arrive. |
 | Stopped reporting | The machine is online, and no heartbeat has come for 90 seconds. The Agent stopped rule opens an alert. |
 | Offline | The machine is off the tailnet. |
-| Update available | The agent is an older version than the one Bield has. |
+| Update available | The agent is an older version than the one Bield has. The page still says when it last reported. |
 | Not enrolled | An agent from before enrollment existed. Bield no longer takes its heartbeats, so install it again. |
 
-Each machine has three actions:
+When agents are older than the one Bield has, **Update all** updates those on machines Bield has [SSH access](ssh.md) to, one after another, and lists the ones to update by hand.
 
-- **Re-enroll**, or **Update**, makes a new install command for it. Run that command on the machine, which replaces the script and the secret. This is also how you update an agent, since a new Bield carries a new script.
+Each machine has these actions, with those you need less often in its **…** menu:
+
+- **Update**, or **Re-enroll** in the menu, makes a new install command for it. Run that command on the machine, which replaces the script and the secret. This is also how you update an agent, since a new Bield carries a new script.
 - **Uninstall** runs the uninstall for you over SSH on a machine Bield has [SSH access](ssh.md) to. For any other machine, the page shows the command to run there.
 - **Revoke** makes Bield forget the machine's agent, and its secret stops working at once. Do this for a machine you've lost, or when its secret leaked. Bield burns the codes the machine used, so the old install command doesn't work again.
 

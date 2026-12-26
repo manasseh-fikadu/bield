@@ -14,9 +14,25 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - A Linux machine's page can show how healthy its drives are: whether they expect to fail, have sectors they can't read, or are worn out. Bield raises an alert when one needs a look, which you can turn off in Settings under Alerts, as **Drive health**. Only root can ask a drive, so it needs a command run once on each machine, which has root do that every hour while the agent stays without root. The Agents page has the command. `bield devices show` has the drives too. This also needs agent 1.9.0 ([#340](https://github.com/manasseh-fikadu/bield/issues/340)).
 - Someone who signs in with OpenID Connect and has no role sees their subject ID, so they can send it to an admin who adds it to Bield's settings ([#360](https://github.com/manasseh-fikadu/bield/issues/360)).
 - `BIELD_OIDC_EXTRA_SCOPES` adds scopes to the ones Bield asks for when people sign in with OpenID Connect. Some providers, such as Tinyauth, only send a person's groups to an app that asks for the `groups` scope ([#329](https://github.com/manasseh-fikadu/bield/issues/329)).
+- **Update all** on the Agents page updates every old agent on the machines Bield has SSH access to, one after another. The rarer actions of a machine are in a menu.
+- **Acknowledge all** on the Alerts page acknowledges every open alert, and three or more of the same kind share a card.
+- The Terminal page lists the sessions that are still running on your machines, with a button to go back to each.
+
+### Changed
+
+- The charts on a machine's page say what they show: each has its latest value and its highest, lines and numbers on its axes, and the time you point at on one shows on all of them. A chart says when its data starts if Bield hasn't watched the machine for the whole range.
+- The machine Bield runs on is listed once, not twice, and its page links to Bield's own node. The numbers of machines go by that too.
+- The numbers at the top of the Overview open what they count, and say how many checks can't run. On a phone, what needs you comes before the map.
+- The Checks page shows each check's last 24 hours, an hour a bar, next to the uptime of that same time.
+- The Activity page is by day, and an event that repeats is one line that opens.
+- On the Docker page, each group says how many of its containers are up, with those that aren't first, and the list of machines says the same for each.
+- Speeds are in KB/s and MB/s everywhere, a machine's home relay shows its city, and the browser's tab says which page it is.
 
 ### Fixed
 
+- The AI usage page no longer says $0 for models it has no price for. A cost that leaves some out ends in a **+**, and the page says how many tokens that is. The prices are up to date.
+- An old agent that stopped reporting says so on the Agents page, where it only said that an update was available.
+- Files and a machine's page say the same size for the same disk. Files counted space that only root can use.
 - An agent that reports impossible network traffic or load no longer breaks the dashboard for everyone, or the history of its machine.
 - A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 - Docker works on machines that Bield reaches with Tailscale SSH, which doesn't forward Docker's system socket. Bield goes through the machine's `docker` command there. If Bield can't use a machine's Docker, the **SSH access** card and Bield's log say why ([#357](https://github.com/manasseh-fikadu/bield/issues/357)).

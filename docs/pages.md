@@ -8,7 +8,7 @@ You can look at all of this without installing anything: `bield serve --demo` ru
 
 ![The Overview page: a network map, the health score and open alerts](images/overview.png)
 
-How the tailnet is doing, at a glance. The headline says how many machines are online and how many things need you, next to the health score, how many checks pass, how many containers are up and the home relay. Under it is a map: the internet and Tailscale's relay at the top, the hub in the middle, and every other machine below it, nearest first, with the kind of path to each and its round-trip time. A solid line is direct, a dashed one goes through a relay, and a dotted one isn't observed. Color means something's wrong: a healthy machine stays pale, one that needs attention is amber, and one that's offline with an alert is red.
+How the tailnet is doing, at a glance. The headline says how many machines are online and how many things need you, next to the health score, how many checks pass, how many containers are up and the home relay. Click one to see what's behind it. Under it is a map: the internet and Tailscale's relay at the top, the hub in the middle, and every other machine below it, nearest first, with the kind of path to each and its round-trip time. A solid line is direct, a dashed one goes through a relay, and a dotted one isn't observed. Color means something's wrong: a healthy machine stays pale, one that needs attention is amber, and one that's offline with an alert is red.
 
 **Needs you** lists the open alerts, which you can act on right there, with the health score over the last day under them. A table of machines sits below, with the ones in trouble first. If one of Bield's sources is failing (Tailscale, the hub's own metrics, the network check, Docker, systemd), a line under the headline says so, and [Activity](#activity) has all of them.
 
@@ -36,7 +36,7 @@ No other page of Bield can be shown in a frame, whatever the setting says.
 
 ## Devices
 
-A table of every machine on the tailnet with its status, how traffic reaches it (the route), its tailnet IP, and, for machines that report, its CPU, memory and disk, and how long it has been up or offline. If any machine has Tailscale tags, all of them show under its name, or in a column of their own on a wide screen. In the corner, **Tag** (**Group** on [NetBird](netbird.md#groups)) shows only the machines with one tag, **Route** only those reached one way (directly, through a DERP relay or through a peer relay), and the status buttons count what those two leave. **Agents** in the corner opens [the agent page](agent.md).
+A table of every machine on the tailnet with its status, how traffic reaches it (the route), its tailnet IP, and, for machines that report, its CPU, memory and disk, and how long it has been up or offline. If any machine has Tailscale tags, all of them show under its name, or in a column of their own on a wide screen. In the corner, **Tag** (**Group** on [NetBird](netbird.md#groups)) shows only the machines with one tag, **Route** only those reached one way (directly, through a DERP relay or through a peer relay), and the status buttons count what those two leave. The machine Bield runs on is listed once, and its page links to the node Bield itself has on the tailnet. **Agents** in the corner opens [the agent page](agent.md).
 
 When Bield reaches some machines through DERP, a line under the table links to **Peer relay**. That page lists them and suggests a machine of yours that could relay for them instead, a [peer relay](https://tailscale.com/kb/1591/peer-relays), which is often faster than Tailscale's shared DERP servers. It picks a computer Bield reaches directly, best a server at a public address that hasn't just restarted and is close to Bield, and you can pick another, such as when its pick is an app's built-in node, like Bield's own, which has no `tailscale` command to run. It gives the command to run on that machine and the grant to add to your tailnet policy file, since Bield can't do either for you. Bield only sees its own connections, so it can't tell whether the relay will help the machines reach each other. It doesn't suggest one on Headscale, which has no released support for peer relays yet, or on NetBird, which relays through its own servers. `bield relay` does the same from the command line.
 
@@ -45,9 +45,9 @@ When Bield reaches some machines through DERP, a line under the table links to *
 A machine's page has:
 
 - Buttons for **Terminal**, **Files** and **Docker**, when Bield has [SSH access](ssh.md).
-- CPU, memory, disk, disk I/O, network and uptime across the top, and GPU, battery, temperature and swap if the machine has them, when it has an agent or Bield measures it.
+- CPU, memory, disk, disk I/O, network and uptime across the top, where CPU and memory open what's using them, and GPU, battery, temperature and swap if the machine has them, when it has an agent or Bield measures it.
 - A line for each open alert, which you can acknowledge or snooze there.
-- **History**, with charts for 1 hour to 90 days: CPU and memory, network, the round-trip time, each disk, the [reads and writes](agent.md#disk-io) of each drive, load, [temperatures and fans](agent.md#temperatures-and-fans), [GPUs](agent.md#gpus), and battery. All but the first three only show if the machine reports them. With several temperature sensors, fans or GPUs, pick the one to show above the chart. Point at the first to see what was running then, and click for all of it.
+- **History**, with charts for 1 hour to 90 days: CPU and memory, network, the round-trip time, each disk, the [reads and writes](agent.md#disk-io) of each drive, load, [temperatures and fans](agent.md#temperatures-and-fans), [GPUs](agent.md#gpus), and battery. All but the first three only show if the machine reports them. With several temperature sensors, fans or GPUs, pick the one to show above the chart. Each says its latest value and its highest, and pointing at one shows the same time on all of them. Point at the first to see what was running then, and click for all of it.
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
 - **Disks**: each file system and how full it is. With [SSH access](ssh.md#disks), Bield reads them itself, and admins open one to see which folders fill it. Without it, the list has [the disks the machine reports](agent.md#which-disks), if there's more than one.
 - **RAID and ZFS**: how a Linux machine's [RAID arrays and ZFS pools](agent.md#raid-and-zfs) are, if it has any.
@@ -63,7 +63,7 @@ A machine's page has:
 
 Problems Bield found on devices, checks, containers and services. An alert opens when a rule's condition becomes true, and resolves a minute after it stops. The rules and their thresholds are in [Settings](settings.md#alerts).
 
-The tabs are **Open**, **Snoozed** and **Resolved**. On an alert, an admin can:
+The tabs are **Open**, **Snoozed** and **Resolved**. Three or more open alerts of the same kind share a card, and **Acknowledge all** acknowledges every open one. On an alert, an admin can:
 
 - **Acknowledge** it, which says someone has seen it and stops notifications and reminders. **Unacknowledge** takes that back.
 - **Snooze** it for 1 hour, 4 hours, 1 day or 1 week. It comes back when the time is up if the problem is still there.
@@ -103,7 +103,7 @@ The model runners on the machines, such as Ollama, LM Studio and vLLM, and their
 
 The containers, volumes, images and networks of one machine, picked at the top. The machine Bield runs on works when it can use the Docker socket ([Docker on the same machine](install.md#docker-on-the-same-machine), [Docker](docker.md#managing-the-machines-containers)). Another machine needs [SSH access](ssh.md#docker-on-other-machines).
 
-The headline says how many containers run and how many are unhealthy or crashed, with their CPU, memory and disk use and the engine version. Containers are grouped by Compose project, with what's wrong, their CPU, memory, port and uptime. On a wide screen, clicking one opens it beside the list, with its logs, its stats and what an admin can do to it. Volumes, images and networks have their own tabs, and each says what uses it.
+The headline says how many containers run and how many are unhealthy or crashed, with their CPU, memory and disk use and the engine version. Containers are grouped by Compose project, with what's wrong, their CPU, memory, port and uptime. Each group says how many of its containers are up, and **Show stopped** hides the ones that aren't. On a wide screen, clicking one opens it beside the list, with its logs, its stats and what an admin can do to it. Volumes, images and networks have their own tabs, and each says what uses it.
 
 ![A container's page, with its state, resources and configuration](images/container.png)
 
@@ -119,7 +119,7 @@ A file manager for a machine's disk: browse, preview, edit, upload, download, re
 
 ## Activity
 
-Devices coming and going, alerts opening and resolving, and what people did in Bield. Filter it by **Devices**, **Agents**, **Alerts**, **Checks**, **Containers**, **Access**, **Settings**, **SSH**, **Terminals**, **Files**, **VS Code** or **Notifications**. It records who did what and when: terminals opened, files changed, containers started, settings changed, roles given. It doesn't record what was typed in a terminal or what a file held. How long it keeps events is the **Activity log** setting under [Retention](settings.md#retention).
+Devices coming and going, alerts opening and resolving, and what people did in Bield. The events are under the day they happened, and the same thing happening over and over is one line that opens. Filter it by **Devices**, **Agents**, **Alerts**, **Checks**, **Containers**, **Access**, **Settings**, **SSH**, **Terminals**, **Files**, **VS Code** or **Notifications**. It records who did what and when: terminals opened, files changed, containers started, settings changed, roles given. It doesn't record what was typed in a terminal or what a file held. How long it keeps events is the **Activity log** setting under [Retention](settings.md#retention).
 
 ## Settings
 

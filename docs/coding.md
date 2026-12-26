@@ -68,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -InferencePrint
 - A model's **fast** tier costs more, and the page shows how much more under **Cost by speed**. Codex's **ultrafast** tier is priced at its own rates, where the list has them, and shown as fast. A model with no ultrafast rates is priced as fast.
 - **Cache savings** is what the cache saved: the cached tokens at the input price, less what they cost at the cache price. It isn't part of the cost.
 - A tool that knows what it billed, such as Pi or Grok, beats the list. A tool that writes 0 for a cost it doesn't know, such as OpenCode on a free model, doesn't.
-- A model that isn't on the list counts for nothing, and the page says how many tokens that is.
+- A model that isn't on the list counts for nothing. The cost then ends in a **+**, or is a dash if nothing is priced, and the page says how many tokens it leaves out.
 
 **Days** start at midnight where you are. Bield counts by the hour, in UTC, and your browser's time zone puts the hours into days.
 
