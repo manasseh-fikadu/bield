@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
-	import { alertedDevices, onHub, openAlerts, troubleFirst } from '#lib/alerts.js';
+	import { alertedDevices, machinesOf, openAlerts, troubleFirst } from '#lib/alerts.js';
 	import NeedsYou from '#lib/alerts/NeedsYou.svelte';
 	import { scoreClass } from '#lib/checks.js';
 	import HealthPanel from '#lib/checks/HealthPanel.svelte';
@@ -30,21 +30,21 @@
 	});
 
 	const snapshot = $derived(live.snapshot);
-	const devices = $derived(snapshot?.devices ?? []);
+	const nodes = $derived(snapshot?.devices ?? []);
+	const devices = $derived(machinesOf(nodes));
 	const online = $derived(devices.filter((d) => d.online).length);
 	const now = $derived(snapshot ? Date.parse(snapshot.generatedAt) : Date.now());
 	const needs = $derived(snapshot ? openAlerts(snapshot.alerts).length : 0);
 	const failing = $derived((snapshot?.collectors ?? []).filter((c) => c.state === 'failing'));
-	const alerted = $derived(alertedDevices(snapshot?.alerts ?? []));
+	const alerted = $derived(alertedDevices(snapshot?.alerts ?? [], nodes));
 	const sorted = $derived(troubleFirst(devices, alerted));
 
 	let showAll = $state(false);
 	const rows = $derived(showAll ? sorted : sorted.slice(0, firstRows));
 
-	// The hub's machine can be two nodes, which would count its containers twice.
 	// With Docker hidden, the overview counts none.
 	const dockerDevices = $derived(
-		featuresOf(snapshot).docker ? devices.filter((d) => d.docker && (d.self || !onHub(d))) : []
+		featuresOf(snapshot).docker ? devices.filter((d) => d.docker) : []
 	);
 	const dockerIds = $derived(dockerDevices.map((d) => d.id).join(' '));
 	const counts = new ContainerCounts();
@@ -53,15 +53,40 @@
 		return ids ? counts.start(ids.split(' ')) : undefined;
 	});
 	const containers = $derived(counts.total(dockerDevices));
+	/** The machine to open Docker on: the one with the most containers that aren't running. */
+	const dockerHref = $derived.by(() => {
+		const down = (id: string) => {
+			const c = counts.byDevice.get(id);
+			return c ? c.total - c.running : 0;
+		};
+		const most = dockerDevices.toSorted((a, b) => down(b.id) - down(a.id))[0];
+		return `${resolve('/docker')}${most ? `?device=${encodeURIComponent(most.id)}` : ''}`;
+	});
 
 	const health = $derived(snapshot?.health);
 	const derp = $derived(snapshot?.uplink.derp);
 </script>
 
-{#snippet stat(label: string, value: string, tone = 'text-fg')}
-	<div class="flex flex-col gap-0.5">
+{#snippet stat(label: string, value: string, tone = 'text-fg', href?: string, note?: string)}
+	<div class="group relative flex flex-col gap-0.5">
 		<dt class="text-[12px] leading-4 whitespace-nowrap text-fg-faint">{label}</dt>
-		<dd class={['font-mono text-[15px] leading-5 whitespace-nowrap', tone]}>{value}</dd>
+		<dd class="text-[12px] leading-5 whitespace-nowrap text-fg-faint">
+			{#if href}
+				<a
+					{href}
+					aria-label="{label}: {value}{note ? `, ${note}` : ''}"
+					class={[
+						'font-mono text-[15px] decoration-line-heavy underline-offset-4 group-hover:underline after:absolute after:inset-0',
+						tone
+					]}
+				>
+					{value}
+				</a>
+			{:else}
+				<span class={['font-mono text-[15px]', tone]}>{value}</span>
+			{/if}
+			{note}
+		</dd>
 	</div>
 {/snippet}
 
@@ -70,7 +95,13 @@
 		{#if snapshot}
 			{online} of {plural(devices.length, 'machine')} online.
 			{#if needs > 0}
-				<span class="text-amber">{needs} {needs === 1 ? 'thing needs' : 'things need'} you.</span>
+				<a
+					href={resolve('/alerts')}
+					class="text-amber decoration-amber/40 underline-offset-4 hover:underline"
+				>
+					{needs}
+					{needs === 1 ? 'thing needs' : 'things need'} you.
+				</a>
 			{:else}
 				<span class="text-fg-muted">Nothing needs you.</span>
 			{/if}
@@ -80,15 +111,31 @@
 	</h1>
 	{#if snapshot}
 		<dl class="flex flex-wrap gap-x-8 gap-y-3">
-			{@render stat('Health', String(health?.score ?? '—'), scoreClass(health?.score ?? null))}
+			{@render stat(
+				'Health',
+				String(health?.score ?? '—'),
+				scoreClass(health?.score ?? null),
+				resolve('/checks')
+			)}
 			{#if health && health.total > 0}
-				{@render stat('Checks passing', `${health.passing}/${health.passing + health.failing}`)}
+				{@render stat(
+					'Checks passing',
+					`${health.passing}/${health.total}`,
+					health.failing > 0 ? 'text-red-fg' : 'text-fg',
+					`${resolve('/checks')}${health.failing > 0 ? '?state=failing' : health.unavailable > 0 ? '?state=unavailable' : ''}`,
+					health.unavailable > 0 ? `${health.unavailable} unavailable` : undefined
+				)}
 			{/if}
 			{#if containers}
-				{@render stat('Containers up', `${containers.running}/${containers.total}`)}
+				{@render stat(
+					'Containers up',
+					`${containers.running}/${containers.total}`,
+					'text-fg',
+					dockerHref
+				)}
 			{/if}
 			{#if derp}
-				{@render stat('Home relay', `${derp.code} ${latency(derp.latencyMs)}`)}
+				{@render stat('Home relay', `${derp.name || derp.code} ${latency(derp.latencyMs)}`)}
 			{:else if snapshot.uplink.relays}
 				{@const relays = snapshot.uplink.relays}
 				{@render stat('Relays up', `${relays.up}/${relays.total}`)}
@@ -110,17 +157,26 @@
 	</a>
 {/each}
 
-<div class="flex flex-col border-t border-line xl:flex-row">
-	<div class="min-w-0 flex-1 px-4 pt-3.5 pb-5.5 sm:px-6">
+<!-- On a narrow screen, what needs someone comes before the map, which is long there. -->
+<div
+	class="grid grid-cols-[minmax(0,1fr)] border-t border-line xl:grid-cols-[minmax(0,1fr)_18rem] xl:grid-rows-[1fr_auto]"
+>
+	<div
+		class={[
+			'min-w-0 px-4 pt-3.5 pb-5.5 max-xl:border-line sm:px-6 xl:row-span-2',
+			needs > 0 && 'max-xl:order-1 max-xl:border-t'
+		]}
+	>
 		{#if snapshot}
 			<NetworkMap {snapshot} />
 		{:else}
 			<Skeleton class="h-130 rounded-lg" />
 		{/if}
 	</div>
-	<div class="flex shrink-0 flex-col border-t border-line xl:w-72 xl:border-t-0 xl:border-l">
-		<NeedsYou alerts={snapshot?.alerts ?? null} {devices} {now} />
-		<div class="grow"></div>
+	<div class={['border-line xl:border-l', needs === 0 && 'max-xl:border-t']}>
+		<NeedsYou alerts={snapshot?.alerts ?? null} devices={nodes} {now} />
+	</div>
+	<div class="border-line max-xl:order-2 xl:border-l">
 		<HealthPanel health={health ?? null} />
 	</div>
 </div>
@@ -138,6 +194,7 @@
 				thresholds={snapshot.hub.thresholds}
 				network={snapshot.hub.network}
 				alerts={snapshot.alerts}
+				{nodes}
 				containers={featuresOf(snapshot).docker ? counts.byDevice : undefined}
 			/>
 			{#if sorted.length > firstRows}
