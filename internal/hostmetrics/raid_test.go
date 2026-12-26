@@ -53,6 +53,29 @@ func TestMDArrays(t *testing.T) {
 	}
 }
 
+// How many drives a raid10 can lose depends on how many copies it has.
+func TestMDArrays_raid10Copies(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		status string
+		want   hostmetrics.ArrayState
+	}{
+		{"2 near-copies [4/2] [U_U_]", hostmetrics.ArrayDegraded},
+		{"2 near-copies [4/1] [U___]", hostmetrics.ArrayFailed},
+		{"3 near-copies [3/1] [U__]", hostmetrics.ArrayDegraded},
+		{"3 near-copies [3/0] [___]", hostmetrics.ArrayFailed},
+		{"2 far-copies [2/1] [U_]", hostmetrics.ArrayDegraded},
+		{"2 offset-copies [3/1] [U__]", hostmetrics.ArrayFailed},
+		{"2 near-copies 2 far-copies [4/1] [U___]", hostmetrics.ArrayDegraded},
+		{"0 near-copies [2/2] [UU]", hostmetrics.ArrayOK},
+	} {
+		got := hostmetrics.MDArrays([]string{"md0 : active raid10 sda[0]", "      405504 blocks super 1.2 512K chunks " + tt.status})
+		if len(got) != 1 || got[0].State != tt.want {
+			t.Errorf("array with %q = %+v, want it %s", tt.status, got, tt.want)
+		}
+	}
+}
+
 func TestCollector_arrays(t *testing.T) {
 	t.Parallel()
 	sys := newFake()

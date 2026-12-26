@@ -71,6 +71,9 @@ var (
 	mdArray  = regexp.MustCompile(`^(md\S*) : (active|inactive|broken)(?: \([a-z-]+\))?(.*)$`)
 	mdMember = regexp.MustCompile(`^(\S+)\[[0-9]+\]((?:\([A-Z]\))*)$`)
 	mdDrives = regexp.MustCompile(`\[([0-9]+)/([0-9]+)\]`)
+	// mdCopies is how a raid10 keeps its data. One with both kinds has as many
+	// copies as the two numbers multiplied.
+	mdCopies = regexp.MustCompile(`\b([0-9]{1,3}) (?:near|far|offset)-copies`)
 	mdAction = regexp.MustCompile(`(resync|recovery|recover|check|reshape|repair)\s*=\s*(?:([0-9.]+)%|[A-Z]+)`)
 	// mdContainer is the metadata of what holds the arrays of a motherboard's
 	// RAID, which looks like an array that isn't running.
@@ -170,9 +173,14 @@ func mdArrayOf(name, state string, fields []string, rest string) (Array, bool) {
 		working, _ := strconv.Atoi(m[2])
 		a.Drives, a.Missing = drives, max(0, drives-working)
 	}
+	copies := 1
+	for _, m := range mdCopies.FindAllStringSubmatch(rest, 2) {
+		n, _ := strconv.Atoi(m[1])
+		copies *= max(1, n)
+	}
 	switch {
 	case a.State == ArrayInactive:
-	case state == "broken" || a.Missing > canLose(a.Level, a.Drives):
+	case state == "broken" || a.Missing > canLose(a.Level, a.Drives, copies):
 		a.State = ArrayFailed
 	case a.Missing > 0:
 		a.State = ArrayDegraded
@@ -187,15 +195,16 @@ func mdArrayOf(name, state string, fields []string, rest string) (Array, bool) {
 }
 
 // canLose returns how many of its drives a RAID array works without. For
-// raid10 it depends on which, so this is the most.
-func canLose(level string, drives int) int {
+// raid10, which has copies of its data, it depends on which, so this is the
+// most.
+func canLose(level string, drives, copies int) int {
 	switch level {
 	case "raid4", "raid5":
 		return 1
 	case "raid6":
 		return 2
 	case "raid10":
-		return drives / 2
+		return drives - (drives+copies-1)/copies
 	}
 	return drives - 1
 }
