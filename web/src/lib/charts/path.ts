@@ -76,6 +76,11 @@ export function niceMax(v: number): number {
 	return nice * exp;
 }
 
+/** The bottom of an axis: 0, or a round number at or below v if that's negative, as niceMax's. */
+export function niceMin(v: number): number {
+	return v < 0 ? -niceMax(-v) : 0;
+}
+
 /** The index of the value in sorted that's nearest to target. sorted must not be empty. */
 export function nearest(sorted: number[], target: number): number {
 	let lo = 0;
