@@ -110,7 +110,9 @@ Remote images in Markdown files don't load, since Bield's [content security poli
 
 ## Docker on other machines
 
-The Docker page reaches another machine's Docker through the same SSH login, by forwarding its Docker socket. Nothing needs to listen on a port, and you don't have to turn on Docker's TCP API. Bield finds the system socket, a rootless one and Docker Desktop's. The SSH user has to be able to use the socket. For the system Docker, that means being in the `docker` group, which is as good as root on the machine. See [the Docker section of SECURITY.md](../SECURITY.md#files-docker-and-what-bield-reaches-out-to).
+The Docker page reaches another machine's Docker through the same SSH login, by forwarding its Docker socket. Nothing needs to listen on a port, and you don't have to turn on Docker's TCP API. Bield finds the system socket, a rootless one and Docker Desktop's. The SSH user has to be able to use the socket. For the system Docker, that means being in the `docker` group, which is as good as root on the machine. If Bield finds a socket it can't use, the **Docker** row of the **SSH access** card says why.
+
+Tailscale SSH doesn't forward the system socket, even for root: it only forwards sockets in the user's home, `/tmp` and `/run/user`. There, Bield runs `docker system dial-stdio` on the machine instead, so the machine needs the `docker` command, version 18.09 or later. See [the Docker section of SECURITY.md](../SECURITY.md#files-docker-and-what-bield-reaches-out-to).
 
 ## Disks
 
@@ -157,6 +159,8 @@ Bield's own key is still Ed25519. A quantum computer could forge a login with it
 ## Tried, and not tried
 
 Tried: Bield's key against OpenSSH on Linux, tmux, the Docker socket through the SSH forward, and a Tailscale SSH policy that holds the login for a `check`, on a real tailnet.
+
+Docker over Tailscale SSH: Unraid 7.4.1 in a virtual machine, with its Tailscale plugin and Docker 29.8.2, on a Headscale tailnet.
 
 Windows: Windows Server 2022 and 2025, in CI, through Windows's own OpenSSH Server with Windows PowerShell 5.1: turning it on, the commands that add Bield's key, logging in as an administrator and as another account, with `cmd.exe` and with PowerShell as the default shell, the terminal, and in the file manager listing, uploading, copying, moving to another drive, deleting, searching and downloading a zip. VS Code is installed, started, opened, updated and removed there too. Not tried: Windows 10 and 11, a domain account, and the Windows Firewall rule, since CI logs in to its own machine.
 
