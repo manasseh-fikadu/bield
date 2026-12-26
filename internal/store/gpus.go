@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -28,15 +29,26 @@ type GPUBucket struct {
 
 var gpusSeries = series{
 	name: "gpus", raw: "gpu_metrics", rollup: "gpu_metrics_rollup",
-	fine: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, n, usage, mem, power, temp)
-		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, gpu, COUNT(*), AVG(usage), AVG(mem), AVG(power), AVG(temp)
+	fine: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
+		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, gpu,
+			AVG(usage), COUNT(usage), AVG(mem), COUNT(mem), AVG(power), COUNT(power), AVG(temp), COUNT(temp)
 		FROM gpu_metrics WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS + `, gpu`,
-	coarse: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, n, usage, mem, power, temp)
-		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, gpu, SUM(n), ` + weightedGPU + `
+	coarse: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
+		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, gpu,
+			` + weightedGPU(", SUM(%s_n)") + `
 		FROM gpu_metrics_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS + `, gpu`,
 }
 
-var weightedGPU = weighted("usage") + ", " + weighted("mem") + ", " + weighted("power") + ", " + weighted("temp")
+// weightedGPU averages the columns of the GPUs' rollup, each over the samples
+// that had it, since a GPU that's asleep only says its usage. After each one
+// comes more, with the column's name.
+func weightedGPU(more string) string {
+	var out []string
+	for _, col := range []string{"usage", "mem", "power", "temp"} {
+		out = append(out, "SUM("+col+" * "+col+"_n) / NULLIF(SUM("+col+"_n), 0)"+strings.ReplaceAll(more, "%s", col))
+	}
+	return strings.Join(out, ", ")
+}
 
 // addGPUs records in tx the GPUs of rows.
 func addGPUs(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
@@ -58,14 +70,21 @@ func addGPUs(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
 // addGPURollups records in tx the GPUs of rows.
 func addGPURollups(ctx context.Context, tx *sql.Tx, rows []MetricsRollup) error {
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, n, usage, mem, power, temp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
+		n := func(v *float64) int {
+			if v == nil {
+				return 0
+			}
+			return r.N
+		}
 		for _, g := range r.GPUs {
-			if _, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), g.GPU, r.N, g.Usage, g.Mem, g.Power, g.Temp); err != nil {
+			if _, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), g.GPU,
+				g.Usage, n(g.Usage), g.Mem, n(g.Mem), g.Power, n(g.Power), g.Temp, n(g.Temp)); err != nil {
 				return err
 			}
 		}
@@ -83,7 +102,7 @@ func (s *Store) GPUHistory(ctx context.Context, deviceID string, since time.Time
 	// Without buckets to read, step is 0, which no bucket has.
 	//nolint:gosec // G202: weightedGPU is made of the columns' names.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT gpu, ts / ?1 * ?1 AS bucket, `+weightedGPU+`
+		SELECT gpu, ts / ?1 * ?1 AS bucket, `+weightedGPU("")+`
 		FROM gpu_metrics_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
 		GROUP BY gpu, bucket
 		UNION ALL

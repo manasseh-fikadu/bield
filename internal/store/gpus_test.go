@@ -81,6 +81,44 @@ func TestStore_GPUHistory(t *testing.T) {
 	})
 }
 
+// Each value is averaged over the samples that had it, however long the buckets.
+func TestStore_gpuGaps(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+		synctest.Wait()
+		start := time.Now().Truncate(2 * time.Hour)
+		time.Sleep(time.Until(start.Add(2 * time.Hour)))
+		var rows []store.MetricsRow
+		for i := range 10 {
+			g := store.GPUValue{GPU: "AMD", Usage: new(10.0 * float64(i))}
+			switch {
+			case i == 0:
+				g.Mem = new(100.0)
+			case i >= 5:
+				g.Mem = new(0.0)
+			}
+			rows = append(rows, store.MetricsRow{DeviceID: "desktop", At: start.Add(time.Duration(i) * time.Minute), GPUs: []store.GPUValue{g}})
+		}
+		if err := s.AddMetrics(t.Context(), rows); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RollUp(t.Context(), time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		// Only the buckets are left to read.
+		if _, err := s.DB().ExecContext(t.Context(), "DELETE FROM gpu_metrics"); err != nil {
+			t.Fatal(err)
+		}
+		for _, size := range []time.Duration{10 * time.Minute, time.Hour} {
+			got, err := s.GPUHistory(t.Context(), "desktop", start, size)
+			if err != nil || len(got) != 1 || !near(got[0].Mem, new(100.0/6)) || !near(got[0].Usage, new(45.0)) || got[0].Temp != nil {
+				t.Errorf("size %v: GPUHistory() = %+v, %v, want one bucket with 16.7%% of memory and a usage of 45", size, got, err)
+			}
+		}
+	})
+}
+
 func TestStore_gpuRollups(t *testing.T) {
 	t.Parallel()
 	const day = 24 * time.Hour

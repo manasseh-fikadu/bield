@@ -15,17 +15,21 @@ CREATE TABLE gpu_metrics (
 CREATE INDEX gpu_metrics_device_ts ON gpu_metrics (device_id, ts);
 CREATE INDEX gpu_metrics_ts ON gpu_metrics (ts);
 
--- step, ts and n are as in metrics_rollup.
+-- step and ts are as in metrics_rollup. The columns that end in _n are how many
+-- samples said the one before, since a GPU that's asleep only says its usage.
 CREATE TABLE gpu_metrics_rollup (
     device_id TEXT    NOT NULL,
     step      INTEGER NOT NULL,
     ts        INTEGER NOT NULL,
     gpu       TEXT    NOT NULL,
-    n         INTEGER NOT NULL,
     usage     REAL,
+    usage_n   INTEGER NOT NULL,
     mem       REAL,
+    mem_n     INTEGER NOT NULL,
     power     REAL,
+    power_n   INTEGER NOT NULL,
     temp      REAL,
+    temp_n    INTEGER NOT NULL,
     PRIMARY KEY (device_id, step, ts, gpu)
 ) STRICT, WITHOUT ROWID;
 
