@@ -4,6 +4,7 @@ import {
 	linePath,
 	nearest,
 	niceMax,
+	niceMin,
 	runs,
 	timeTickFormat,
 	typicalStep,
@@ -97,6 +98,17 @@ describe('niceMax', () => {
 		{ v: 1100, want: 2000 }
 	])('$v → $want', ({ v, want }) => {
 		expect(niceMax(v)).toBe(want);
+	});
+});
+
+describe('niceMin', () => {
+	test.each([
+		{ v: 0, want: 0 },
+		{ v: 3, want: 0 },
+		{ v: -0.4, want: -0.5 },
+		{ v: -5.2, want: -10 }
+	])('$v → $want', ({ v, want }) => {
+		expect(niceMin(v)).toBe(want);
 	});
 });
 

@@ -225,7 +225,7 @@ func runDeviceShow(c *Call) error {
 			for _, o := range m.Drives {
 				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
 			}
-			if m.Temp != nil && len(m.Sensors) == 0 {
+			if m.Temp != nil && !slices.ContainsFunc(m.Sensors, func(o api.SensorTemp) bool { return strings.HasPrefix(o.Name, "CPU") }) {
 				v.Field("Temperature", num(m.Temp, "°C"))
 			}
 			for _, o := range m.Sensors {
