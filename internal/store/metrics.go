@@ -31,6 +31,8 @@ type MetricsRow struct {
 	Battery *float64
 	// Disks are the device's other disks.
 	Disks []DiskUse
+	// Drives are what it read from and wrote to its drives.
+	Drives []DriveIO
 }
 
 // AddMetrics records rows for their devices' history.
@@ -54,7 +56,10 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 				return err
 			}
 		}
-		return addDisks(ctx, tx, rows)
+		if err := addDisks(ctx, tx, rows); err != nil {
+			return err
+		}
+		return addDrives(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

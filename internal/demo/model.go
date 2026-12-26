@@ -39,6 +39,27 @@ func (m *machine) disksAt(t time.Time) []store.DiskUse {
 	return out
 }
 
+// drivesAt returns what the machine reads from and writes to its drives at t,
+// when it is doing r. Most of it follows the network and the CPU, and the first
+// drive does the most.
+func (m *machine) drivesAt(t time.Time, r reading) []store.DriveIO {
+	names := m.drives
+	if names == nil {
+		names = []string{"sda"}
+		if m.os == "macOS" {
+			names = []string{"disk0"}
+		}
+	}
+	var out []store.DriveIO
+	for i, name := range names {
+		share := 1 / float64(1+i)
+		read := (0.5*r.tx + 12e3*r.cpu) * math.Max(0.05, 1+0.8*wave(m.seed(30+uint64(i)), t, 15*time.Minute))
+		write := (0.7*r.rx + 20e3*r.cpu) * math.Max(0.05, 1+0.5*wave(m.seed(40+uint64(i)), t, 9*time.Minute))
+		out = append(out, store.DriveIO{Drive: name, Read: share * read, Write: share * write})
+	}
+	return out
+}
+
 // at works out what the machine is doing at t. start is when the demo
 // started, which its incidents are measured from.
 func (m *machine) at(t, start time.Time) reading {

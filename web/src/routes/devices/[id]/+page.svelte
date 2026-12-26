@@ -165,7 +165,10 @@
 	{@const memory = ratio(m?.memory?.used, m?.memory?.total)}
 	{@const disk = ratio(m?.disk?.used, m?.disk?.total)}
 	{@const tiles =
-		(show.stats ? 5 : 2) + [m?.battery, m?.temp, m?.swap].filter((v) => v !== undefined).length}
+		(show.stats ? 5 : 2) +
+		[show.stats ? m?.drives : undefined, m?.battery, m?.temp, m?.swap].filter(
+			(v) => v !== undefined
+		).length}
 	<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pt-5.5 pb-4.5 sm:px-6">
 		<div class="flex min-w-0 flex-col gap-1">
 			<h1 class="truncate text-[24px] leading-7.5 font-medium tracking-[-0.02em] text-fg">
@@ -253,6 +256,13 @@
 						m.disk ? `${bytes(m.disk.total - m.disk.used)} free` : undefined,
 						levelText(disk, limits.disk, limits.diskCritical)
 					)}
+					{#if m.drives}
+						{@render stat(
+							'Disk I/O',
+							`R ${rate(m.drives.reduce((sum, d) => sum + d.read, 0))}`,
+							`W ${rate(m.drives.reduce((sum, d) => sum + d.write, 0))}`
+						)}
+					{/if}
 				{/if}
 				{@render stat('Network', `↓${rate(m.netRx)}`, `↑${rate(m.netTx)}`)}
 				{@render stat(

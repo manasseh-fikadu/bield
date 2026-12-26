@@ -45,9 +45,9 @@ When Bield reaches some machines through DERP, a line under the table links to *
 A machine's page has:
 
 - Buttons for **Terminal**, **Files** and **Docker**, when Bield has [SSH access](ssh.md).
-- CPU, memory, disk, network and uptime across the top, and battery, temperature and swap if the machine has them, when it has an agent or Bield measures it.
+- CPU, memory, disk, disk I/O, network and uptime across the top, and battery, temperature and swap if the machine has them, when it has an agent or Bield measures it.
 - A line for each open alert, which you can acknowledge or snooze there.
-- **History**, with charts for 1 hour to 90 days: CPU and memory, network, the round-trip time, each disk, load, temperature and battery. The last four only show if the machine reports them. Point at the first to see what was running then, and click for all of it.
+- **History**, with charts for 1 hour to 90 days: CPU and memory, network, the round-trip time, each disk, the [reads and writes](agent.md#disk-io) of each drive, load, temperature and battery. All but the first three only show if the machine reports them. Point at the first to see what was running then, and click for all of it.
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
 - **Disks**: each file system and how full it is. With [SSH access](ssh.md#disks), Bield reads them itself, and admins open one to see which folders fill it. Without it, the list has [the disks the machine reports](agent.md#which-disks), if there's more than one.
 - Its **Tailscale** details: addresses, tags, the route (with a link to **Peer relay** when it's through DERP) and endpoint, the home relay, the key's expiry, and how much traffic has passed. Tags are set in Tailscale, not in Bield, and viewers see them too.

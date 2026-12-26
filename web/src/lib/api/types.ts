@@ -1472,6 +1472,11 @@ export interface Metrics {
    */
   disks?: MountedDisk[];
   /**
+   * Drives are what the machine reads from and writes to each of its
+   * physical drives lately. They need agent 1.9.0.
+   */
+  drives?: DriveIO[];
+  /**
    * NetRx and NetTx are bytes per second received and sent lately.
    */
   netRx?: number /* float64 */;
@@ -1518,6 +1523,19 @@ export interface MountedDisk {
   mount: string;
   used: number /* uint64 */;
   total: number /* uint64 */;
+}
+/**
+ * DriveIO is what a machine reads from and writes to a physical drive, in bytes
+ * per second. A drive can hold several disks, or be one part of one.
+ */
+export interface DriveIO {
+  /**
+   * Name is the system's, such as sda or nvme0n1, disk0 on a Mac and C: on
+   * Windows.
+   */
+  name: string;
+  read: number /* float64 */;
+  write: number /* float64 */;
 }
 /**
  * DeviceInfo is what a machine is.
@@ -1677,6 +1695,11 @@ export interface DeviceHistory {
    */
   disks: DiskHistory[];
   /**
+   * Drives are the average bytes per second read from and written to the
+   * device's drives, by name.
+   */
+  drives: DriveHistory[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */
@@ -1699,6 +1722,18 @@ export interface DiskHistory {
    */
   mount: string;
   used: Point[];
+}
+/**
+ * DriveHistory is a drive's reads and writes, for each step in which the device
+ * reported it.
+ */
+export interface DriveHistory {
+  /**
+   * Name is as in DriveIO.
+   */
+  name: string;
+  read: Point[];
+  write: Point[];
 }
 /**
  * Point is a value at a time.

@@ -7,6 +7,11 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Added
 
 - Bield watches every disk of a machine, such as `/data`, `/mnt/backup` or `D:`. Before, it only watched the one that holds `/`, or the Windows system drive. Each has a chart in the machine's history and the same alerts, and the machine's **Disks** list shows them without SSH too, on Windows as well. Read-only disks and network shares are left out. On other machines than Bield's own, this needs agent 1.9.0, so update the agents from the Agents page. A disk that's already over your limits alerts once its machine reports it ([#335](https://github.com/manasseh-fikadu/bield/issues/335)).
+- A machine's page shows what it reads from and writes to its disks, now and over time, with a chart for each physical drive. `bield devices show` and `bield devices history` have it too. This also needs agent 1.9.0 ([#336](https://github.com/manasseh-fikadu/bield/issues/336)).
+
+### Fixed
+
+- An agent that reports impossible network traffic or load no longer breaks the dashboard for everyone, or the history of its machine.
 
 ## 0.13.0 - 2026-12-26
 

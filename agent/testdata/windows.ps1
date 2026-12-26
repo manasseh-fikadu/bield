@@ -86,6 +86,12 @@ function Get-CimInstance {
         [pscustomobject]@{ DeviceID = 'D:'; Size = [uint64]4TB; FreeSpace = [uint64]3TB }
       }
     }
+    'Win32_PerfRawData_PerfDisk_PhysicalDisk' {
+      [pscustomobject]@{ Name = '1'; DiskReadBytesPersec = [uint64]0; DiskWriteBytesPersec = [uint64]0 } # an empty card reader
+      [pscustomobject]@{ Name = '2'; DiskReadBytesPersec = [uint64]7; DiskWriteBytesPersec = [uint64]0 }
+      [pscustomobject]@{ Name = '0 C: D:'; DiskReadBytesPersec = [uint64]3GB; DiskWriteBytesPersec = [uint64]5GB }
+      [pscustomobject]@{ Name = '_Total'; DiskReadBytesPersec = [uint64](3GB + 7); DiskWriteBytesPersec = [uint64]5GB }
+    }
     'Win32_PerfFormattedData_Counters_ThermalZoneInformation' { [pscustomobject]@{ Temperature = [uint32]321 } }
     'Win32_Battery' { [pscustomobject]@{ EstimatedChargeRemaining = [uint16]80; BatteryStatus = [uint16]2 } }
     default { throw "Invalid class: $ClassName" }

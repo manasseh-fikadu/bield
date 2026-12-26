@@ -586,6 +586,9 @@ func metricsRow(id string, s hostmetrics.Sample, b *agents.Battery) store.Metric
 			row.Disks = append(row.Disks, store.DiskUse{Mount: d.Mount, Used: pct})
 		}
 	}
+	for _, d := range s.Drives {
+		row.Drives = append(row.Drives, store.DriveIO{Drive: d.Name, Read: d.Read, Write: d.Write})
+	}
 	if s.Load != nil {
 		row.Load1 = new(s.Load[0])
 	}

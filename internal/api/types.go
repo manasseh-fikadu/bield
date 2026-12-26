@@ -1005,6 +1005,9 @@ type Metrics struct {
 	// Disks are the machine's other disks, by mount point: not read-only
 	// ones or network shares. They need agent 1.9.0.
 	Disks []MountedDisk `json:"disks,omitempty"`
+	// Drives are what the machine reads from and writes to each of its
+	// physical drives lately. They need agent 1.9.0.
+	Drives []DriveIO `json:"drives,omitempty"`
 	// NetRx and NetTx are bytes per second received and sent lately.
 	NetRx *float64 `json:"netRx,omitempty"`
 	NetTx *float64 `json:"netTx,omitempty"`
@@ -1037,6 +1040,16 @@ type MountedDisk struct {
 	Mount string `json:"mount"`
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
+}
+
+// DriveIO is what a machine reads from and writes to a physical drive, in bytes
+// per second. A drive can hold several disks, or be one part of one.
+type DriveIO struct {
+	// Name is the system's, such as sda or nvme0n1, disk0 on a Mac and C: on
+	// Windows.
+	Name  string  `json:"name"`
+	Read  float64 `json:"read"`
+	Write float64 `json:"write"`
 }
 
 // DeviceInfo is what a machine is.
@@ -1142,6 +1155,9 @@ type DeviceHistory struct {
 	// Disks are the average percentages used of the device's other disks, by
 	// mount point. A disk that's gone stays for as long as the range has it.
 	Disks []DiskHistory `json:"disks"`
+	// Drives are the average bytes per second read from and written to the
+	// device's drives, by name.
+	Drives []DriveHistory `json:"drives"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`
@@ -1158,6 +1174,15 @@ type DiskHistory struct {
 	// Mount is as in MountedDisk.
 	Mount string  `json:"mount"`
 	Used  []Point `json:"used"`
+}
+
+// DriveHistory is a drive's reads and writes, for each step in which the device
+// reported it.
+type DriveHistory struct {
+	// Name is as in DriveIO.
+	Name  string  `json:"name"`
+	Read  []Point `json:"read"`
+	Write []Point `json:"write"`
 }
 
 // Point is a value at a time.

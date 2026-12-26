@@ -247,6 +247,34 @@ func TestHeartbeat_shows(t *testing.T) {
 	})
 }
 
+// A machine that reports counters and loads no machine can have doesn't break
+// the snapshot and its history, since JSON has no infinity.
+func TestHeartbeat_impossibleNumbers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := testStore(t)
+		synctest.Wait()
+		opts := withStore(t, testTailnet(), st, api.Options{})
+		go opts.Feed.Run(t.Context())
+		h := api.New(opts)
+		secret := enrolled(t, st, "laptop")
+		for i := range 8 {
+			n := []string{"0", "1.7e308"}[i%2]
+			if rec := sendBeat(t, h, laptopIP, secret, `{"v":1,"agentVersion":"1.9.0","metrics":{"cpu":1,"memUsed":1,"memTotal":2,"load":[1.7e308,1,1],
+				"netRxTotal":`+n+`,"netTxTotal":`+n+`,"drives":[{"name":"sda","read":`+n+`,"write":`+n+`}]}}`); rec.Code != http.StatusOK {
+				t.Fatalf("POST = %d %s", rec.Code, rec.Body)
+			}
+			// The feed records the metrics at times the rates are there.
+			time.Sleep([]time.Duration{10 * time.Millisecond, time.Minute}[i%2])
+			synctest.Wait()
+			for _, path := range []string{"/api/snapshot", "/api/devices/laptop/history"} {
+				if rec := serve(h, newRequest(t, http.MethodGet, path, laptopIP)); rec.Code != http.StatusOK || !json.Valid(rec.Body.Bytes()) {
+					t.Fatalf("after %d heartbeats, GET %s = %d %s", i+1, path, rec.Code, rec.Body)
+				}
+			}
+		}
+	})
+}
+
 func TestSnapshot_agents(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

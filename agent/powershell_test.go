@@ -28,7 +28,7 @@ import (
 var (
 	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
 	metricFields    = []string{
-		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
 		"procs", "swapTotal", "swapUsed", "temp", "uptime",
 	}
 )
@@ -74,6 +74,18 @@ func checkHeartbeat(t *testing.T, out []byte) map[string]any {
 				checkKeys(t, "disk", d, []string{"mount", "total", "used"})
 				if mount, _ := d["mount"].(string); mount == "" || d["used"] == nil || notNumber(d["used"]) || d["total"] == nil || notNumber(d["total"]) {
 					t.Errorf("disk = %v, want a mount point and two numbers", d)
+				}
+			}
+		case "drives":
+			drives, ok := v.([]any)
+			if !ok {
+				t.Errorf("drives = %#v, want a list", v)
+			}
+			for _, d := range drives {
+				d, _ := d.(map[string]any)
+				checkKeys(t, "drive", d, []string{"name", "read", "write"})
+				if name, _ := d["name"].(string); name == "" || d["read"] == nil || notNumber(d["read"]) || d["write"] == nil || notNumber(d["write"]) {
+					t.Errorf("drive = %v, want a name and two numbers", d)
 				}
 			}
 		case "battery":
@@ -265,6 +277,9 @@ func TestPowerShellHeartbeat(t *testing.T) {
 		}
 		if b, err := json.Marshal(m["disks"]); err != nil || string(b) != `[{"mount":"D:","total":4398046511104,"used":1099511627776}]` {
 			t.Errorf("disks = %s, want D:, with 1 of 4 TB used", b)
+		}
+		if b, err := json.Marshal(m["drives"]); err != nil || string(b) != `[{"name":"C: D:","read":3221225472,"write":5368709120},{"name":"Disk 2","read":7,"write":0}]` {
+			t.Errorf("drives = %s, want the one with C: and D:, and the third", b)
 		}
 		if up, _ := m["uptime"].(float64); up < 3590 || up > 3700 {
 			t.Errorf("uptime = %v, want about an hour", m["uptime"])

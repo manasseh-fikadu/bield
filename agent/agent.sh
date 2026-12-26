@@ -148,6 +148,29 @@ at == 1 { if (/^Mount Point/) { sub(/^[^:]*: */, ""); delete OK[$0] } next }
 }' | LC_ALL=C sort -k3 | disks_json
 }
 
+# What the Mac has read from and written to its physical drives since it booted, for the heartbeat.
+# Disk images, such as those of the iOS simulators, are files on a drive that counts already.
+macos_drives() {
+  ioreg -c IOBlockStorageDevice -r -l -w 0 -d 3 2>/dev/null | awk '
+function value(key,    i) {
+  i = index($0, "\"" key "\"=")
+  return i ? substr($0, i + length(key) + 3) + 0 : 0
+}
+function flush() {
+  if (name != "" && !image && r + w > 0 && n < 32) {
+    printf "%s{\"name\":\"%s\",\"read\":%.0f,\"write\":%.0f}", n ? "," : "", name, r, w
+    n++
+  }
+  name = ""; image = 0; r = 0; w = 0
+}
+BEGIN { printf "[" }
+/^\+-o / { flush() }
+/"Physical Interconnect Location"="File"/ { image = 1 }
+/"Statistics" = / { r = value("Bytes (Read)"); w = value("Bytes (Write)") }
+/"BSD Name" = "disk[0-9]+"/ && name == "" { name = $0; sub(/^.*"BSD Name" = "/, "", name); sub(/".*/, "", name) }
+END { flush(); printf "]" }'
+}
+
 collect_macos() {
   cpu=$(top -l 2 -n 0 -s 1 2>/dev/null | awk '/CPU usage/ { idle=$7 } END { gsub("%", "", idle); if (idle != "") printf "%.1f", 100 - idle }')
   cores=$(sysctl -n hw.ncpu 2>/dev/null)
@@ -169,6 +192,7 @@ EOF
   # APFS volumes share one container, so "used" is everything that isn't free.
   disk_used=$(echo "$df_line" | awk '{ printf "%.0f", ($2 - $4) * 1024 }')
   disks=$(macos_disks "${df_line%% *}")
+  drives=$(macos_drives)
   read -r load1 load5 load15 <<EOF
 $(sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2, $3, $4 }')
 EOF
@@ -240,6 +264,24 @@ linux_memory() {
     if (u < 0) u = 0
     printf "%.0f %.0f %.0f %.0f", t * 1024, u, st * 1024, (st - sf) * 1024
   }' "$1/meminfo" "$arc"
+}
+
+# What the machine has read from and written to its physical drives since it booted, for the
+# heartbeat, from the /proc in $1 and the /sys in $2. Must pick them the same way the hub does
+# (driveTotals in internal/hostmetrics). Partitions, and devices the kernel makes of other drives or
+# of memory, have no device in /sys. diskstats counts in sectors of 512 bytes on every drive.
+linux_drives() {
+  local name r w n=0 out="" _
+  [ -r "$1/diskstats" ] || { printf '[]'; return; }
+  while read -r _ _ name _ _ r _ _ _ w _; do
+    case "$name" in
+      sr[0-9]* | fd[0-9]* | mmcblk*boot* | mmcblk*rpmb* | mmcblk*gp* | *[!A-Za-z0-9._/-]*) continue ;;
+    esac
+    [ -n "$w" ] && [ "$n" -lt 32 ] && [ $((r + w)) -gt 0 ] && [ -e "$2/block/${name//\//!}/device" ] || continue
+    out="$out${out:+,}{\"name\":\"$name\",\"read\":$((r * 512)),\"write\":$((w * 512))}"
+    n=$((n + 1))
+  done < "$1/diskstats"
+  printf '[%s]' "$out"
 }
 
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
@@ -354,6 +396,7 @@ EOF
 $(df -kP / | awk 'NR == 2 { printf "%.0f %.0f", $2 * 1024, $3 * 1024 }')
 EOF
   disks=$(linux_disks /proc)
+  drives=$(linux_drives /proc /sys)
   read -r load1 load5 load15 _ <<EOF
 $(cat /proc/loadavg)
 EOF
@@ -508,13 +551,13 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
-    "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
+    "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
     "$(num "$temp")" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
