@@ -69,7 +69,7 @@ func TestRetention_usesIndexes(t *testing.T) {
 	t.Parallel()
 	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
 	grows := []string{
-		"check_results", "container_metrics", "disk_metrics", "disk_metrics_rollup", "drive_metrics", "drive_metrics_rollup", "events", "health", "metrics", "metrics_rollup", "pings", "pings_rollup", "sensor_metrics", "sensor_metrics_rollup", "usage_samples",
+		"check_results", "container_metrics", "disk_metrics", "disk_metrics_rollup", "drive_metrics", "drive_metrics_rollup", "events", "gpu_metrics", "gpu_metrics_rollup", "health", "metrics", "metrics_rollup", "pings", "pings_rollup", "sensor_metrics", "sensor_metrics_rollup", "usage_samples",
 	}
 	for name, query := range store.RetentionQueries() {
 		table, _, _ := strings.Cut(name, " ")

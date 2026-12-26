@@ -32,7 +32,7 @@ func TestOpen_newDatabase(t *testing.T) {
 		"agents", "alert_notes", "alerts", "api_tokens", "check_results", "checks", "coding_devices", "coding_limits", "coding_sessions",
 		"coding_tools", "coding_usage", "container_metrics", "desktops", "device_settings", "direct_paths",
 		"disk_metrics", "disk_metrics_rollup", "drive_metrics", "drive_metrics_rollup", "editors",
-		"enrollment_codes", "enrollments", "events", "health", "kv", "metrics", "metrics_rollup",
+		"enrollment_codes", "enrollments", "events", "gpu_metrics", "gpu_metrics_rollup", "health", "kv", "metrics", "metrics_rollup",
 		"notification_channels", "notification_state", "oidc_sessions", "pings", "pings_rollup", "roles",
 		"sensor_metrics", "sensor_metrics_rollup", "ssh_access", "usage_samples", "vnc_passwords",
 	}; !slices.Equal(got, want) {
