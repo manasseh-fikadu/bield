@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -270,11 +271,20 @@ const (
 
 // TailscaleSSH makes the server answer as Tailscale SSH does: it says so in
 // its version, takes a client in without a key if p lets it, and otherwise
-// sends a banner that says why not. Authorize makes no difference.
+// sends a banner that says why not. It forwards only the sockets that
+// Tailscale SSH does, which leaves out /var/run/docker.sock. Authorize makes no difference.
 func (s *Server) TailscaleSSH(p Policy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tailscale = &p
+}
+
+// tailscaleForwards reports whether Tailscale SSH forwards the socket at
+// path: it only does in the user's home, /tmp and /run/user.
+func tailscaleForwards(path string) bool {
+	return slices.ContainsFunc([]string{"/home/", "/root/", "/tmp/", "/run/user/"}, func(dir string) bool {
+		return strings.HasPrefix(path, dir)
+	})
 }
 
 // Refuse makes Dial refuse connections while refuse is true, as if nothing
@@ -451,7 +461,12 @@ func (s *Server) serve(conn net.Conn) {
 			}
 			s.mu.Lock()
 			h := s.sockets[msg.SocketPath]
+			prohibited := s.tailscale != nil && !tailscaleForwards(msg.SocketPath)
 			s.mu.Unlock()
+			if prohibited {
+				_ = nc.Reject(gossh.Prohibited, fmt.Sprintf("socket path %q is not in an allowed directory: ssh: rejected", msg.SocketPath))
+				continue
+			}
 			s.forward(&wg, nc, h)
 		case "direct-tcpip":
 			var msg struct {

@@ -43,6 +43,10 @@ func (m *Manager) Start(ctx context.Context, deviceID, script string, args ...st
 	if err != nil {
 		return nil, err
 	}
+	return m.start(ctx, t, script, args...)
+}
+
+func (m *Manager) start(ctx context.Context, t target, script string, args ...string) (*Process, error) {
 	if t.windows {
 		return nil, ErrWindows
 	}
@@ -103,14 +107,20 @@ func (p *Process) Close() error {
 	var err error
 	p.once.Do(func() {
 		_ = p.stdin.Close()
-		err = p.session.Close()
-		if errors.Is(err, io.EOF) {
-			err = nil
-		}
-		if p.release != nil {
-			p.release()
-		}
+		err = p.hangUp()
 	})
+	return err
+}
+
+// hangUp closes the script's session and frees the connection.
+func (p *Process) hangUp() error {
+	err := p.session.Close()
+	if p.release != nil {
+		p.release()
+	}
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
 	return err
 }
 

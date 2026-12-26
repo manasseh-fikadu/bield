@@ -125,6 +125,9 @@ type Access struct {
 	Tmux, Docker *bool
 	// DockerSocket is the Docker socket the check found, if any.
 	DockerSocket string
+	// DockerError says why Bield can't use DockerSocket, while Docker is
+	// false and there is one.
+	DockerError string
 	// OfferedKey is the fingerprint of the host key the machine offered
 	// instead of the pinned one, while the State is StateHostKeyChanged.
 	OfferedKey string
@@ -764,7 +767,7 @@ func (m *Manager) checkHostKey(ctx context.Context, t target, offered gossh.Publ
 	}
 	m.checks[t.id] = Access{
 		State: StateHostKeyChanged, Error: err.Error(), CheckedAt: time.Now(), OfferedKey: got, offered: key,
-		Tmux: v.Tmux, Docker: v.Docker, DockerSocket: v.DockerSocket,
+		Tmux: v.Tmux, Docker: v.Docker, DockerSocket: v.DockerSocket, DockerError: v.DockerError,
 	}
 	m.changed()
 	return err

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -76,7 +77,11 @@ func (m *Manager) check(ctx context.Context, t target) (Access, error) {
 				tmux = true
 			case strings.HasPrefix(line, "docker="):
 				found.DockerSocket = strings.TrimPrefix(line, "docker=")
-				docker = m.pingDocker(ctx, t, found.DockerSocket)
+				if err := m.pingDocker(ctx, t, found.DockerSocket); err != nil {
+					found.DockerError = err.Error()
+				} else {
+					docker = true
+				}
 			}
 		}
 		found.Tmux, found.Docker = &tmux, &docker
@@ -93,30 +98,49 @@ func (m *Manager) check(ctx context.Context, t target) (Access, error) {
 	return m.viewLocked(t.id, a), nil
 }
 
-// pingDocker reports whether Docker answers on the socket at path on t.
-func (m *Manager) pingDocker(ctx context.Context, t target, path string) bool {
+// pingDocker returns why Docker doesn't answer on the socket at path on t, or
+// nil if it does.
+func (m *Manager) pingDocker(ctx context.Context, t target, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, dockerTimeout)
 	defer cancel()
-	conn, err := m.dialUnix(ctx, t, path)
+	err := m.pingDockerOnce(ctx, t, path)
+	if refused, ok := errors.AsType[*gossh.OpenChannelError](err); ok && refused.Reason == gossh.ConnectionFailed {
+		// sshd gives no reason of its own.
+		m.mu.Lock()
+		user := m.access[t.id].User
+		m.mu.Unlock()
+		return fmt.Errorf("sshd couldn't open %s as %s; is Docker running, and may %s use it?", path, user, user)
+	}
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("no answer from Docker on %s in time", path)
+	}
+	return err
+}
+
+func (m *Manager) pingDockerOnce(ctx context.Context, t target, path string) error {
+	conn, err := m.dialDocker(ctx, t, path)
 	if err != nil {
-		return false
+		return err
 	}
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
 	if err != nil {
-		return false
+		return err
 	}
 	if err := req.Write(conn); err != nil {
-		return false
+		return err
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), req)
 	if err != nil {
-		return false
+		return err
 	}
 	_ = res.Body.Close()
-	return res.StatusCode == http.StatusOK
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("on %s, Docker answered %s", path, res.Status)
+	}
+	return nil
 }
 
 // record notes whether connecting to a machine worked, and how, unless its
@@ -163,6 +187,7 @@ func (m *Manager) setCheckLocked(id string, found Access, err error) {
 	if err != nil {
 		found.State, found.Error = StateFailing, err.Error()
 		found.Tmux, found.Docker, found.DockerSocket = prev.Tmux, prev.Docker, prev.DockerSocket
+		found.DockerError = prev.DockerError
 		found.Method = ""
 		found.shellFailed = errors.Is(err, ErrShell)
 		if ce, ok := errors.AsType[*ConnectError](err); ok {
@@ -171,6 +196,9 @@ func (m *Manager) setCheckLocked(id string, found Access, err error) {
 	} else {
 		// A check runs commands over a connection that record has noted.
 		found.Method = cmp.Or(found.Method, prev.Method)
+		if found.DockerError != "" && found.DockerError != prev.DockerError {
+			m.log.Warn("can't use a machine's Docker over SSH", "device", id, "error", found.DockerError)
+		}
 	}
 	m.checks[id] = found
 	m.changed()
