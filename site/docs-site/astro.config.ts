@@ -29,7 +29,7 @@ export default defineConfig({
 		starlight({
 			title: 'Bield',
 			description:
-				'Documentation for Bield, one binary that joins your Tailscale or Headscale network and shows every machine on it.',
+				'Documentation for Bield, one binary that joins your Tailscale, Headscale or NetBird network and shows every machine on it.',
 			social: [{ icon: 'github', label: 'GitHub', href: repoUrl }],
 			sidebar: sidebarOf(docsDir).map((group) => ({
 				label: group.label,
