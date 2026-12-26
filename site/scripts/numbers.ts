@@ -1,15 +1,14 @@
 /**
- * How many stars and image pulls Bield has. They're read when the site is built, and not by its
- * pages, so that a visitor's browser never has to call GitHub.
+ * How many stars and image pulls Bield has, read when the site is built. The pages then ask GitHub
+ * for the stars again (src/stars.ts), and keep these if it doesn't answer.
  */
+import { readStars, short, type Fetch } from '../src/stars';
 
 /** Each is null when GitHub couldn't be asked, and the page leaves it out. */
 export interface Numbers {
 	stars: number | null;
 	pulls: number | null;
 }
-
-type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** GitHub's API has no count for container images, so this reads the package's page. */
 export function parsePulls(html: string): number {
@@ -21,24 +20,12 @@ export function parsePulls(html: string): number {
 }
 
 export async function readNumbers(repo: string, token = '', get: Fetch = fetch): Promise<Numbers> {
-	const ask = async (url: string, headers: Record<string, string> = {}) => {
-		const res = await get(url, { headers, signal: AbortSignal.timeout(10_000) });
+	const pulls = async () => {
+		const url = `https://github.com/${repo}/pkgs/container/${repo.split('/')[1]}`;
+		const res = await get(url, { signal: AbortSignal.timeout(10_000) });
 		if (!res.ok) {
 			throw new Error(`${url} answered ${res.status}`);
 		}
-		return res;
-	};
-
-	const stars = async () => {
-		const res = await ask(
-			`https://api.github.com/repos/${repo}`,
-			token ? { authorization: `Bearer ${token}` } : {}
-		);
-		return ((await res.json()) as { stargazers_count: number }).stargazers_count;
-	};
-	const pulls = async () => {
-		const name = repo.split('/')[1];
-		const res = await ask(`https://github.com/${repo}/pkgs/container/${name}`);
 		return parsePulls(await res.text());
 	};
 
@@ -50,19 +37,16 @@ export async function readNumbers(repo: string, token = '', get: Fetch = fetch):
 			return null;
 		}
 	};
-	const [s, p] = await Promise.all([orNull('stars', stars), orNull('image pulls', pulls)]);
+	const [s, p] = await Promise.all([
+		orNull('stars', () => readStars(repo, token, get)),
+		orNull('image pulls', pulls)
+	]);
 	return { stars: s, pulls: p };
-}
-
-export function short(n: number): string {
-	return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(
-		n
-	);
 }
 
 export function renderStars({ stars }: Numbers): string {
 	return stars
-		? `<span class="tabular-nums max-[359px]:hidden"><span class="max-sm:hidden" aria-hidden="true">★ </span>${short(stars)}<span class="sr-only"> stars</span></span>`
+		? `<span class="tabular-nums max-[359px]:hidden"><span class="max-sm:hidden" aria-hidden="true">★ </span><span data-stars>${short(stars)}</span><span class="sr-only"> stars</span></span>`
 		: '';
 }
 
@@ -81,7 +65,7 @@ export function renderNumbers({ stars, pulls }: Numbers, repo: string): string {
 			([name, n, href]) => `
 									<div class="flex flex-col-reverse gap-1">
 										<dt class="text-[14px] leading-5.5 text-fg-faint">${name}</dt>
-										<dd class="text-[32px] leading-9 font-medium tracking-[-0.035em] tabular-nums"><a href="${href}" class="text-fg transition-colors hover:text-fg-muted">${short(n!)}</a></dd>
+										<dd class="text-[32px] leading-9 font-medium tracking-[-0.035em] tabular-nums"><a href="${href}" class="text-fg transition-colors hover:text-fg-muted"${name === 'GitHub stars' ? ' data-stars' : ''}>${short(n!)}</a></dd>
 									</div>`
 		)
 		.join('')}
