@@ -403,6 +403,16 @@ function login(act: Act) {
 	stagger(act, [...act.content.querySelectorAll('li')], sweep, [0, 1]);
 }
 
+/** The way in from outside lights a step at a time, along the route. */
+function outside(act: Act) {
+	copy(act);
+	dressStop(act);
+	for (const step of parts(act.content, 'step')) {
+		scrub(step, light, reached(act, step), settle);
+		scrub(parts(step, 'dot')[0], pop, reached(act, step), 'ease-out');
+	}
+}
+
 /** The numbers light together, then each quote's source as the line reaches it. */
 function press(act: Act) {
 	copy(act);
@@ -439,6 +449,7 @@ const sceneOf: Record<string, (act: Act) => void> = {
 	shell,
 	alerts,
 	login,
+	outside,
 	press,
 	install,
 	cloud
