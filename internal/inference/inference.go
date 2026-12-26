@@ -138,6 +138,7 @@ type Report struct {
 		Status    string `json:"status"`
 		Error     string `json:"error"`
 		PID       int64  `json:"pid"`
+		Socket    int64  `json:"socket"`
 		Process   string `json:"process"`
 		Unit      string `json:"unit"`
 		UnitUser  string `json:"unitUser"`
@@ -159,12 +160,18 @@ type Runner struct {
 	Port                               int
 	Bind, Kind, Version, Status, Error string
 	PID                                int
+	// Socket is the inode of the socket it listens on, which a new run has
+	// another of, from an agent that can't see its PID.
+	Socket                             int64
 	Process, Unit, UnitUser, Container string
 	Models                             []Model
 	Last                               Event
 	// UnknownKind says the agent reported a kind this Bield doesn't know,
 	// kept as OpenAI, which may be a proxy to paid cloud APIs.
 	UnknownKind bool
+	// down says that the agent has looked since the runner stopped and it
+	// wasn't running, so if it answers after a start, it's the new run.
+	down bool
 }
 
 // A Model is one model a runner serves.
@@ -332,7 +339,7 @@ func (s *Store) Started(deviceID string, r Runner, now time.Time) {
 // Stopped records that Bield stopped r, a runner of a device, at now, so that
 // it shows as stopped before the agent looks again, and can be started again.
 func (s *Store) Stopped(deviceID string, r Runner, now time.Time) {
-	r.Status, r.Last = Stopped, Event{EventStopped, now}
+	r.Status, r.Last, r.down = Stopped, Event{EventStopped, now}, false
 	s.act(deviceID, r)
 }
 
@@ -358,6 +365,7 @@ func (s *Store) act(deviceID string, r Runner) {
 		d.acted = map[int]Runner{}
 	}
 	r.Error, r.Models = "", []Model{}
+	r.down = r.down || d.down(r)
 	d.acted[r.Port] = r
 	s.changes.Add(1)
 }
@@ -447,6 +455,10 @@ func (d *device) update(runners []Runner, now time.Time) {
 func (d *device) settle(now time.Time) (changed bool) {
 	for port, a := range d.acted {
 		i := d.find(a)
+		if !a.down && d.down(a) {
+			a.down = true
+			d.acted[port] = a
+		}
 		var done bool
 		switch age := now.Sub(a.Last.At); {
 		case i < 0:
@@ -460,7 +472,7 @@ func (d *device) settle(now time.Time) (changed bool) {
 			}
 		case a.Status == Starting:
 			// The agent may still say what it saw before Bield stopped it.
-			done = age > lookTime || (d.runners[i].Status != Stopped && !sameRunner(d.runners[i], a))
+			done = age > lookTime || (d.runners[i].Status != Stopped && (a.down || !sameRunner(d.runners[i], a)))
 		case d.runners[i].Status == Stopped:
 			done = true
 		default:
@@ -488,10 +500,17 @@ func (d *device) find(a Runner) int {
 	})
 }
 
+// down reports whether the agent's report has r, a runner Bield started or
+// stopped, as not running.
+func (d *device) down(r Runner) bool {
+	i := d.find(r)
+	return i < 0 || d.runners[i].Status == Stopped
+}
+
 // sameRunner reports whether a and b are the same run of the
 // same program.
 func sameRunner(a, b Runner) bool {
-	return a.Kind == b.Kind && a.PID == b.PID && a.Unit == b.Unit && a.UnitUser == b.UnitUser && a.Container == b.Container
+	return a.Kind == b.Kind && a.PID == b.PID && a.Socket == b.Socket && a.Unit == b.Unit && a.UnitUser == b.UnitUser && a.Container == b.Container
 }
 
 // pruneGone forgets runners that went away more than DropAfter ago, and keeps
@@ -562,6 +581,7 @@ func (s *Store) Device(deviceID string, now time.Time) (View, bool) {
 	v := View{Runners: make([]Runner, 0, len(d.runners)+len(d.acted)), LeftOut: d.leftOut, SeenAt: d.seenAt, Stale: stale(d, now)}
 	for _, r := range d.runners {
 		if _, ok := d.acted[r.Port]; !ok {
+			r.down = r.Status == Stopped
 			v.Runners = append(v.Runners, r)
 		}
 	}
@@ -624,6 +644,8 @@ func (rep Report) clean() ([]Runner, error) {
 			return nil, bad("error isn't printable text of at most %d characters", maxError)
 		case r.PID < 0 || r.PID > 1<<31-1:
 			return nil, bad("pid %d isn't a process ID", r.PID)
+		case r.Socket < 0 || r.Socket > 1<<32-1:
+			return nil, bad("socket %d isn't an inode", r.Socket)
 		}
 		for _, f := range [][2]string{
 			{"version", r.Version}, {"process", r.Process}, {"unit", r.Unit}, {"unitUser", r.UnitUser}, {"container", r.Container},
@@ -643,7 +665,7 @@ func (rep Report) clean() ([]Runner, error) {
 		}
 		run := Runner{
 			Port: int(r.Port), Bind: r.Bind, Kind: kind, Version: r.Version, Status: r.Status, Error: r.Error,
-			PID: int(r.PID), Process: r.Process, Unit: r.Unit, UnitUser: r.UnitUser, Container: r.Container,
+			PID: int(r.PID), Socket: r.Socket, Process: r.Process, Unit: r.Unit, UnitUser: r.UnitUser, Container: r.Container,
 			Models: make([]Model, 0, len(r.Models)), UnknownKind: kind != r.Kind,
 		}
 		ids := make(map[string]bool, len(r.Models))

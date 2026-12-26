@@ -62,10 +62,10 @@ func (c *Command) usageLine() string {
 }
 
 func (c *Command) destructiveNote() string {
-	if c.Name == "docker stop" || c.Name == "docker restart" {
+	switch c.Name {
+	case "docker stop", "docker restart", "services stop", "services restart", "inference stop":
 		return "interrupts a running service"
-	}
-	if c.Name == "threads stop" {
+	case "threads stop":
 		return "cuts short whatever the thread is doing"
 	}
 	return "changes or removes something that can't be put back"

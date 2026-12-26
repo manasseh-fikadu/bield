@@ -87,6 +87,7 @@ func TestReport_clean(t *testing.T) {
 		{name: "a long container", body: runner(`,"container":"` + strings.Repeat("c", maxName+1) + `"`), wantErr: "container"},
 		{name: "a long version", body: runner(`,"version":"` + strings.Repeat("1", maxName+1) + `"`), wantErr: "version"},
 		{name: "a negative pid", body: runner(`,"pid":-1`), wantErr: "pid"},
+		{name: "a socket that isn't an inode", body: runner(`,"socket":4294967296`), wantErr: "socket"},
 		{name: "a negative count left out", body: `{"v":1,"runners":[],"leftOut":-1}`, wantErr: "leftOut"},
 		{name: "a model with no ID", body: model(`,"id":""`), wantErr: "no ID"},
 		{name: "a long model ID", body: model(`,"id":"` + strings.Repeat("m", maxID+1) + `"`), wantErr: "no ID"},
@@ -545,6 +546,90 @@ func TestStore_startStop(t *testing.T) {
 				if r := look(); r.Status != tt.status {
 					t.Errorf("once dropped = %+v, want what the agent said, %q", r, tt.status)
 				}
+			})
+		})
+	}
+}
+
+// An agent that isn't root can't see the PID of another user's process, such as
+// ollama.service's, so a new run looks like the old one unless the agent saw it
+// down in between, or says the socket it listens on.
+func TestStore_startStopNoPID(t *testing.T) {
+	const (
+		unit      = `{"port":11434,"kind":"ollama","status":%q,"socket":%d,"unit":"ollama.service","models":[]}`
+		container = `{"port":11434,"kind":"ollama","status":%q,"socket":%d,"container":"ollama","models":[]}`
+		none      = "none"
+	)
+	for _, tt := range []struct {
+		name   string
+		runner string
+		// stopped and started are what the agent says, if it looks then,
+		// after the stop and right after the start: a status, or none.
+		stopped, started string
+		// slow says that the start takes so long that the agent reports the
+		// runner up before it's done.
+		slow bool
+		// socket is the one the agent says at the end. It was 7 at first.
+		socket int
+		want   string
+	}{
+		{name: "the agent saw it stopped", runner: unit, stopped: Stopped, want: Up},
+		{name: "the agent didn't list it once stopped", runner: container, stopped: none, want: Up},
+		{name: "the agent saw it stopped after the start", runner: unit, started: Stopped, want: Up},
+		{name: "the agent didn't list it after the start", runner: container, started: none, want: Up},
+		{name: "the agent saw it up before the start was done", runner: unit, stopped: Stopped, slow: true, want: Up},
+		{name: "a quick restart, on a new socket", runner: unit, socket: 8, want: Up},
+		{name: "a quick restart, and the agent hasn't looked yet", runner: unit, socket: 7, want: Starting},
+		{name: "a quick restart, with an agent that doesn't say the socket", runner: unit, want: Starting},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := NewStore()
+				first := 7
+				if tt.socket == 0 {
+					first = 0
+				}
+				report := func(status string, socket int) {
+					t.Helper()
+					var r string
+					if status != none {
+						r = fmt.Sprintf(tt.runner, status, socket)
+					}
+					if err := s.Report("laptop", []byte(`{"v":1,"runners":[`+r+`]}`), time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				look := func(want string) Runner {
+					t.Helper()
+					v, _ := s.Device("laptop", time.Now())
+					if len(v.Runners) != 1 || v.Runners[0].Status != want {
+						t.Fatalf("runners = %+v, want one, %s", v.Runners, want)
+					}
+					return v.Runners[0]
+				}
+
+				report(Up, first)
+				s.Stopped("laptop", look(Up), time.Now())
+				time.Sleep(10 * time.Second)
+				if tt.stopped != "" {
+					report(tt.stopped, 0)
+				}
+				r := look(Stopped)
+				if tt.slow {
+					report(Up, tt.socket)
+				}
+				s.Started("laptop", r, time.Now())
+				time.Sleep(10 * time.Second)
+				if tt.started != "" {
+					report(tt.started, 0)
+					look(Starting)
+				}
+				time.Sleep(10 * time.Second)
+				report(Up, tt.socket)
+				look(tt.want)
+				time.Sleep(lookTime)
+				report(Up, tt.socket)
+				look(Up)
 			})
 		})
 	}

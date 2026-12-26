@@ -14,6 +14,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Fixed
 
 - An agent that reports impossible network traffic or load no longer breaks the dashboard for everyone, or the history of its machine.
+- A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 
 ## 0.13.0 - 2026-12-26
 

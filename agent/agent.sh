@@ -2974,8 +2974,8 @@ thr_forget() {
 # Finding the model runners on this machine, such as Ollama or vLLM. agent/testdata/inference/README.md
 # says what each one answers, and the order the probe asks in. --inference-print lists the
 # listening TCP ports, sends a few GETs to 127.0.0.1 (or ::1) on the likely ones, and prints
-#   {"v":1,"runners":[{"port","bind","kind","version","status","pid","process","unit","unitUser",
-#     "container","models":[{"id","state","type","ctx","size","quant"}]}],"leftOut":0}
+#   {"v":1,"runners":[{"port","bind","kind","version","status","pid","process","socket","unit",
+#     "unitUser","container","models":[{"id","state","type","ctx","size","quant"}]}],"leftOut":0}
 # It sends only GETs that change nothing and load no model, and never a key, so a runner that
 # wants one is "needs-key". Process arguments are matched in memory, never kept or printed.
 # INFERENCE_PORTS, the usual ports, and INFERENCE_PROC are for tests.
@@ -3045,8 +3045,8 @@ END {
   print left + 0
 }'
 
-# The listening TCP sockets: address, pid, process name and cgroup. The pid and the name are empty
-# for a process this user can't see, but Linux still says its cgroup. On macOS, where the agent runs as the user, lsof leaves out the sockets
+# The listening TCP sockets: address, pid, process name, cgroup and inode. The pid and the name are
+# empty for a process this user can't see, but Linux still says its cgroup and inode. On macOS, where the agent runs as the user, lsof leaves out the sockets
 # of other users' processes, so a runner started as root or another user isn't found at all.
 # lsof writes a space in a process name as \x20.
 inf_listen() {
@@ -3056,18 +3056,19 @@ inf_listen() {
       gsub(/\\x20/, " ", n)
       print $(NF - 1) us $(NF - 8) us n us }'
   else
-    ss -ltnpeH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; c = ""; u = $0
+    ss -ltnpeH 2>/dev/null | LC_ALL=C awk -v us="$US" '{ p = ""; n = ""; c = ""; s = ""; u = $0
       if (sub(/.*users:\(\("/, "", u)) { n = u; sub(/".*/, "", n); p = u; sub(/^[^"]*",pid=/, "", p); sub(/[^0-9].*/, "", p) }
       if (match($0, / cgroup:\/[^ ]*/)) c = substr($0, RSTART + 8, RLENGTH - 8)
-      print $4 us p us n us c }'
+      if (match($0, / ino:[1-9][0-9]*/)) s = substr($0, RSTART + 5, RLENGTH - 5)
+      print $4 us p us n us c us s }'
   fi
 }
 
 # The ports to probe, at most 30: those of a runner's process first, then the ones an admin added,
 # then the usual ports, each with a 0, 1 or 2 for that, the port, the address to probe, the bind,
-# the pid, the cgroup and the process name.
+# the pid, the cgroup, the socket's inode and the process name.
 # A port that only listens on another address, or that a runner's own helper holds, is left out.
-# Two programs can have a port on different loopback addresses, so the pid, cgroup and name are
+# Two programs can have a port on different loopback addresses, so the pid, cgroup, inode and name are
 # those of the socket that takes connections to the address to probe.
 inf_candidates() {
   local extra=""
@@ -3093,7 +3094,7 @@ inf_candidates() {
         if (f[2] !~ /^[1-9][0-9]*$/) f[2] = f[3] = ""
         else listens[f[2]] = 1
         k = v4 us port; near = (b == "all") ? 2 : (host ~ /127\.0\.0\.1\]?$/ || host == "[::1]") ? 3 : 1
-        if (near > best[k] + 0 || (near == best[k] && pid[k] == "" && f[2] != "")) { best[k] = near; pid[k] = f[2]; name[k] = f[3]; cg[k] = f[4] }
+        if (near > best[k] + 0 || (near == best[k] && pid[k] == "" && f[2] != "")) { best[k] = near; pid[k] = f[2]; name[k] = f[3]; cg[k] = f[4]; ino[k] = f[5] }
       }
       for (i = 1; i <= n; i++) {
         p = ports[i]; k = ((p in ip4) ? 1 : 0) us p; q = pid[k]
@@ -3102,7 +3103,7 @@ inf_candidates() {
         x = index(extra, "," p ",")
         if (!r && !x && !index(usual, " " p " ")) continue
         nm = name[k]; gsub(/[^ -~]/, "?", nm)
-        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us cg[k] us substr(nm, 1, 120)
+        print (r ? 0 : x ? 1 : 2) us p us ((p in ip4) ? "127.0.0.1" : "[::1]") us bind[p] us q us cg[k] us ino[k] us substr(nm, 1, 120)
       }
     }' | LC_ALL=C sort -t "$US" -k1,1n -k2,2n | head -n 30
 }
@@ -3258,11 +3259,13 @@ inf_probe() {
   ver=$(printf '%s\n' "$ver" | LC_ALL=C awk '/^"[ -~]*"$/ && !/\\/ && length($0) <= 122')
   [ -n "$PID" ] && extra=",\"pid\":$PID,\"process\":$(json_str "$PNAME")"
   if [ "$OS" = Linux ]; then
-    # Only root sees the pid of another user's process, such as Docker's or ollama.service's.
+    # Only root sees the pid of another user's process, such as Docker's or ollama.service's. The
+    # inode of its socket tells the hub one run from the next instead.
     if [ -n "$PID" ]; then
       IFS="$US" read -r unit uid ctr < <(inf_cgroup 2>/dev/null < "$INFERENCE_PROC/$PID/cgroup")
     else
       IFS="$US" read -r unit uid ctr < <(inf_cgroup <<< "0::$CGROUP")
+      [ -n "$SOCKET" ] && extra=",\"socket\":$SOCKET"
     fi
     # A port that a container publishes belongs to Docker itself. An older ss or kernel doesn't
     # say the cgroup, and then only Docker knows.
@@ -3331,9 +3334,9 @@ inf_stopped() {
 # Prints the report of the model runners on this machine, at most 20 with at most 200 models
 # each. leftOut counts the runners and the models that were left out for that.
 inference_print() {
-  local INF OTHER PORT HOST BIND PID CGROUP PNAME
+  local INF OTHER PORT HOST BIND PID CGROUP SOCKET PNAME
   INF=$(mktemp -d "${TMPDIR:-/tmp}/bield-inference.XXXXXX") || return 1
-  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID CGROUP PNAME; do inf_probe < /dev/null; done > "$INF/runners"
+  inf_candidates | while IFS="$US" read -r OTHER PORT HOST BIND PID CGROUP SOCKET PNAME; do inf_probe < /dev/null; done > "$INF/runners"
   inf_stopped > "$INF/stopped"
   cat "$INF/stopped" >> "$INF/runners"
   LC_ALL=C awk -F "$US" -v max=20 '{ r = substr($0, length($1) + 2) }
