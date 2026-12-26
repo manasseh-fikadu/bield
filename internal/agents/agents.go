@@ -37,6 +37,7 @@ const (
 	maxShort   = 32
 	maxBytes   = 1 << 60 // an exabyte
 	maxCores   = 4096
+	maxLoad    = 1e6
 	maxProcs   = 1e7
 	maxUptime  = 100 * 365 * 24 * time.Hour
 	maxTempAbs = 1000
@@ -229,13 +230,18 @@ type counters struct {
 
 // since returns the bytes per second between prev and c. Counters start again
 // when a machine boots or changes interfaces, so there are no rates if they
-// went back, or if prev is long ago.
+// went back, or if prev is long ago. Nor are there if they went up by more than
+// a machine can move, as their rates could be infinite, which JSON can't hold.
 func (c counters) since(prev counters) (in, out float64, ok bool) {
 	gap := c.at.Sub(prev.at)
 	if gap <= 0 || gap >= maxRateGap || c.in < prev.in || c.out < prev.out {
 		return 0, 0, false
 	}
-	return (c.in - prev.in) / gap.Seconds(), (c.out - prev.out) / gap.Seconds(), true
+	in, out = (c.in-prev.in)/gap.Seconds(), (c.out-prev.out)/gap.Seconds()
+	if max(in, out) > maxBytes {
+		return 0, 0, false
+	}
+	return in, out, true
 }
 
 // NewRegistry returns a Registry that stores reports in st.
@@ -387,7 +393,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	}
 	s.CPUSustained = a.cpu.Average(now, window)
 	if len(m.Load) == 3 && m.Load[0].v != nil && m.Load[1].v != nil && m.Load[2].v != nil {
-		s.Load = &[3]float64{max(0, *m.Load[0].v), max(0, *m.Load[1].v), max(0, *m.Load[2].v)}
+		s.Load = &[3]float64{upTo(m.Load[0], maxLoad), upTo(m.Load[1], maxLoad), upTo(m.Load[2], maxLoad)}
 	}
 	if u := usage(m.MemUsed, m.MemTotal); u != nil {
 		s.Mem = *u
