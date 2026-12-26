@@ -5,8 +5,16 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import AdminOnly from '#lib/AdminOnly.svelte';
-	import { activeAlerts, mergeById, parseAlertTab, type AlertTab } from '#lib/alerts.js';
+	import {
+		activeAlerts,
+		groupAlerts,
+		mergeById,
+		parseAlertTab,
+		type AlertTab
+	} from '#lib/alerts.js';
+	import AckAll from '#lib/alerts/AckAll.svelte';
 	import AlertCard from '#lib/alerts/AlertCard.svelte';
+	import AlertGroupCard from '#lib/alerts/AlertGroupCard.svelte';
 	import NotificationsHint from '#lib/alerts/NotificationsHint.svelte';
 	import { ApiError, getAlert, getResolvedAlerts } from '#lib/api/client.js';
 	import type { Alert } from '#lib/api/types.js';
@@ -181,52 +189,63 @@
 {/if}
 
 <Card>
-	<div class="px-2">
-		<Tabs bind:value={() => tab, setTab} {tabs}>
-			<TabPanel value="open">
-				{#if !live.snapshot}
-					<div class="space-y-2 p-4">
-						<Skeleton class="h-20" />
-						<Skeleton class="h-20" />
+	<Tabs bind:value={() => tab, setTab} {tabs} listClass="px-3 sm:px-4">
+		{#snippet trailing()}
+			{#if tab === 'open'}<AckAll alerts={open} class="max-sm:hidden" />{/if}
+		{/snippet}
+		<TabPanel value="open" class="">
+			{#if !live.snapshot}
+				<div class="space-y-2 p-4">
+					<Skeleton class="h-20" />
+					<Skeleton class="h-20" />
+				</div>
+			{:else if open.length === 0}
+				<EmptyState title="No open alerts" icon={ShieldCheck}>
+					Everything the hub can see looks fine. Bield opens an alert when a machine goes offline, a
+					disk fills up, a check keeps failing or a service stops.
+					<AdminOnly><NotificationsHint /></AdminOnly>
+				</EmptyState>
+			{:else}
+				<div class="grid gap-2 p-3 sm:p-4">
+					<!-- A phone's tabs leave no room for it beside them. -->
+					<AckAll alerts={open} class="sm:hidden" />
+					{#each groupAlerts(open) as g (g.alerts[0].id)}
+						{#if g.title}
+							<AlertGroupCard title={g.title} alerts={g.alerts} {deviceOf} {now} />
+						{:else}
+							<AlertCard alert={g.alerts[0]} device={deviceOf(g.alerts[0])} {now} />
+						{/if}
+					{/each}
+				</div>
+			{/if}
+		</TabPanel>
+		<TabPanel value="snoozed" class="">
+			{#if snoozed.length === 0}
+				<EmptyState title="Nothing snoozed" icon={BellOff}>
+					A snoozed alert waits here until it wakes, or resolves.
+				</EmptyState>
+			{:else}
+				{@render list(snoozed)}
+			{/if}
+		</TabPanel>
+		<TabPanel value="resolved" class="">
+			{#if resolved === null}
+				<div class="space-y-2 p-4">
+					<Skeleton class="h-20" />
+					<Skeleton class="h-20" />
+				</div>
+			{:else if resolved.length === 0}
+				<EmptyState title="No resolved alerts yet" icon={History}>
+					Alerts that cleared stay here for 30 days.
+				</EmptyState>
+			{:else}
+				{@render list(resolved)}
+				{#if more}
+					<div class="flex justify-center pb-4">
+						<Button onclick={loadOlder} {loading}>Load older</Button>
 					</div>
-				{:else if open.length === 0}
-					<EmptyState title="No open alerts" icon={ShieldCheck}>
-						Everything the hub can see looks fine. Bield opens an alert when a machine goes offline,
-						a disk fills up, a check keeps failing or a service stops.
-						<AdminOnly><NotificationsHint /></AdminOnly>
-					</EmptyState>
-				{:else}
-					{@render list(open)}
 				{/if}
-			</TabPanel>
-			<TabPanel value="snoozed">
-				{#if snoozed.length === 0}
-					<EmptyState title="Nothing snoozed" icon={BellOff}>
-						A snoozed alert waits here until it wakes, or resolves.
-					</EmptyState>
-				{:else}
-					{@render list(snoozed)}
-				{/if}
-			</TabPanel>
-			<TabPanel value="resolved">
-				{#if resolved === null}
-					<div class="space-y-2 p-4">
-						<Skeleton class="h-20" />
-						<Skeleton class="h-20" />
-					</div>
-				{:else if resolved.length === 0}
-					<EmptyState title="No resolved alerts yet" icon={History}>
-						Alerts that cleared stay here for 30 days.
-					</EmptyState>
-				{:else}
-					{@render list(resolved)}
-					{#if more}
-						<div class="flex justify-center pb-4">
-							<Button onclick={loadOlder} {loading}>Load older</Button>
-						</div>
-					{/if}
-				{/if}
-			</TabPanel>
-		</Tabs>
-	</div>
+			{/if}
+		</TabPanel>
+	</Tabs>
 </Card>

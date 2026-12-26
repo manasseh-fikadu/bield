@@ -4,19 +4,16 @@
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
-	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import Info from '@lucide/svelte/icons/info';
 	import MoonStar from '@lucide/svelte/icons/moon-star';
-	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import { resolve } from '$app/paths';
 	import { severityMeta } from '#lib/alerts.js';
-	import type { Alert, AlertSeverity, Device } from '#lib/api/types.js';
+	import type { Alert, Device } from '#lib/api/types.js';
 	import { featuresOf } from '#lib/features.js';
 	import { ago, dateTime } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
-	import type { Icon } from '#lib/icon.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import AlertActions from './AlertActions.svelte';
+	import { severityIcons } from './icons.js';
 
 	interface Props {
 		alert: Alert;
@@ -28,36 +25,43 @@
 
 	let { alert, device, now }: Props = $props();
 
-	const icons: Record<AlertSeverity, Icon> = {
-		critical: OctagonAlert,
-		warning: CircleAlert,
-		info: Info
-	};
-
 	const meta = $derived(severityMeta[alert.severity]);
 	const resolved = $derived(alert.state === 'resolved');
-	const SeverityIcon = $derived(icons[alert.severity]);
+	/** It's resolved, or someone is on it, so it doesn't ask for anyone. */
+	const quiet = $derived(resolved || !!alert.ackedAt);
+	const SeverityIcon = $derived(severityIcons[alert.severity]);
+
+	const consoleName = 'Tailscale admin console';
+	/** The detail, split where it names the admin console, which is linked. */
+	const detail = $derived(alert.detail.split(consoleName));
 </script>
 
-<div class={['rounded-lg border p-3', resolved ? 'border-line bg-surface' : meta.box]}>
+<div class={['rounded-lg border p-3', quiet ? 'border-line bg-surface' : meta.box]}>
 	<div class="flex items-start gap-2.5">
 		<SeverityIcon
-			class={['mt-0.5 size-4 shrink-0', resolved ? 'text-fg-faint' : meta.text]}
+			class={['mt-0.5 size-4 shrink-0', quiet ? 'text-fg-faint' : meta.text]}
 			strokeWidth={1.8}
 		/>
 		<div class="min-w-0 flex-1">
 			<div class="flex items-start justify-between gap-2">
-				<p class={['text-[13px] leading-5 font-medium', resolved ? 'text-fg-muted' : 'text-fg']}>
+				<p class={['text-[13px] leading-5 font-medium', quiet ? 'text-fg-muted' : 'text-fg']}>
 					<span class="sr-only">{meta.label}:</span>
 					{alert.title}
 				</p>
-				<Badge tone={resolved ? 'gray' : meta.tone} class="mt-px">
+				<Badge tone={quiet ? 'gray' : meta.tone} class="mt-px">
 					{resolved ? 'Resolved' : meta.label}
 				</Badge>
 			</div>
 			{#if alert.detail}
 				<p class="mt-0.5 text-[12.5px] leading-5 break-words text-fg-subtle">
-					{alert.detail}
+					{#each detail as part, i (i)}{#if i > 0}<a
+								href="https://login.tailscale.com/admin/machines"
+								target="_blank"
+								rel="noreferrer"
+								class="text-fg-muted underline decoration-line-heavy underline-offset-4 hover:text-fg"
+							>
+								{consoleName}
+							</a>{/if}{part}{/each}
 				</p>
 			{/if}
 			<div
