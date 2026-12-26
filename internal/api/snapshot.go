@@ -427,6 +427,9 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	for _, v := range s.Fans {
 		m.Fans = append(m.Fans, FanSpeed{Name: v.Name, RPM: v.RPM})
 	}
+	for _, v := range s.GPUs {
+		m.GPUs = append(m.GPUs, GPU{Name: v.Name, Usage: v.Usage, Memory: (*Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
+	}
 	return m
 }
 

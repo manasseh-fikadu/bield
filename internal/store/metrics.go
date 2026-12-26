@@ -35,6 +35,8 @@ type MetricsRow struct {
 	Drives []DriveIO
 	// Sensors are its temperature sensors and fans.
 	Sensors []SensorValue
+	// GPUs are what its GPUs did.
+	GPUs []GPUValue
 }
 
 // AddMetrics records rows for their devices' history.
@@ -64,7 +66,10 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 		if err := addDrives(ctx, tx, rows); err != nil {
 			return err
 		}
-		return addSensors(ctx, tx, rows)
+		if err := addSensors(ctx, tx, rows); err != nil {
+			return err
+		}
+		return addGPUs(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

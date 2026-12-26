@@ -91,6 +91,28 @@ func (m *machine) sensorsAt(t time.Time, r reading) []store.SensorValue {
 	return out
 }
 
+// gpusAt returns what the machine's GPUs do at t, when it is doing r. The first
+// one runs models now and then, and keeps one loaded.
+func (m *machine) gpusAt(t time.Time, r reading) []store.GPUValue {
+	var out []store.GPUValue
+	for i, g := range m.gpus {
+		busy := clamp(0.4*r.cpu+3*wave(m.seed(80+uint64(i)), t, 5*time.Minute), 0, 100)
+		if i == 0 {
+			busy = clamp(busy+110*(wave(m.seed(90), t, 25*time.Minute)-0.25), 1, 98)
+		}
+		busy = math.Round(busy)
+		v := store.GPUValue{GPU: g.name, Usage: &busy, Temp: new(math.Round(38 + 0.32*busy))}
+		if g.gb > 0 {
+			v.Mem = new(clamp(58+0.12*busy+2*wave(m.seed(100+uint64(i)), t, 40*time.Minute), 0, 100))
+		}
+		if g.watts > 0 {
+			v.Power = new(math.Round(g.watts*(0.08+0.9*busy/100)*10) / 10)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // at works out what the machine is doing at t. start is when the demo
 // started, which its incidents are measured from.
 func (m *machine) at(t, start time.Time) reading {

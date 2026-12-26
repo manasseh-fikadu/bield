@@ -415,9 +415,10 @@ function Get-Payload {
       netRxTotal = $netRx
       netTxTotal = $netTx
       temp = $temp
-      # Only agent.sh on Linux reads each sensor and fan.
+      # Only agent.sh on Linux reads each sensor, fan and GPU.
       sensors = @()
       fans = @()
+      gpus = @()
       battery = $battery
       uptime = $uptime
       procs = $procCount

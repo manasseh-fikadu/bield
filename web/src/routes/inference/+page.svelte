@@ -8,6 +8,7 @@
 	import { request } from '#lib/api/client.js';
 	import type { InferenceList, InferenceModel, InferenceRunner } from '#lib/api/types.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
+	import { gpusText } from '#lib/devices/gpus.js';
 	import { agentIgnoresPorts, runnerPortsSince } from '#lib/devices/runnerPorts.js';
 	import { ago, bytes, timeOfDay } from '#lib/format.js';
 	import RunnerDialog from '#lib/inference/RunnerDialog.svelte';
@@ -24,6 +25,7 @@
 		states,
 		type PendingRunner
 	} from '#lib/inference/inference.js';
+	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import { networkPlace } from '#lib/tailnet.js';
 	import type { Tone } from '#lib/status.js';
@@ -108,6 +110,12 @@
 	const total = $derived(list ? counts(list) : { runners: 0, models: 0, loaded: 0 });
 	const name = $derived(list ? clientNames(list) : (_: InferenceRunner, m: InferenceModel) => m.id);
 	const picks = $derived(list ? choices(list) : { machines: [], kinds: [] });
+	/** What the GPUs of a machine are doing, unless admins hide the stats. */
+	function gpusOf(id: string): string | undefined {
+		return featuresOf(live.snapshot).stats
+			? gpusText(live.snapshot?.devices.find((d) => d.id === id)?.metrics?.gpus)
+			: undefined;
+	}
 	const hub = $derived(live.snapshot?.devices.find((d) => d.measuredBy === 'hub'));
 	// The hub sends the ports only to admins.
 	const oldAgents = $derived(
@@ -290,7 +298,7 @@
 						title={g.name}
 						description={g.stale
 							? `Stopped reporting, last seen ${ago(g.lastSeenAt, now)}`
-							: undefined}
+							: gpusOf(g.device)}
 						class={g.stale ? 'opacity-55' : undefined}
 					>
 						<ul class="divide-y divide-line" data-machine={g.name}>

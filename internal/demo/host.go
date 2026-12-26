@@ -120,6 +120,14 @@ func (d *Demo) sample(m *machine, r reading, now time.Time) hostmetrics.Sample {
 			s.Sensors = append(s.Sensors, hostmetrics.Sensor{Name: v.Sensor, Temp: v.Value})
 		}
 	}
+	for i, v := range m.gpusAt(now, r) {
+		g := hostmetrics.GPU{Name: v.GPU, Usage: v.Usage, Power: v.Power, Temp: v.Temp}
+		if v.Mem != nil {
+			size := uint64(m.gpus[i].gb * gib)
+			g.Mem = &hostmetrics.Usage{Used: uint64(float64(size) * *v.Mem / 100), Total: size}
+		}
+		s.GPUs = append(s.GPUs, g)
+	}
 	return s
 }
 

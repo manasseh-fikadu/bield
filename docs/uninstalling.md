@@ -59,7 +59,7 @@ Remove-Item -Recurse -Force "$env:ProgramFiles\bield-agent"
 ```sh
 sudo systemctl disable --now bield bield-upgrade.path
 sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-upgrade.{path,service} /usr/local/bin/bield
-sudo rm -rf /usr/local/lib/bield
+sudo rm -rf /usr/local/lib/bield /etc/systemd/system/bield.service.d
 sudo systemctl daemon-reload
 ```
 

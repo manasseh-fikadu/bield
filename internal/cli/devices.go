@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans and battery over time",
+			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans, GPUs and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -234,6 +234,9 @@ func runDeviceShow(c *Call) error {
 			for _, o := range m.Fans {
 				v.Field("Fan "+o.Name, num(&o.RPM, "rpm"))
 			}
+			for _, g := range m.GPUs {
+				v.Field("GPU "+g.Name, gpuLabel(g))
+			}
 			if m.Uptime > 0 {
 				v.Field("Uptime", age(time.Duration(m.Uptime)*time.Second))
 			}
@@ -314,6 +317,30 @@ func summarize(name, unit string, points []api.Point) seriesSummary {
 	return s
 }
 
+// gpuLabel sums up what a GPU says it's doing.
+func gpuLabel(g api.GPU) string {
+	if g.Asleep {
+		return "asleep"
+	}
+	var is []string
+	if g.Usage != nil {
+		is = append(is, num(g.Usage, "%")+" busy")
+	}
+	if g.Memory != nil {
+		is = append(is, fmt.Sprintf("%s of %s (%s)", bytesLabel(g.Memory.Used), bytesLabel(g.Memory.Total), share(g.Memory.Used, g.Memory.Total)))
+	}
+	if g.Power != nil {
+		is = append(is, num(g.Power, "W"))
+	}
+	if g.Temp != nil {
+		is = append(is, num(g.Temp, "°C"))
+	}
+	if len(is) == 0 {
+		return "-"
+	}
+	return strings.Join(is, ", ")
+}
+
 func num(f *float64, unit string) string {
 	if f == nil {
 		return "-"
@@ -366,6 +393,16 @@ func runDeviceHistory(c *Call) error {
 		}
 		for _, o := range h.Fans {
 			series = append(series, summarize("Fan "+o.Name, "rpm", o.RPM))
+		}
+		for _, g := range h.GPUs {
+			for _, s := range []seriesSummary{
+				summarize("Usage "+g.Name, "%", g.Usage), summarize("Memory "+g.Name, "%", g.Memory),
+				summarize("Power "+g.Name, "W", g.Power), summarize("Temperature "+g.Name, "°C", g.Temp),
+			} {
+				if s.Points > 0 {
+					series = append(series, s)
+				}
+			}
 		}
 		series = append(series, summarize("Battery", "%", h.Battery))
 		for _, s := range series {

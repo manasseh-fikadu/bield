@@ -28,7 +28,7 @@ import (
 var (
 	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
 	metricFields    = []string{
-		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "fans", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "fans", "gpus", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
 		"procs", "sensors", "swapTotal", "swapUsed", "temp", "uptime",
 	}
 )
@@ -99,6 +99,18 @@ func checkHeartbeat(t *testing.T, out []byte) map[string]any {
 				checkKeys(t, k, o, slices.Sorted(slices.Values([]string{"name", value})))
 				if name, _ := o["name"].(string); name == "" || o[value] == nil || notNumber(o[value]) {
 					t.Errorf("%s = %v, want a name and a number", k, o)
+				}
+			}
+		case "gpus":
+			list, ok := v.([]any)
+			if !ok {
+				t.Errorf("gpus = %#v, want a list", v)
+			}
+			for _, g := range list {
+				g, _ := g.(map[string]any)
+				checkKeys(t, "gpu", g, []string{"asleep", "memTotal", "memUsed", "name", "power", "temp", "usage"})
+				if name, _ := g["name"].(string); name == "" || notNumber(g["usage"]) || notNumber(g["memUsed"]) || notNumber(g["power"]) {
+					t.Errorf("gpu = %v, want a name and numbers", g)
 				}
 			}
 		case "battery":

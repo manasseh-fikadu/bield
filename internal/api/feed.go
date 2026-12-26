@@ -595,6 +595,13 @@ func metricsRow(id string, s hostmetrics.Sample, b *agents.Battery) store.Metric
 	for _, v := range s.Fans {
 		row.Sensors = append(row.Sensors, store.SensorValue{Kind: store.SensorFan, Sensor: v.Name, Value: v.RPM})
 	}
+	for _, g := range s.GPUs {
+		v := store.GPUValue{GPU: g.Name, Usage: g.Usage, Power: g.Power, Temp: g.Temp}
+		if pct, ok := percent((*Usage)(g.Mem)); ok {
+			v.Mem = &pct
+		}
+		row.GPUs = append(row.GPUs, v)
+	}
 	if s.Load != nil {
 		row.Load1 = new(s.Load[0])
 	}

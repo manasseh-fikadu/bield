@@ -52,8 +52,9 @@ curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.
 | `BIELD_NETBIRD_URL` | The address of your own NetBird server. The default is NetBird Cloud's. |
 | `BIELD_ADMINS` | Logins to make Bield's first admins, separated by commas. |
 | `TS_AUTHKEY` | A Tailscale [auth key](https://tailscale.com/kb/1085/auth-keys), or a Headscale pre-auth key, so Bield joins the tailnet without a login. |
+| `BIELD_NVIDIA` | `true` lets Bield use Nvidia's driver, to read the GPUs of its own machine, and `false` turns that off again. The default is off, and an upgrade keeps what you chose. Not saved in `bield.env`. Read [what it opens up](#nvidia-gpus-on-the-same-machine) first. |
 
-The script saves these in `/etc/bield/bield.env` the first time only. After that, edit the file, and run `sudo systemctl restart bield`. [Bield and Tailscale](tailscale.md) says what each one means, and the [configuration reference](configuration.md) lists every other variable. `TS_AUTHKEY` is only used while Bield has no node yet, so you can delete it from the file once Bield is on the tailnet.
+The script saves these in `/etc/bield/bield.env` the first time only, except `BIELD_VERSION` and `BIELD_NVIDIA`. After that, edit the file, and run `sudo systemctl restart bield`. [Bield and Tailscale](tailscale.md) says what each one means, and the [configuration reference](configuration.md) lists every other variable. `TS_AUTHKEY` is only used while Bield has no node yet, so you can delete it from the file once Bield is on the tailnet.
 
 ### Running it
 
@@ -97,6 +98,19 @@ sudo systemctl restart bield
 
 Membership in the `docker` group is the same as root on the machine, since anyone who can use the Docker API can start a container that owns it, and Bield's admins can use it. Only do this on a machine where that is acceptable.
 
+### Nvidia GPUs on the same machine
+
+Bield's service can't use the machine's devices, so it can't ask Nvidia's driver what the GPUs of its own machine are doing. To let it, run the script again with `BIELD_NVIDIA=true`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.sh | sudo BIELD_NVIDIA=true bash
+```
+
+> [!WARNING]
+> This makes the service less locked down. It still runs as `bield` with no privileges, and can only open Nvidia's devices. But someone who takes over Bield could then use the GPUs too, or a hole in Nvidia's driver, which runs in the kernel. Leave it off if you don't need those numbers.
+
+It needs `nvidia-smi`, which comes with Nvidia's driver. If you install the driver later, restart Bield after it. Upgrades keep the setting, and `BIELD_NVIDIA=false` turns it off. You don't need it for AMD and Intel GPUs, or for machines that run the agent.
+
 ### Removing it
 
 [Uninstalling Bield](uninstalling.md) covers every way of running it, and what Bield leaves on your tailnet and your other machines. For the install script:
@@ -104,7 +118,7 @@ Membership in the `docker` group is the same as root on the machine, since anyon
 ```sh
 sudo systemctl disable --now bield bield-upgrade.path
 sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-upgrade.{path,service} /usr/local/bin/bield
-sudo rm -rf /usr/local/lib/bield
+sudo rm -rf /usr/local/lib/bield /etc/systemd/system/bield.service.d
 sudo systemctl daemon-reload
 ```
 

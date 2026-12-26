@@ -1,6 +1,6 @@
 // Package hostmetrics measures the machine Bield runs on: CPU, memory, swap,
-// disks, load, network, temperatures, fans and uptime. It reads them from /proc and
-// /sys, so it only works on Linux. Other machines need the agent.
+// disks, load, network, temperatures, fans, GPUs and uptime. It reads them from
+// /proc and /sys, so it only works on Linux. Other machines need the agent.
 package hostmetrics
 
 import (
@@ -68,6 +68,8 @@ type Sample struct {
 	// Sensors are the machine's temperature sensors, and Fans its fans, by name.
 	Sensors []Sensor
 	Fans    []Fan
+	// GPUs are the machine's GPUs.
+	GPUs []GPU
 	// Uptime is how long since the machine booted.
 	Uptime time.Duration
 }
@@ -102,6 +104,8 @@ type System struct {
 	// and how much more of it users other than root can use, in bytes, as df
 	// counts them. It fails if path isn't a folder.
 	Statfs func(path string) (used, avail uint64, err error)
+	// NvidiaSMI runs nvidia-smi with NvidiaQuery and returns what it printed.
+	NvidiaSMI func(ctx context.Context) (string, error)
 }
 
 // Reading is what a Collector knows at one moment.
@@ -150,7 +154,7 @@ func (c *Collector) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
-		c.collect()
+		c.collect(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -170,8 +174,8 @@ func (c *Collector) Reading() Reading {
 // one goroutine should receive from it.
 func (c *Collector) Changes() <-chan struct{} { return c.changes }
 
-func (c *Collector) collect() {
-	s, err := c.r.sample(time.Now())
+func (c *Collector) collect(ctx context.Context) {
+	s, err := c.r.sample(ctx, time.Now())
 	c.mu.Lock()
 	switch {
 	case err != nil:
@@ -202,6 +206,14 @@ type reader struct {
 	prevDrives map[string]driveTotals
 	// turned is the fans that have turned since Bield started, by name.
 	turned map[string]bool
+	// gpuStates are the GPUs, by PCI address, and prevGPUWork is what programs
+	// had done on the Intel ones at gpuWorkAt.
+	gpuStates   map[string]*gpuState
+	prevGPUWork map[gpuEngine]gpuWork
+	gpuWorkAt   time.Time
+	smi         nvidiaSMI
+	// slow is the files that took long to fail, by name.
+	slow   map[string]slowFile
 	recent CPUWindow
 	// window is how far back CPUSustained averages.
 	window func() time.Duration
@@ -217,7 +229,7 @@ type netTotals struct {
 
 // sample measures the machine at now. It fails only if it can't read the
 // CPU or memory. Anything else it can't read is left out.
-func (r *reader) sample(now time.Time) (Sample, error) {
+func (r *reader) sample(ctx context.Context, now time.Time) (Sample, error) {
 	s := Sample{At: now}
 	cpu, err := r.cpu()
 	if err != nil {
@@ -247,6 +259,7 @@ func (r *reader) sample(now time.Time) (Sample, error) {
 	if s.Sensors, s.Fans, s.Temp = r.sensors(); s.Temp == nil {
 		s.Temp = r.temperature()
 	}
+	s.GPUs = r.gpus(ctx, now)
 	if up, err := r.read("proc/uptime"); err == nil {
 		if f := strings.Fields(up); len(f) > 0 {
 			if secs, err := strconv.ParseFloat(f[0], 64); err == nil {

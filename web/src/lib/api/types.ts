@@ -1493,6 +1493,10 @@ export interface Metrics {
   sensors?: SensorTemp[];
   fans?: FanSpeed[];
   /**
+   * GPUs are a Linux machine's GPUs. They need agent 1.9.0.
+   */
+  gpus?: GPU[];
+  /**
    * Battery is missing if the machine has none.
    */
   battery?: Battery;
@@ -1570,6 +1574,39 @@ export interface FanSpeed {
    * RPM is in turns a minute, and 0 if the fan stopped.
    */
   rpm: number /* float64 */;
+}
+/**
+ * GPU is what one of a machine's GPUs is doing. A field is missing if the GPU or
+ * its driver doesn't say.
+ */
+export interface GPU {
+  /**
+   * Name is its maker and model, such as "AMD Radeon RX 7800 XT".
+   */
+  name: string;
+  /**
+   * Usage is the percentage of time it was busy lately. Of an Intel GPU, it
+   * may be only what the agent's own user did.
+   */
+  usage?: number /* float64 */;
+  /**
+   * Memory is its own memory, and what an AMD GPU in a CPU may use of the
+   * machine's. Other GPUs that share the machine's have none.
+   */
+  memory?: Usage;
+  /**
+   * Power is what it draws, in watts.
+   */
+  power?: number /* float64 */;
+  /**
+   * Temp is in degrees Celsius.
+   */
+  temp?: number /* float64 */;
+  /**
+   * Asleep is whether the machine turned it off to save power. Bield doesn't
+   * ask it more then, since that would wake it.
+   */
+  asleep?: boolean;
 }
 /**
  * DeviceInfo is what a machine is.
@@ -1740,6 +1777,10 @@ export interface DeviceHistory {
   sensors: SensorHistory[];
   fans: FanHistory[];
   /**
+   * GPUs are what the device's GPUs did on average, by name.
+   */
+  gpus: GPUHistory[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */
@@ -1795,6 +1836,24 @@ export interface FanHistory {
    */
   name: string;
   rpm: Point[];
+}
+/**
+ * GPUHistory is what a GPU did, for each step in which the device reported it. A
+ * point has no value if the GPU didn't say.
+ */
+export interface GPUHistory {
+  /**
+   * Name is as in GPU.
+   */
+  name: string;
+  /**
+   * Usage and Memory are in percent, Power in watts and Temp in degrees
+   * Celsius.
+   */
+  usage: Point[];
+  memory: Point[];
+  power: Point[];
+  temp: Point[];
 }
 /**
  * Point is a value at a time.

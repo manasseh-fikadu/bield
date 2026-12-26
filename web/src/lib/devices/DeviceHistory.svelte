@@ -1,14 +1,14 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
 	network, its round trip from the hub, and its disks, disk I/O, load,
-	temperatures, fans and battery if it reports them. The temperature and
-	fan charts show one sensor at a time. Pointing at the first chart says
+	temperatures, fans, GPUs and battery if it reports them. The temperature,
+	fan and GPU charts show one sensor or GPU at a time. Pointing at the first chart says
 	what was running then, if Bield measures the machine. It loads again
 	every minute.
 -->
 <script lang="ts">
 	import { getDeviceHistory, getDeviceUsage } from '#lib/api/client.js';
-	import type { Device, DeviceHistory, UsageSample } from '#lib/api/types.js';
+	import type { Device, DeviceHistory, GPUHistory, UsageSample } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import type { Point } from '#lib/charts/path.js';
 	import { percent, rateShort } from '#lib/format.js';
@@ -25,7 +25,7 @@
 		points: Point[];
 	}
 
-	/** A sensor or fan that a chart can show. */
+	/** A sensor, fan or GPU that a chart can show. */
 	interface Choice {
 		name: string;
 		points: Point[];
@@ -77,9 +77,34 @@
 		};
 	});
 
-	/** The sensor and the fan that the charts show, if they were chosen. */
+	/** The sensor, the fan and the GPU that the charts show, if they were chosen. */
 	let sensor = $state('');
 	let fan = $state('');
+	let gpu = $state('');
+
+	/** The GPU charts, which all show the same GPU. */
+	const gpuCharts = [
+		{ title: 'GPU', of: (g: GPUHistory) => g.usage, format: percent, yMax: 100 },
+		{ title: 'GPU memory', of: (g: GPUHistory) => g.memory, format: percent, yMax: 100 },
+		{
+			title: 'GPU power',
+			of: (g: GPUHistory) => g.power,
+			format: (v: number) => `${v.toFixed(0)} W`
+		},
+		{
+			title: 'GPU temperature',
+			of: (g: GPUHistory) => g.temp,
+			format: (v: number) => `${v.toFixed(0)}°C`
+		}
+	];
+
+	/** The GPUs that say something, and the one to show: the chosen one, or the one that says most. */
+	function gpusOf(h: DeviceHistory) {
+		const says = (g: GPUHistory) => gpuCharts.filter((c) => hasData(c.of(g))).length;
+		const all = h.gpus.filter((g) => says(g) > 0);
+		const most = Math.max(...all.map(says));
+		return { all, shown: all.find((g) => g.name === gpu) ?? all.find((g) => says(g) === most) };
+	}
 
 	/** What the temperature chart can show: the Temperature tile's sensor, and each of the others. */
 	function temperatures(h: DeviceHistory): Choice[] {
@@ -207,7 +232,8 @@
 	choices: Choice[],
 	chosen: string,
 	choose: (name: string) => void,
-	format: (v: number) => string
+	format: (v: number) => string,
+	yMax?: number
 )}
 	{@const shown = choices.find((c) => c.name === chosen) ?? choices[0]}
 	{#if shown}
@@ -237,6 +263,7 @@
 				]}
 				{from}
 				{to}
+				{yMax}
 				{format}
 				height={64}
 				fill={false}
@@ -385,6 +412,19 @@
 				(name) => (fan = name),
 				(v) => `${v.toFixed(0)} rpm`
 			)}
+			{#each gpuCharts as c (c.title)}
+				{@const gpus = gpusOf(h)}
+				{#if gpus.shown && hasData(c.of(gpus.shown))}
+					{@render pick(
+						c.title,
+						gpus.all.map((g) => ({ name: g.name, points: c.of(g) })),
+						gpus.shown.name,
+						(name) => (gpu = name),
+						c.format,
+						c.yMax
+					)}
+				{/if}
+			{/each}
 			{@render small('Battery', 'Battery', h.battery, percent, 100)}
 		</div>
 	{:else if failed}

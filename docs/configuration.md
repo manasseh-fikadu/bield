@@ -315,6 +315,7 @@ If the directory doesn't exist, Bield creates it so that only its own user can r
 | `BIELD_CONTROL_URL` | The address of a Headscale server, in embedded mode. |
 | `BIELD_ADMINS` | Logins to make the first admins. |
 | `TS_AUTHKEY` | An auth key, so Bield joins the tailnet without a login. |
+| `BIELD_NVIDIA` | `true` lets Bield use Nvidia's driver, to read the GPUs of its own machine, and `false` turns that off again. The default is off, and an upgrade keeps what you chose. Not saved in `bield.env`. Read [what it opens up](install.md#nvidia-gpus-on-the-same-machine) first. |
 | `BIELD_RELEASES_URL` | Where releases are downloaded from, if you mirror them. The default is the project's GitHub releases. Not saved in `bield.env`. |
 
 More in [Installing Bield](install.md#the-install-script).

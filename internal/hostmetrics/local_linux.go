@@ -2,7 +2,9 @@ package hostmetrics
 
 import (
 	"cmp"
+	"context"
 	"os"
+	"os/exec"
 
 	"golang.org/x/sys/unix"
 )
@@ -12,7 +14,16 @@ import (
 // elsewhere. Disk usage is always that of the file systems Bield sees itself:
 // in a container, the one under the container's own files, and its volumes.
 func Local(root string) System {
-	return System{FS: os.DirFS(root), Statfs: statfs}
+	return System{FS: os.DirFS(root), Statfs: statfs, NvidiaSMI: nvidiaSMIOutput}
+}
+
+func nvidiaSMIOutput(ctx context.Context) (string, error) {
+	bin, err := exec.LookPath("nvidia-smi")
+	if err != nil {
+		bin = "/usr/lib/wsl/lib/nvidia-smi"
+	}
+	out, err := exec.CommandContext(ctx, bin, NvidiaQuery...).Output() //nolint:gosec // G204: nvidia-smi, with fixed arguments.
+	return string(out), err
 }
 
 func statfs(path string) (used, avail uint64, err error) {
