@@ -63,6 +63,54 @@ func TestStore_retention(t *testing.T) {
 	}
 }
 
+// The numbers of devices and names wait for the history that has them, which
+// that finds without reading the whole of it.
+func TestRetention_numbersUseIndexes(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "bield.db"), nil)
+	for name, query := range store.RetentionQueries() {
+		table, _, _ := strings.Cut(name, " ")
+		if table != "history_devices" && table != "history_names" {
+			continue
+		}
+		searches := 0
+		for _, plan := range plans(t, s, query, 0) {
+			if strings.HasPrefix(plan, "SCAN") && !strings.HasPrefix(plan, "SCAN history_") {
+				t.Errorf("%s: plan has %q", table, plan)
+			}
+			if strings.HasPrefix(plan, "SEARCH") && strings.Contains(plan, "_metrics") {
+				searches++
+			}
+		}
+		if searches != 8 {
+			t.Errorf("%s: the plan looks in %d tables with history, want 8", table, searches)
+		}
+	}
+}
+
+// plans returns the steps of a query's plan.
+func plans(t *testing.T, s *store.Store, query string, args ...any) []string {
+	t.Helper()
+	rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id, parent, unused int
+		var plan string
+		if err := rows.Scan(&id, &parent, &unused, &plan); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, plan)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // Deleting expired history keeps other writes waiting, so it mustn't read the
 // whole of a table that grows by the minute.
 func TestRetention_usesIndexes(t *testing.T) {

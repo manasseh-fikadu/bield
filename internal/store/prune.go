@@ -98,8 +98,8 @@ var retention = []struct {
 	{"gpu_metrics_rollup", history, "DELETE FROM gpu_metrics_rollup WHERE " + everyDevice + " AND step = " + coarseS + " AND ts < ?", nil},
 	// The numbers of devices and names in the tables above go after the last
 	// rows that have them.
-	{"history_devices", numbersOf, "DELETE FROM history_devices WHERE used_at < ?", nil},
-	{"history_names", numbersOf, "DELETE FROM history_names WHERE used_at < ?", nil},
+	{"history_devices", numbersOf, expireNumbers("history_devices"), nil},
+	{"history_names", numbersOf, expireNumbers("history_names"), nil},
 	{"usage_samples", detail, "DELETE FROM usage_samples WHERE ts < ?", nil},
 	{"container_metrics", detail, "DELETE FROM container_metrics WHERE ts < ?", nil},
 	// After a day, one minute in ten keeps the processes in detail. Every

@@ -122,6 +122,62 @@ func TestStore_numbersExpire(t *testing.T) {
 	})
 }
 
+// If expired history can't be deleted, its device and names stay until it can.
+func TestPrune_keepsNumbersOfHistoryThatStays(t *testing.T) {
+	t.Parallel()
+	const (
+		raw  = "INSERT INTO disk_metrics VALUES (1, ?, 1, 60)"
+		fine = "INSERT INTO disk_metrics_rollup VALUES (1, 300, ?, 1, 10, 60)"
+		hour = "INSERT INTO disk_metrics_rollup VALUES (1, 3600, ?, 1, 120, 60)"
+	)
+	for _, tt := range []struct{ name, insert, fail, repair string }{
+		{
+			"the database refused", hour,
+			"CREATE TRIGGER refuse BEFORE DELETE ON disk_metrics_rollup BEGIN SELECT RAISE(ABORT, 'refused'); END", "DROP TRIGGER refuse",
+		},
+		{
+			"the database refused the fine buckets", fine,
+			"CREATE TRIGGER refuse BEFORE DELETE ON disk_metrics_rollup BEGIN SELECT RAISE(ABORT, 'refused'); END", "DROP TRIGGER refuse",
+		},
+		{"it was never summed up", raw, "DELETE FROM kv", "INSERT INTO kv (key, value) VALUES ('rollup:disks:300', '9999999999999')"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := openQuiet(t)
+			now := time.Now()
+			exec := func(query string, args ...any) {
+				t.Helper()
+				if _, err := s.DB().ExecContext(t.Context(), query, args...); err != nil {
+					t.Fatalf("%s: %v", query, err)
+				}
+			}
+			left := func() []int {
+				var out []int
+				for _, table := range []string{"disk_metrics", "disk_metrics_rollup", "history_devices", "history_names"} {
+					out = append(out, count(t, s, "SELECT COUNT(*) FROM "+table))
+				}
+				return out
+			}
+			// The row is from the last day before used_at would have been written again.
+			used := now.Add(-store.DefaultRetention().History - 49*time.Hour)
+			exec("INSERT INTO history_devices (id, device_id, used_at) VALUES (1, 'gone', ?)", used.UnixMilli())
+			exec("INSERT INTO history_names (id, kind, name, used_at) VALUES (1, 'disk', '/data', ?)", used.UnixMilli())
+			exec(tt.insert, used.Add(23*time.Hour).UnixMilli())
+			before := left()
+			exec(tt.fail)
+			s.Prune(t.Context(), now)
+			if got := left(); !slices.Equal(got, before) {
+				t.Errorf("rows after a cleanup that failed = %v, want %v", got, before)
+			}
+			exec(tt.repair)
+			s.Prune(t.Context(), now)
+			if got := left(); !slices.Equal(got, []int{0, 0, 0, 0}) {
+				t.Errorf("rows after the next cleanup = %v, want none", got)
+			}
+		})
+	}
+}
+
 // Summing up runs every few minutes, so it mustn't read the whole of a table
 // that has weeks of history.
 func TestRollUp_usesIndexes(t *testing.T) {
@@ -130,23 +186,10 @@ func TestRollUp_usesIndexes(t *testing.T) {
 	for name, query := range store.FoldQueries() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, 0, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = rows.Close() }()
-			for rows.Next() {
-				var id, parent, unused int
-				var plan string
-				if err := rows.Scan(&id, &parent, &unused, &plan); err != nil {
-					t.Fatal(err)
-				}
+			for _, plan := range plans(t, s, query, 0, 1) {
 				if strings.HasPrefix(plan, "SCAN") && !strings.HasPrefix(plan, "SCAN history_devices") {
 					t.Errorf("plan has %q", plan)
 				}
-			}
-			if err := rows.Err(); err != nil {
-				t.Fatal(err)
 			}
 		})
 	}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,6 +34,22 @@ const (
 	usedEvery   = 24 * time.Hour
 	numbersKeep = 2 * usedEvery
 )
+
+// expireNumbers returns the query that deletes the rows of history_devices or
+// history_names that were last used before its one parameter. It deletes none
+// while there is history from that long ago, such as when deleting that failed:
+// a row without its device would never be found again.
+func expireNumbers(table string) string {
+	// Rows can be up to usedEvery newer than used_at says.
+	old := " AND ts < ?1 + " + strconv.FormatInt(usedEvery.Milliseconds(), 10) + ")"
+	var query strings.Builder
+	query.WriteString("DELETE FROM " + table + " WHERE used_at < ?1")
+	for _, sr := range []series{disksSeries, drivesSeries, sensorsSeries, gpusSeries} {
+		query.WriteString(" AND NOT EXISTS (SELECT 1 FROM " + sr.raw + " WHERE " + everyDevice + old +
+			" AND NOT EXISTS (SELECT 1 FROM " + sr.rollup + " WHERE " + everyDevice + " AND step IN (" + fineS + ", " + coarseS + ")" + old)
+	}
+	return query.String()
+}
 
 // A number is the row of a device or a name.
 type number struct {
