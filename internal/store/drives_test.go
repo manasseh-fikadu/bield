@@ -36,7 +36,7 @@ func TestStore_DriveHistory(t *testing.T) {
 		}
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
-		if got := count(t, s, "SELECT COUNT(DISTINCT drive) FROM drive_metrics WHERE device_id = 'laptop'"); got != 1 {
+		if got := count(t, s, "SELECT COUNT(DISTINCT drive) FROM drive_metrics WHERE device = (SELECT id FROM history_devices WHERE device_id = 'laptop')"); got != 1 {
 			t.Fatalf("raw samples of %d drives are left, want sda's only", got)
 		}
 

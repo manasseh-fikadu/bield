@@ -52,6 +52,9 @@ func raw(r Retention) time.Duration    { return min(r.History, RawKeep) }
 func fine(r Retention) time.Duration   { return min(r.History, FineKeep) }
 func detail(r Retention) time.Duration { return min(r.History, DetailKeep) }
 
+// numbersOf is how long the numbers that history has for devices and names last.
+func numbersOf(r Retention) time.Duration { return r.History + numbersKeep }
+
 // fixed returns a keep function for rows that are kept for d whatever the
 // retention is.
 func fixed(d time.Duration) func(Retention) time.Duration {
@@ -77,22 +80,26 @@ var retention = []struct {
 	// most.
 	{"pings", raw, "DELETE FROM pings WHERE ts < ?", &pingsSeries},
 	{"metrics", raw, "DELETE FROM metrics WHERE ts < ?", &metricsSeries},
-	{"disk_metrics", raw, "DELETE FROM disk_metrics WHERE ts < ?", &disksSeries},
-	{"drive_metrics", raw, "DELETE FROM drive_metrics WHERE ts < ?", &drivesSeries},
-	{"sensor_metrics", raw, "DELETE FROM sensor_metrics WHERE ts < ?", &sensorsSeries},
-	{"gpu_metrics", raw, "DELETE FROM gpu_metrics WHERE ts < ?", &gpusSeries},
+	{"disk_metrics", raw, "DELETE FROM disk_metrics WHERE " + everyDevice + " AND ts < ?", &disksSeries},
+	{"drive_metrics", raw, "DELETE FROM drive_metrics WHERE " + everyDevice + " AND ts < ?", &drivesSeries},
+	{"sensor_metrics", raw, "DELETE FROM sensor_metrics WHERE " + everyDevice + " AND ts < ?", &sensorsSeries},
+	{"gpu_metrics", raw, "DELETE FROM gpu_metrics WHERE " + everyDevice + " AND ts < ?", &gpusSeries},
 	{"pings_rollup", fine, "DELETE FROM pings_rollup WHERE step = " + fineS + " AND ts < ?", nil},
 	{"metrics_rollup", fine, "DELETE FROM metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
-	{"disk_metrics_rollup", fine, "DELETE FROM disk_metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
-	{"drive_metrics_rollup", fine, "DELETE FROM drive_metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
-	{"sensor_metrics_rollup", fine, "DELETE FROM sensor_metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
-	{"gpu_metrics_rollup", fine, "DELETE FROM gpu_metrics_rollup WHERE step = " + fineS + " AND ts < ?", nil},
+	{"disk_metrics_rollup", fine, "DELETE FROM disk_metrics_rollup WHERE " + everyDevice + " AND step = " + fineS + " AND ts < ?", nil},
+	{"drive_metrics_rollup", fine, "DELETE FROM drive_metrics_rollup WHERE " + everyDevice + " AND step = " + fineS + " AND ts < ?", nil},
+	{"sensor_metrics_rollup", fine, "DELETE FROM sensor_metrics_rollup WHERE " + everyDevice + " AND step = " + fineS + " AND ts < ?", nil},
+	{"gpu_metrics_rollup", fine, "DELETE FROM gpu_metrics_rollup WHERE " + everyDevice + " AND step = " + fineS + " AND ts < ?", nil},
 	{"pings_rollup", history, "DELETE FROM pings_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
 	{"metrics_rollup", history, "DELETE FROM metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
-	{"disk_metrics_rollup", history, "DELETE FROM disk_metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
-	{"drive_metrics_rollup", history, "DELETE FROM drive_metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
-	{"sensor_metrics_rollup", history, "DELETE FROM sensor_metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
-	{"gpu_metrics_rollup", history, "DELETE FROM gpu_metrics_rollup WHERE step = " + coarseS + " AND ts < ?", nil},
+	{"disk_metrics_rollup", history, "DELETE FROM disk_metrics_rollup WHERE " + everyDevice + " AND step = " + coarseS + " AND ts < ?", nil},
+	{"drive_metrics_rollup", history, "DELETE FROM drive_metrics_rollup WHERE " + everyDevice + " AND step = " + coarseS + " AND ts < ?", nil},
+	{"sensor_metrics_rollup", history, "DELETE FROM sensor_metrics_rollup WHERE " + everyDevice + " AND step = " + coarseS + " AND ts < ?", nil},
+	{"gpu_metrics_rollup", history, "DELETE FROM gpu_metrics_rollup WHERE " + everyDevice + " AND step = " + coarseS + " AND ts < ?", nil},
+	// The numbers of devices and names in the tables above go after the last
+	// rows that have them.
+	{"history_devices", numbersOf, "DELETE FROM history_devices WHERE used_at < ?", nil},
+	{"history_names", numbersOf, "DELETE FROM history_names WHERE used_at < ?", nil},
 	{"usage_samples", detail, "DELETE FROM usage_samples WHERE ts < ?", nil},
 	{"container_metrics", detail, "DELETE FROM container_metrics WHERE ts < ?", nil},
 	// After a day, one minute in ten keeps the processes in detail. Every

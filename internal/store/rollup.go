@@ -42,6 +42,8 @@ type series struct {
 	name string
 	// raw and rollup are its tables.
 	raw, rollup string
+	// device is the condition for the rows of the device whose ID is ?2.
+	device string
 	// fine folds samples with ?1 <= ts < ?2 into buckets of FineStep, and
 	// coarse folds those buckets into buckets of CoarseStep.
 	fine, coarse string
@@ -60,7 +62,7 @@ func weighted(col string) string {
 }
 
 var metricsSeries = series{
-	name: "metrics", raw: "metrics", rollup: "metrics_rollup",
+	name: "metrics", raw: "metrics", rollup: "metrics_rollup", device: "device_id = ?2",
 	fine: `INSERT OR REPLACE INTO metrics_rollup (device_id, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
 		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*),
 			AVG(cpu), AVG(mem), AVG(disk), AVG(load1), AVG(net_rx), AVG(net_tx), AVG(temp), AVG(battery)
@@ -73,7 +75,7 @@ var metricsSeries = series{
 }
 
 var pingsSeries = series{
-	name: "pings", raw: "pings", rollup: "pings_rollup",
+	name: "pings", raw: "pings", rollup: "pings_rollup", device: "device_id = ?2",
 	fine: `INSERT OR REPLACE INTO pings_rollup (device_id, step, ts, pings, replies, rtt_ms)
 		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*), COUNT(rtt_ms), AVG(rtt_ms)
 		FROM pings WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS,
@@ -224,16 +226,17 @@ func (s *Store) AddMetricsRollups(ctx context.Context, rows []MetricsRollup) err
 				return err
 			}
 		}
-		if err := addDiskRollups(ctx, tx, rows); err != nil {
+		nums := newNumbers(tx)
+		if err := addDiskRollups(ctx, nums, rows); err != nil {
 			return err
 		}
-		if err := addDriveRollups(ctx, tx, rows); err != nil {
+		if err := addDriveRollups(ctx, nums, rows); err != nil {
 			return err
 		}
-		if err := addSensorRollups(ctx, tx, rows); err != nil {
+		if err := addSensorRollups(ctx, nums, rows); err != nil {
 			return err
 		}
-		return addGPURollups(ctx, tx, rows)
+		return addGPURollups(ctx, nums, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics buckets: %w", err)
@@ -310,8 +313,8 @@ func (s *Store) spanFor(ctx context.Context, sr series, deviceID string, since t
 		return sp
 	}
 	var last sql.NullInt64
-	err := s.db.QueryRowContext(ctx, "SELECT MAX(ts) FROM "+sr.rollup+" WHERE device_id = ? AND step = ?",
-		deviceID, int64(step/time.Second)).Scan(&last)
+	err := s.db.QueryRowContext(ctx, "SELECT MAX(ts) FROM "+sr.rollup+" WHERE "+sr.device+" AND step = ?1",
+		int64(step/time.Second), deviceID).Scan(&last)
 	if err != nil || !last.Valid {
 		return sp
 	}

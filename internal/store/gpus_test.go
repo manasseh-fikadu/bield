@@ -34,7 +34,7 @@ func TestStore_GPUHistory(t *testing.T) {
 		}
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
-		if got, want := count(t, s, "SELECT COUNT(*) FROM gpu_metrics WHERE device_id = 'desktop'"), 2*49*60; got > want {
+		if got, want := count(t, s, "SELECT COUNT(*) FROM gpu_metrics WHERE device = (SELECT id FROM history_devices WHERE device_id = 'desktop')"), 2*49*60; got > want {
 			t.Fatalf("%d raw samples are left, want those of 2 days, at most %d", got, want)
 		}
 

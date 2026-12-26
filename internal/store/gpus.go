@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -28,15 +27,15 @@ type GPUBucket struct {
 }
 
 var gpusSeries = series{
-	name: "gpus", raw: "gpu_metrics", rollup: "gpu_metrics_rollup",
-	fine: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
-		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, gpu,
+	name: "gpus", raw: "gpu_metrics", rollup: "gpu_metrics_rollup", device: numbered,
+	fine: `INSERT OR REPLACE INTO gpu_metrics_rollup (device, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
+		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, gpu,
 			AVG(usage), COUNT(usage), AVG(mem), COUNT(mem), AVG(power), COUNT(power), AVG(temp), COUNT(temp)
-		FROM gpu_metrics WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS + `, gpu`,
-	coarse: `INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
-		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, gpu,
+		FROM gpu_metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS + `, gpu`,
+	coarse: `INSERT OR REPLACE INTO gpu_metrics_rollup (device, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
+		SELECT device, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, gpu,
 			` + weightedGPU(", SUM(%s_n)") + `
-		FROM gpu_metrics_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS + `, gpu`,
+		FROM gpu_metrics_rollup WHERE ` + everyDevice + ` AND step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + coarseMS + `, gpu`,
 }
 
 // weightedGPU averages the columns of the GPUs' rollup, each over the samples
@@ -50,16 +49,27 @@ func weightedGPU(more string) string {
 	return strings.Join(out, ", ")
 }
 
-// addGPUs records in tx the GPUs of rows.
-func addGPUs(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO gpu_metrics (ts, device_id, gpu, usage, mem, power, temp) VALUES (?, ?, ?, ?, ?, ?, ?)")
+// addGPUs records with nums the GPUs of rows.
+func addGPUs(ctx context.Context, nums *numbers, rows []MetricsRow) error {
+	stmt, err := nums.tx.PrepareContext(ctx, "INSERT OR REPLACE INTO gpu_metrics (ts, device, gpu, usage, mem, power, temp) VALUES (?, ?, ?, ?, ?, ?, ?)")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
+		if len(r.GPUs) == 0 {
+			continue
+		}
+		device, err := nums.device(ctx, r.DeviceID, r.At)
+		if err != nil {
+			return err
+		}
 		for _, g := range r.GPUs {
-			if _, err := stmt.ExecContext(ctx, r.At.UnixMilli(), r.DeviceID, g.GPU, g.Usage, g.Mem, g.Power, g.Temp); err != nil {
+			name, err := nums.name(ctx, kindGPU, g.GPU, r.At)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, r.At.UnixMilli(), device, name, g.Usage, g.Mem, g.Power, g.Temp); err != nil {
 				return err
 			}
 		}
@@ -67,15 +77,22 @@ func addGPUs(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
 	return nil
 }
 
-// addGPURollups records in tx the GPUs of rows.
-func addGPURollups(ctx context.Context, tx *sql.Tx, rows []MetricsRollup) error {
-	stmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO gpu_metrics_rollup (device_id, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+// addGPURollups records with nums the GPUs of rows.
+func addGPURollups(ctx context.Context, nums *numbers, rows []MetricsRollup) error {
+	stmt, err := nums.tx.PrepareContext(ctx, `
+		INSERT OR REPLACE INTO gpu_metrics_rollup (device, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
+		if len(r.GPUs) == 0 {
+			continue
+		}
+		device, err := nums.device(ctx, r.DeviceID, r.At)
+		if err != nil {
+			return err
+		}
 		n := func(v *float64) int {
 			if v == nil {
 				return 0
@@ -83,7 +100,11 @@ func addGPURollups(ctx context.Context, tx *sql.Tx, rows []MetricsRollup) error 
 			return r.N
 		}
 		for _, g := range r.GPUs {
-			if _, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), g.GPU,
+			name, err := nums.name(ctx, kindGPU, g.GPU, r.At)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, device, int64(r.Step/time.Second), r.At.UnixMilli(), name,
 				g.Usage, n(g.Usage), g.Mem, n(g.Mem), g.Power, n(g.Power), g.Temp, n(g.Temp)); err != nil {
 				return err
 			}
@@ -102,14 +123,16 @@ func (s *Store) GPUHistory(ctx context.Context, deviceID string, since time.Time
 	// Without buckets to read, step is 0, which no bucket has.
 	//nolint:gosec // G202: weightedGPU is made of the columns' names.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT gpu, ts / ?1 * ?1 AS bucket, `+weightedGPU("")+`
-		FROM gpu_metrics_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
-		GROUP BY gpu, bucket
-		UNION ALL
-		SELECT gpu, ts / ?1 * ?1 AS bucket, AVG(usage), AVG(mem), AVG(power), AVG(temp)
-		FROM gpu_metrics WHERE device_id = ?2 AND ts >= ?5
-		GROUP BY gpu, bucket
-		ORDER BY gpu, bucket`,
+		SELECT h.name, bucket, usage, mem, power, temp FROM (
+			SELECT gpu, ts / ?1 * ?1 AS bucket, `+weightedGPU(" AS %s")+`
+			FROM gpu_metrics_rollup WHERE `+numbered+` AND step = ?3 AND ts >= ?4 AND ts < ?5
+			GROUP BY gpu, bucket
+			UNION ALL
+			SELECT gpu, ts / ?1 * ?1 AS bucket, AVG(usage), AVG(mem), AVG(power), AVG(temp)
+			FROM gpu_metrics WHERE `+numbered+` AND ts >= ?5
+			GROUP BY gpu, bucket
+		) JOIN history_names h ON h.id = gpu
+		ORDER BY h.name, bucket`,
 		size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(max(sp.step, time.Millisecond)).UnixMilli(), sp.cut.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("read the GPUs' history: %w", err)

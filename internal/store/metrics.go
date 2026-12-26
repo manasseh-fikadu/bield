@@ -60,16 +60,17 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 				return err
 			}
 		}
-		if err := addDisks(ctx, tx, rows); err != nil {
+		nums := newNumbers(tx)
+		if err := addDisks(ctx, nums, rows); err != nil {
 			return err
 		}
-		if err := addDrives(ctx, tx, rows); err != nil {
+		if err := addDrives(ctx, nums, rows); err != nil {
 			return err
 		}
-		if err := addSensors(ctx, tx, rows); err != nil {
+		if err := addSensors(ctx, nums, rows); err != nil {
 			return err
 		}
-		return addGPUs(ctx, tx, rows)
+		return addGPUs(ctx, nums, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

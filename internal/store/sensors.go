@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 )
@@ -33,25 +32,36 @@ type SensorBucket struct {
 }
 
 var sensorsSeries = series{
-	name: "sensors", raw: "sensor_metrics", rollup: "sensor_metrics_rollup",
-	fine: `INSERT OR REPLACE INTO sensor_metrics_rollup (device_id, step, ts, kind, sensor, n, value)
-		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, kind, sensor, COUNT(*), AVG(value)
-		FROM sensor_metrics WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS + `, kind, sensor`,
-	coarse: `INSERT OR REPLACE INTO sensor_metrics_rollup (device_id, step, ts, kind, sensor, n, value)
-		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, kind, sensor, SUM(n), ` + weighted("value") + `
-		FROM sensor_metrics_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS + `, kind, sensor`,
+	name: "sensors", raw: "sensor_metrics", rollup: "sensor_metrics_rollup", device: numbered,
+	fine: `INSERT OR REPLACE INTO sensor_metrics_rollup (device, step, ts, sensor, n, value)
+		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, sensor, COUNT(*), AVG(value)
+		FROM sensor_metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS + `, sensor`,
+	coarse: `INSERT OR REPLACE INTO sensor_metrics_rollup (device, step, ts, sensor, n, value)
+		SELECT device, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, sensor, SUM(n), ` + weighted("value") + `
+		FROM sensor_metrics_rollup WHERE ` + everyDevice + ` AND step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + coarseMS + `, sensor`,
 }
 
-// addSensors records in tx the sensors of rows.
-func addSensors(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO sensor_metrics (ts, device_id, kind, sensor, value) VALUES (?, ?, ?, ?, ?)")
+// addSensors records with nums the sensors of rows.
+func addSensors(ctx context.Context, nums *numbers, rows []MetricsRow) error {
+	stmt, err := nums.tx.PrepareContext(ctx, "INSERT OR REPLACE INTO sensor_metrics (ts, device, sensor, value) VALUES (?, ?, ?, ?)")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
+		if len(r.Sensors) == 0 {
+			continue
+		}
+		device, err := nums.device(ctx, r.DeviceID, r.At)
+		if err != nil {
+			return err
+		}
 		for _, v := range r.Sensors {
-			if _, err := stmt.ExecContext(ctx, r.At.UnixMilli(), r.DeviceID, string(v.Kind), v.Sensor, v.Value); err != nil {
+			name, err := nums.name(ctx, string(v.Kind), v.Sensor, r.At)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, r.At.UnixMilli(), device, name, v.Value); err != nil {
 				return err
 			}
 		}
@@ -59,17 +69,28 @@ func addSensors(ctx context.Context, tx *sql.Tx, rows []MetricsRow) error {
 	return nil
 }
 
-// addSensorRollups records in tx the sensors of rows.
-func addSensorRollups(ctx context.Context, tx *sql.Tx, rows []MetricsRollup) error {
-	stmt, err := tx.PrepareContext(ctx, `
-		INSERT OR REPLACE INTO sensor_metrics_rollup (device_id, step, ts, kind, sensor, n, value) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+// addSensorRollups records with nums the sensors of rows.
+func addSensorRollups(ctx context.Context, nums *numbers, rows []MetricsRollup) error {
+	stmt, err := nums.tx.PrepareContext(ctx, `
+		INSERT OR REPLACE INTO sensor_metrics_rollup (device, step, ts, sensor, n, value) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
+		if len(r.Sensors) == 0 {
+			continue
+		}
+		device, err := nums.device(ctx, r.DeviceID, r.At)
+		if err != nil {
+			return err
+		}
 		for _, v := range r.Sensors {
-			if _, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), string(v.Kind), v.Sensor, r.N, v.Value); err != nil {
+			name, err := nums.name(ctx, string(v.Kind), v.Sensor, r.At)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, device, int64(r.Step/time.Second), r.At.UnixMilli(), name, r.N, v.Value); err != nil {
 				return err
 			}
 		}
@@ -88,14 +109,16 @@ func (s *Store) SensorHistory(ctx context.Context, deviceID string, since time.T
 	// Without buckets to read, step is 0, which no bucket has.
 	//nolint:gosec // G202: weighted takes a column's name.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT kind, sensor, ts / ?1 * ?1 AS bucket, `+weighted("value")+`
-		FROM sensor_metrics_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
-		GROUP BY kind, sensor, bucket
-		UNION ALL
-		SELECT kind, sensor, ts / ?1 * ?1 AS bucket, AVG(value)
-		FROM sensor_metrics WHERE device_id = ?2 AND ts >= ?5
-		GROUP BY kind, sensor, bucket
-		ORDER BY kind, sensor, bucket`,
+		SELECT h.kind, h.name, bucket, value FROM (
+			SELECT sensor, ts / ?1 * ?1 AS bucket, `+weighted("value")+` AS value
+			FROM sensor_metrics_rollup WHERE `+numbered+` AND step = ?3 AND ts >= ?4 AND ts < ?5
+			GROUP BY sensor, bucket
+			UNION ALL
+			SELECT sensor, ts / ?1 * ?1 AS bucket, AVG(value)
+			FROM sensor_metrics WHERE `+numbered+` AND ts >= ?5
+			GROUP BY sensor, bucket
+		) JOIN history_names h ON h.id = sensor
+		ORDER BY h.kind, h.name, bucket`,
 		size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(max(sp.step, time.Millisecond)).UnixMilli(), sp.cut.UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("read the sensors' history: %w", err)
