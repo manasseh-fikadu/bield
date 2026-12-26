@@ -444,12 +444,19 @@
 						{:else if ssh.docker}
 							<Badge tone="green">reachable</Badge>
 						{:else}
-							<span class="text-fg-subtle">no socket {ssh.user} can open</span>
+							<span class="text-fg-subtle">
+								{ssh.dockerError ? 'not reachable' : 'no socket found'}
+							</span>
 						{/if}
 					</DataRow>
 				{/if}
 				<DataRow label="Checked">{ssh.checkedAt ? ago(ssh.checkedAt, now) : 'not yet'}</DataRow>
 			</dl>
+			{#if ssh.docker === false && ssh.dockerError}
+				<p class="border-t border-line px-4 py-2.5 text-[12px] wrap-anywhere text-fg-subtle">
+					Docker: {ssh.dockerError}
+				</p>
+			{/if}
 			<div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
 				{#if canOpen(device) && featuresOf(live.snapshot).terminal}
 					<a

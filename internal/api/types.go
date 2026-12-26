@@ -2090,6 +2090,9 @@ type DeviceSSH struct {
 	// Docker socket. Each is missing until a check finds out.
 	Tmux   *bool `json:"tmux,omitempty"`
 	Docker *bool `json:"docker,omitempty"`
+	// DockerError says why Bield can't use the machine's Docker socket,
+	// while Docker is false. It's missing if the machine has no socket.
+	DockerError string `json:"dockerError,omitempty"`
 }
 
 // SSHState says whether Bield can log in to a device.

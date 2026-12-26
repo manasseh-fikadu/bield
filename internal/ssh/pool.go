@@ -320,7 +320,11 @@ func (m *Manager) DialDocker(ctx context.Context, accessID string) (net.Conn, er
 	case a.DockerSocket == "":
 		return nil, ErrNoDockerSocket
 	}
-	return m.DialUnix(ctx, accessID, a.DockerSocket)
+	t, err := m.target(accessID)
+	if err != nil {
+		return nil, err
+	}
+	return m.dialDocker(ctx, t, a.DockerSocket)
 }
 
 // A SocketError is the error for a Unix socket or a TCP address on a

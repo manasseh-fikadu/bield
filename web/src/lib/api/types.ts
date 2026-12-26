@@ -3071,6 +3071,11 @@ export interface DeviceSSH {
    */
   tmux?: boolean;
   docker?: boolean;
+  /**
+   * DockerError says why Bield can't use the machine's Docker socket,
+   * while Docker is false. It's missing if the machine has no socket.
+   */
+  dockerError?: string;
 }
 /**
  * SSHState says whether Bield can log in to a device.

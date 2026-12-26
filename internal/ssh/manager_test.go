@@ -816,6 +816,9 @@ func TestManager_check(t *testing.T) {
 					!a.CheckedAt.Equal(time.Now()) {
 					t.Errorf("Check = %+v, want ok, tmux %v, docker %v, checked now", a, tt.tmux, tt.docker)
 				}
+				if refused := tt.out != "" && !tt.docker; refused != strings.Contains(a.DockerError, "may alice use it?") {
+					t.Errorf("DockerError = %q, want a reason: %v", a.DockerError, refused)
+				}
 			})
 		})
 	}

@@ -22,7 +22,7 @@ func newDeviceSSH(d tailnet.Device, self bool, bield tailnet.Device, access map[
 	}
 	out.State, out.User, out.Port, out.HostKey = SSHState(a.State), a.User, a.Port, a.HostKey
 	out.Error, out.OfferedKey, out.CheckedAt = a.Error, a.OfferedKey, timePtr(a.CheckedAt)
-	out.Tmux, out.Docker = a.Tmux, a.Docker
+	out.Tmux, out.Docker, out.DockerError = a.Tmux, a.Docker, a.DockerError
 	out.Method = SSHMethod(a.Method)
 	if a.Refusal != "" {
 		out.Policy = &SSHPolicy{Refusal: SSHRefusal(a.Refusal), Snippet: ssh.PolicySnippet(bield, d, a.User)}

@@ -15,6 +15,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 - An agent that reports impossible network traffic or load no longer breaks the dashboard for everyone, or the history of its machine.
 - A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
+- Docker works on machines that Bield reaches with Tailscale SSH, which doesn't forward Docker's system socket. Bield goes through the machine's `docker` command there. If Bield can't use a machine's Docker, the **SSH access** card and Bield's log say why ([#357](https://github.com/manasseh-fikadu/bield/issues/357)).
 
 ## 0.13.0 - 2026-12-26
 
