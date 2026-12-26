@@ -347,6 +347,96 @@ func TestFeed_otherDisks(t *testing.T) {
 	})
 }
 
+// Each drive has an alert of its own, which resolves when it's replaced.
+func TestFeed_driveHealth(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := checksStore(t)
+		synctest.Wait()
+		status := &tailnet.Status{
+			State: tailnet.StateRunning,
+			Self:  tailnet.Device{ID: "bield", HostName: "bield", Online: true},
+			Peers: []tailnet.Device{{ID: "nas", HostName: "nas", Online: true}},
+		}
+		reg := agents.NewRegistry(st, nil)
+		prefs := settings.NewCache(st, nil)
+		feed := api.NewFeed(api.FeedOptions{
+			Tailnet: func() tailnet.Snapshot { return tailnet.Snapshot{Status: status, StatusAt: time.Now()} },
+			Agents:  reg, Alerts: alerts.NewEngine(st, nil), Store: st, Settings: prefs,
+		})
+		go feed.Run(t.Context())
+		// beat reports the machine's drives for two minutes, and returns its state then.
+		beat := func(drives string) api.Device {
+			t.Helper()
+			var hb agents.Heartbeat
+			if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":1,"smart":{"v":1,"at":7200,"drives":[`+drives+`]}}}`), &hb); err != nil {
+				t.Fatal(err)
+			}
+			for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(15 * time.Second) {
+				if _, err := reg.Record(t.Context(), "nas", hb, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, d := range feed.Latest().Devices {
+				if d.ID == "nas" {
+					return d
+				}
+			}
+			t.Fatal("the NAS is gone")
+			return api.Device{}
+		}
+
+		const drives = `{"name":"nvme0n1","at":7200,"model":"Samsung SSD 980","passed":false,"temp":39,"hours":7920,"used":103,"spare":4,"spareMin":10,"warning":1,"mediaErrors":2},
+			{"name":"sda","at":7200,"passed":true,"temp":34,"hours":65830,"reallocated":1,"pending":8,"uncorrectable":6},
+			{"name":"sdb","at":7200,"passed":true,"used":100,"hours":24},
+			{"name":"sdc","at":7200,"passed":false,"hours":72},
+			{"name":"sdd","at":3600,"asleep":true,"passed":true,"temp":30,"hours":8760,"reallocated":0},
+			{"name":"sde","at":7200,"asleep":true},
+			{"name":"nvme1n1","at":7200,"passed":false,"warning":2,"temp":88}`
+		d := beat(drives)
+		want := []string{
+			"critical: Drive nvme0n1 is failing on nas", "critical: Drive sdc is failing on nas",
+			"warning: Drive nvme1n1 is too hot or cold on nas", "warning: Drive sda has unreadable sectors on nas", "warning: Drive sdb is worn out on nas",
+		}
+		got := alertSummary(feed.Latest().Alerts)
+		if !slices.Equal(got, want) {
+			t.Fatalf("alerts = %q, want %q", got, want)
+		}
+		if want := "Drive nvme0n1 is failing · Drive nvme1n1 is too hot or cold · Drive sda has unreadable sectors · Drive sdb is worn out · Drive sdc is failing"; d.Status != api.StatusAttention || d.StatusReason != want {
+			t.Errorf("status = %s, %q, want %q", d.Status, d.StatusReason, want)
+		}
+		var details []string
+		for _, v := range d.Metrics.Health {
+			details = append(details, fmt.Sprintf("%s %s: %s", v.Name, v.State, v.Detail))
+			if age := time.Since(v.At); (v.Name == "sdd") != (age > time.Hour) {
+				t.Errorf("%s answered %s ago", v.Name, age)
+			}
+		}
+		if want := []string{
+			"nvme0n1 failing: only 4% of its spare space left · 2 read errors · 103% of its wear used · 39°C · on for 330 days", "nvme1n1 hot: 88°C",
+			"sda unreadable: 8 unreadable sectors · 1 replaced sector · 34°C · on for 7.5 years", "sdb worn: 100% of its wear used · on for 24 hours",
+			"sdc failing: fails its own check, so copy what's on it · on for 3 days", "sdd ok: on for 1 year · asleep", "sde unknown: asleep",
+		}; !slices.Equal(details, want) {
+			t.Errorf("details = %q, want %q", details, want)
+		}
+
+		if _, _, err := prefs.Update(t.Context(), func(s *settings.Settings) error { s.Rules.SMART = false; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if d = beat(drives); len(feed.Latest().Alerts) != 0 || d.Status != api.StatusOnline || len(d.Metrics.Health) != 7 {
+			t.Errorf("with the rule off, alerts = %q and the status is %s, want none, online and the drives", alertSummary(feed.Latest().Alerts), d.Status)
+		}
+		if _, _, err := prefs.Update(t.Context(), func(s *settings.Settings) error { s.Rules.SMART = true; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if beat(drives); len(feed.Latest().Alerts) != 5 {
+			t.Errorf("with the rule on again, alerts = %q, want 5", alertSummary(feed.Latest().Alerts))
+		}
+		if d = beat(`{"name":"sda","at":7200,"passed":true}`); len(feed.Latest().Alerts) != 0 || d.Status != api.StatusOnline {
+			t.Errorf("with a new drive, alerts = %q and the status is %s, %q, want none and online", alertSummary(feed.Latest().Alerts), d.Status, d.StatusReason)
+		}
+	})
+}
+
 // Each RAID array and ZFS pool has an alert of its own, which resolves when
 // it's well again.
 func TestFeed_arrays(t *testing.T) {

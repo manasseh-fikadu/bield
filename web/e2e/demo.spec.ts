@@ -188,6 +188,23 @@ test('a device page shows its temperature sensors and fans', async ({ page }) =>
 	expect(problems).toEqual([]);
 });
 
+test('a device page shows the health of its drives', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const card = page.getByRole('main').locator('section', {
+		has: page.getByRole('heading', { name: 'Drive health' })
+	});
+	await expect(card.getByRole('listitem')).toHaveCount(3);
+	await expect(card.getByRole('listitem').filter({ hasText: 'nvme0n1' })).toHaveText(
+		/Samsung SSD 980 500GB\s*Healthy\s*6% of its wear used · 39°C · on for 330 days/
+	);
+	await expect(card.getByRole('listitem').filter({ hasText: 'sdb' })).toHaveText(
+		/Healthy\s*8 replaced sectors/
+	);
+	expect(problems).toEqual([]);
+});
+
 test('a device page shows its RAID arrays and ZFS pools', async ({ page }) => {
 	const problems = await visit(page, '/devices');
 	await deviceLink(page, 'NAS').click();

@@ -1,6 +1,6 @@
 <!--
-	How to update the agent, and the command that removes it, which only
-	admins can load.
+	How to update the agent, and the commands that set up drive health and
+	remove the agent, which only admins can load.
 -->
 <script lang="ts">
 	import { getAgentSetup } from '#lib/api/client.js';
@@ -17,6 +17,14 @@
 		To update an agent to version {s.version}, enroll it again: run a new install command on its
 		machine.
 	</p>
+	<div class="mt-4 mb-2 font-medium text-fg-muted">Drive health on Linux</div>
+	<p class="mb-1.5 text-[12px] text-fg-subtle">
+		Only root can ask a drive how healthy it is. This has root do that once an hour, and the agent
+		stays without root. It needs smartmontools 7 or newer.
+	</p>
+	<CodeLine command={s.smartCommand} />
+	<p class="mt-3 mb-1.5 text-[12px] text-fg-subtle">To undo it:</p>
+	<CodeLine command={s.smartRemoveCommand} />
 	<div class="mt-4 mb-2 font-medium text-fg-muted">Uninstall</div>
 	<p class="mb-1.5 text-[12px] text-fg-subtle">On macOS or Linux:</p>
 	<CodeLine command={s.uninstallCommand} />

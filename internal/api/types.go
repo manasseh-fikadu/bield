@@ -333,6 +333,8 @@ type AlertRules struct {
 	AgentStopped bool `json:"agentStopped"`
 	// RAID is a RAID array or ZFS pool that lost a drive or stopped working.
 	RAID bool `json:"raid"`
+	// SMART is a drive that starts to fail, or is worn out.
+	SMART bool `json:"smart"`
 	// Disk, Memory and CPU are a device that is past its threshold.
 	Disk   bool `json:"disk"`
 	Memory bool `json:"memory"`
@@ -493,6 +495,7 @@ type ChangeRules struct {
 	KeyExpiry    *bool `json:"keyExpiry,omitempty"`
 	AgentStopped *bool `json:"agentStopped,omitempty"`
 	RAID         *bool `json:"raid,omitempty"`
+	SMART        *bool `json:"smart,omitempty"`
 	Disk         *bool `json:"disk,omitempty"`
 	Memory       *bool `json:"memory,omitempty"`
 	CPU          *bool `json:"cpu,omitempty"`
@@ -1026,6 +1029,10 @@ type Metrics struct {
 	// Arrays are a Linux machine's software RAID arrays, and then its ZFS
 	// pools, by name. They need agent 1.9.0.
 	Arrays []DiskArray `json:"arrays,omitempty"`
+	// Health is the S.M.A.R.T. health of a Linux machine's drives, by name. It
+	// needs agent 1.9.0, and root to read it on the machine once an hour, which
+	// AgentSetup.SMARTCommand sets up.
+	Health []DriveHealth `json:"health,omitempty"`
 	// Battery is missing if the machine has none.
 	Battery *Battery `json:"battery,omitempty"`
 	// Uptime is how long since the machine booted, in seconds.
@@ -1139,6 +1146,56 @@ const (
 	DiskArrayStateFailed DiskArrayState = "failed"
 	// DiskArrayStateInactive is a RAID array that has drives but didn't start.
 	DiskArrayStateInactive DiskArrayState = "inactive"
+)
+
+// DriveHealth is what a drive says about its own health (S.M.A.R.T.). A number
+// is missing if the drive doesn't say.
+type DriveHealth struct {
+	// Name is the system's name for the drive, such as sda or nvme0n1.
+	Name string `json:"name"`
+	// Model is its maker and model.
+	Model string     `json:"model,omitempty"`
+	State DriveState `json:"state"`
+	// Detail says how it is in a few words, such as "8 unreadable sectors ·
+	// 34°C · on for 7.5 years".
+	Detail string `json:"detail,omitempty"`
+	// At is when the drive said so. Bield asks once an hour, but doesn't wake a
+	// drive that's asleep.
+	At     time.Time `json:"at"`
+	Asleep bool      `json:"asleep,omitempty"`
+	// Temp is in degrees Celsius, and Hours how long it has been on.
+	Temp  *float64 `json:"temp,omitempty"`
+	Hours *float64 `json:"hours,omitempty"`
+	// Used is how much of the wear it's made for an SSD has had, in percent,
+	// which can be over 100. Spare is how much of its spare space an NVMe
+	// drive has left, in percent.
+	Used  *float64 `json:"used,omitempty"`
+	Spare *float64 `json:"spare,omitempty"`
+	// Reallocated is how many bad sectors it replaced with spare ones, Pending
+	// how many it can't read and may replace, and Uncorrectable how many it
+	// couldn't read in its own scan. MediaErrors is how often an NVMe drive
+	// couldn't read what it had stored.
+	Reallocated   *float64 `json:"reallocated,omitempty"`
+	Pending       *float64 `json:"pending,omitempty"`
+	Uncorrectable *float64 `json:"uncorrectable,omitempty"`
+	MediaErrors   *float64 `json:"mediaErrors,omitempty"`
+}
+
+// DriveState is how healthy a drive is.
+type DriveState string
+
+const (
+	DriveStateOK DriveState = "ok"
+	// DriveStateFailing says of itself that it's about to fail.
+	DriveStateFailing DriveState = "failing"
+	// DriveStateUnreadable has sectors it can't read.
+	DriveStateUnreadable DriveState = "unreadable"
+	// DriveStateWorn is an SSD that has had all the wear it's made for.
+	DriveStateWorn DriveState = "worn"
+	// DriveStateHot is hotter, or colder, than it can take.
+	DriveStateHot DriveState = "hot"
+	// DriveStateUnknown hasn't said yet, or doesn't.
+	DriveStateUnknown DriveState = "unknown"
 )
 
 // DeviceInfo is what a machine is.
@@ -1326,6 +1383,10 @@ type AgentSetup struct {
 	// WindowsUninstallCommand removes the agent from a Windows machine. It
 	// runs in PowerShell or cmd, as an administrator.
 	WindowsUninstallCommand string `json:"windowsUninstallCommand"`
+	// SMARTCommand has root read the health of a Linux machine's drives once an
+	// hour, and SMARTRemoveCommand undoes that.
+	SMARTCommand       string `json:"smartCommand"`
+	SMARTRemoveCommand string `json:"smartRemoveCommand"`
 }
 
 // AgentCode is the response to POST /api/agent/codes: the commands that

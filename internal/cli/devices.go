@@ -226,6 +226,9 @@ func runDeviceShow(c *Call) error {
 			for _, a := range m.Arrays {
 				v.Field(arrayField(a))
 			}
+			for _, o := range m.Health {
+				v.Field("Drive "+o.Name, driveLabel(o))
+			}
 			for _, o := range m.Drives {
 				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
 			}
@@ -336,6 +339,17 @@ func arrayField(a api.DiskArray) (name, value string) {
 		is = append(is, a.Detail)
 	}
 	return name, strings.Join(is, ", ")
+}
+
+// driveLabel sums up how healthy a drive is.
+func driveLabel(d api.DriveHealth) string {
+	var is []string
+	for _, s := range []string{string(d.State), d.Model, d.Detail} {
+		if s != "" {
+			is = append(is, s)
+		}
+	}
+	return strings.Join(is, ", ")
 }
 
 // gpuLabel sums up what a GPU says it's doing.
