@@ -13,9 +13,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"regexp"
@@ -57,18 +59,21 @@ func run(in, out string) error {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("read LiteLLM's list: %w", err)
 	}
-	last, err := os.ReadFile(out) //nolint:gosec // G304: a path someone gave to a command they run.
-	if err != nil {
-		return err
-	}
-	held, err := pricing.Parse(last)
-	if err != nil {
-		return err
-	}
 	models := resolve(doc)
-	for name, rates := range held.Models {
-		if _, ok := models[name]; !ok {
-			models[name] = rates
+	last, err := os.ReadFile(out) //nolint:gosec // G304: a path someone gave to a command they run.
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		held, err := pricing.Parse(last)
+		if err != nil {
+			return err
+		}
+		for name, rates := range held.Models {
+			if _, ok := models[name]; !ok {
+				models[name] = rates
+			}
 		}
 	}
 	table := pricing.Table{AsOf: time.Now().UTC().Format("2006-01-02"), Models: models}
