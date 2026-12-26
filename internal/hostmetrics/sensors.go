@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The most temperature sensors and fans a Sample has.
@@ -61,6 +62,11 @@ func (r *reader) sensors() (temps []Sensor, fans []Fan, cpu *float64) {
 		if !ok {
 			continue
 		}
+		// Reading the sensors of a GPU that can go to sleep keeps it awake, or
+		// wakes it. gpus has its temperature.
+		if _, gpu := r.gpuAbout(dir + "/device/uevent"); gpu && r.gpuCanSleep(dir+"/device") {
+			continue
+		}
 		chip := r.chipName(dir, driver)
 		first, _ := r.line(dir + "/temp1_label")
 		inputs, _ := fs.Glob(r.sys.FS, dir+"/temp*_input")
@@ -70,13 +76,10 @@ func (r *reader) sensors() (temps []Sensor, fans []Fan, cpu *float64) {
 			if coreLabel.MatchString(label) && strings.HasPrefix(first, "Package id") {
 				continue
 			}
-			milli, ok := r.sensor(input)
-			// A header with nothing on it reads 0, or a number that no part of a
-			// machine has.
-			if !ok || milli == 0 || milli < -40_000 || milli >= 125_000 {
+			t, ok := r.temp(input)
+			if !ok {
 				continue
 			}
-			t := math.Trunc(float64(milli)/100) / 10
 			if chip == "CPU" {
 				hottest := &cpu
 				// Some of AMD's CPUs add an offset to Tctl, for the fans, and
@@ -152,6 +155,17 @@ func (r *reader) chipName(dir, driver string) string {
 	return driver
 }
 
+// temp reads the degrees Celsius in a temperature sensor's input file.
+func (r *reader) temp(input string) (float64, bool) {
+	milli, ok := r.sensor(input)
+	// A header with nothing on it reads 0, or a number that no part of a
+	// machine has.
+	if !ok || milli == 0 || milli < -40_000 || milli >= 125_000 {
+		return 0, false
+	}
+	return math.Trunc(float64(milli)/100) / 10, true
+}
+
 // sensor reads the number in a sensor's input file, unless the chip says that
 // the sensor is broken or missing.
 func (r *reader) sensor(input string) (int64, bool) {
@@ -169,11 +183,51 @@ func (r *reader) sensor(input string) (int64, bool) {
 // line returns the first line of a file, trimmed, and whether there's anything
 // on it.
 func (r *reader) line(name string) (string, bool) {
-	text, err := r.read(name)
-	if err != nil {
+	text, ok := r.device(name)
+	if !ok {
 		return "", false
 	}
 	text, _, _ = strings.Cut(text, "\n")
 	text = strings.TrimSpace(text)
 	return text, text != ""
+}
+
+const (
+	// slowRead is how long a file that can't be read takes to say so, if its
+	// driver is stuck. A file that can be read takes less than a millisecond.
+	slowRead = time.Second
+	// slowWait is how long such a file is left alone. That doubles every time it
+	// happens again, up to slowMaxWait.
+	slowWait    = 30 * time.Second
+	slowMaxWait = 10 * time.Minute
+)
+
+// slowFile is a file that took long to fail.
+type slowFile struct {
+	wait  time.Duration
+	until time.Time
+}
+
+// device reads a file that a driver answers, and reports whether there was
+// anything. It leaves a file alone for a while after it took long to fail: when
+// AMD's driver can't reach the GPU, each read keeps a CPU core busy for seconds.
+// Beszel does the same: see LICENSE-Beszel.
+func (r *reader) device(name string) (string, bool) {
+	start, slow := time.Now(), r.slow[name]
+	if start.Before(slow.until) {
+		return "", false
+	}
+	text, err := r.read(name)
+	if err == nil && text != "" {
+		delete(r.slow, name)
+		return text, true
+	}
+	if now := time.Now(); now.Sub(start) >= slowRead {
+		if r.slow == nil {
+			r.slow = map[string]slowFile{}
+		}
+		wait := min(max(2*slow.wait, slowWait), slowMaxWait)
+		r.slow[name] = slowFile{wait: wait, until: now.Add(wait)}
+	}
+	return "", false
 }

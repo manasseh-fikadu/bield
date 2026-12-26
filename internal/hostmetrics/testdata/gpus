@@ -1,0 +1,55 @@
+usr/share/misc/pci.ids # A list\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t747e  Navi 32 [Radeon RX 7700 XT / 7800 XT]\n\t\t1002 0b36  Not a GPU\n10de  NVIDIA Corporation\n\t1c8d  GP107M [GeForce GTX 1050 Mobile]\n8086  Intel Corporation\n\t0007  82379AB\n# A comment\n\t5917  UHD Graphics 620\n\te20b  Battlemage G21 [Arc B580]\n\t\t1c8d 1c8d  Not this one\nC 03  Display controller
+usr/share/libdrm/amdgpu.ids # A list\n\n1.0.0\n747E,\tC7,\tNot this one\n747E,\tC8,\tAMD Radeon RX 7800 XT\n747E,\tFF,\tAMD Radeon RX 7700 XT
+sys/bus/pci/devices/0000:00:02.0/uevent DRIVER=i915\nPCI_CLASS=30000\nPCI_ID=8086:5917
+sys/bus/pci/devices/0000:00:02.0/power/runtime_status active
+sys/bus/pci/devices/0000:00:02.0/power/control auto
+sys/bus/pci/devices/0000:00:02.0/drm/card1/card1-eDP-1/status connected
+sys/bus/pci/devices/0000:00:02.0/drm/card1/card1-eDP-1/dpms On
+sys/bus/pci/devices/0000:00:02.0/drm/card1/gt/gt0/rc6_residency_ms 1000
+sys/bus/pci/devices/0000:00:1f.6/uevent DRIVER=e1000e\nPCI_CLASS=20000\nPCI_ID=8086:15D7
+sys/bus/pci/devices/0000:01:00.0/uevent DRIVER=nvidia\nPCI_CLASS=30000\nPCI_ID=10DE:2684
+sys/bus/pci/devices/0000:01:00.0/power/runtime_status active
+sys/bus/pci/devices/0000:01:00.0/power/control on
+sys/bus/pci/devices/0000:01:00.1/uevent DRIVER=snd_hda_intel\nPCI_CLASS=40300\nPCI_ID=10DE:22BA
+sys/bus/pci/devices/0000:02:00.0/uevent DRIVER=nouveau\nPCI_CLASS=30200\nPCI_ID=10DE:1C8D
+sys/bus/pci/devices/0000:02:00.0/power/runtime_status active
+sys/bus/pci/devices/0000:02:00.0/power/control on
+sys/bus/pci/devices/0000:02:00.0/hwmon/hwmon6/temp1_input 42000
+sys/bus/pci/devices/0000:03:00.0/uevent DRIVER=amdgpu\nPCI_CLASS=30000\nPCI_ID=1002:747E
+sys/bus/pci/devices/0000:03:00.0/revision 0xc8
+sys/bus/pci/devices/0000:03:00.0/power/runtime_status active
+sys/bus/pci/devices/0000:03:00.0/power/control auto
+sys/bus/pci/devices/0000:03:00.0/drm/card2/card2-DP-1/status connected
+sys/bus/pci/devices/0000:03:00.0/drm/card2/card2-DP-1/dpms On
+sys/bus/pci/devices/0000:03:00.0/gpu_busy_percent 37
+sys/bus/pci/devices/0000:03:00.0/mem_info_vram_used 4294967296
+sys/bus/pci/devices/0000:03:00.0/mem_info_vram_total 17163091968
+sys/bus/pci/devices/0000:03:00.0/hwmon/hwmon2/power1_average 118490000
+sys/bus/pci/devices/0000:03:00.0/hwmon/hwmon2/temp1_input 61500
+sys/bus/pci/devices/0000:03:00.0/hwmon/hwmon2/temp2_input 74000
+sys/bus/pci/devices/0000:04:00.0/uevent DRIVER=amdgpu\nPCI_CLASS=38000\nPCI_ID=1002:747E
+sys/bus/pci/devices/0000:04:00.0/revision 0xc8
+sys/bus/pci/devices/0000:04:00.0/power/runtime_status suspended
+sys/bus/pci/devices/0000:04:00.0/power/control auto
+sys/bus/pci/devices/0000:04:00.0/gpu_busy_percent 99
+sys/bus/pci/devices/0000:04:00.0/mem_info_vram_used 1
+sys/bus/pci/devices/0000:04:00.0/mem_info_vram_total 2
+sys/bus/pci/devices/0000:04:00.0/hwmon/hwmon3/temp1_input 99000
+sys/bus/pci/devices/0000:05:00.0/uevent DRIVER=vfio-pci\nPCI_CLASS=30000\nPCI_ID=10DE:1C8D
+sys/bus/pci/devices/0000:06:00.0/uevent DRIVER=xe\nPCI_CLASS=30000\nPCI_ID=8086:E20B
+sys/bus/pci/devices/0000:06:00.0/power/runtime_status active
+sys/bus/pci/devices/0000:06:00.0/power/control on
+sys/bus/pci/devices/0000:06:00.0/hwmon/hwmon4/temp2_input 48000
+sys/bus/pci/devices/0000:06:00.0/hwmon/hwmon4/energy1_input 1000000000
+sys/bus/pci/devices/0000:06:00.0/hwmon/hwmon4/energy2_input 500000000
+sys/bus/pci/devices/0000:07:00.0/uevent DRIVER=ast\nPCI_CLASS=30000\nPCI_ID=1A03:2000
+proc/200/fd/3 -> /dev/dri/renderD128
+proc/200/fd/4 -> /dev/dri/renderD128
+proc/200/fd/5 -> /home/a/file
+proc/200/fdinfo/3 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t29\ndrm-pdev:\t0000:00:02.0\ndrm-total-system0:\t479716 KiB\ndrm-engine-render:\t1000000000 ns\ndrm-engine-copy:\t0 ns\ndrm-engine-video:\t0 ns\ndrm-engine-capacity-video:\t2
+proc/200/fdinfo/4 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t29\ndrm-pdev:\t0000:00:02.0\ndrm-engine-render:\t1000000000 ns
+proc/200/fdinfo/5 pos:\t0
+proc/300/fd/7 -> /dev/dri/card1
+proc/300/fdinfo/7 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t31\ndrm-pdev:\t0000:00:02.0\ndrm-engine-render:\t500000000 ns\ndrm-engine-video:\t0 ns\ndrm-engine-capacity-video:\t2
+proc/300/fd/8 -> /dev/dri/renderD130
+proc/300/fdinfo/8 pos:\t0\ndrm-driver:\txe\ndrm-client-id:\t12\ndrm-pdev:\t0000:06:00.0\ndrm-cycles-rcs:\t1000\ndrm-total-cycles-rcs:\t100000\ndrm-cycles-vcs:\t500\ndrm-total-cycles-vcs:\t100000\ndrm-engine-capacity-vcs:\t2
