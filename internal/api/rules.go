@@ -141,6 +141,14 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 				Title: arrayLabel(a) + " " + problem + " on " + d.Name, Detail: a.Detail + ".",
 			})
 		}
+		for _, v := range d.Metrics.Health {
+			if problem, sev := driveProblem(v.State); problem != "" && rules.SMART {
+				add(alerts.Condition{
+					Key: "smart:" + d.ID + ":" + v.Name, Source: string(AlertSourceMetrics), DeviceID: d.ID, Severity: sev,
+					Title: "Drive " + v.Name + " " + problem + " on " + d.Name, Detail: v.Detail + ".",
+				})
+			}
+		}
 		if u := d.Metrics.Memory; u != nil && rules.Memory {
 			if pct, ok := percent(u); ok && pct >= t.MemoryWarn {
 				metrics("memory", alerts.Warning, fmt.Sprintf("Memory %.0f%% used on %s", pct, d.Name),
@@ -353,6 +361,8 @@ func ruleOn(r settings.Rules, key string) bool {
 		return r.AgentStopped
 	case "raid":
 		return r.RAID
+	case "smart":
+		return r.SMART
 	case "disk":
 		return r.Disk
 	case "memory":

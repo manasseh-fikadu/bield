@@ -154,6 +154,32 @@ func (m *threadsMachine) loop(t *testing.T, url string) {
 	})
 }
 
+// slowRead makes a read of the threads create the file read and then hang for as long as the file
+// slow exists. Remove slow before the test ends, or the read outlives it.
+func (m *threadsMachine) slowRead(t *testing.T) (slow, read string) {
+	t.Helper()
+	dir := filepath.Dir(m.home)
+	slow, read = filepath.Join(dir, "slow"), filepath.Join(dir, "read")
+	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncase \"$*\" in *lstart*) [ -f '"+slow+"' ] && { : >> '"+read+"'; while [ -f '"+slow+"' ]; do sleep 0.1; done; } ;; esac\ncat '"+m.ps+"'\n")
+	return slow, read
+}
+
+// waitHeartbeats waits for n more heartbeats. How long one takes depends on the machine, so tests
+// that hold a read check that heartbeats come at all, not how many come in a fixed time.
+func (h *threadsHub) waitHeartbeats(t *testing.T, n int) {
+	t.Helper()
+	start, _ := h.counts()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		got, _ := h.counts()
+		if got-start >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("heartbeats during a slow read = %d, want %d", got-start, n)
+		}
+	}
+}
+
 func (m *threadsMachine) state() string {
 	return filepath.Join(filepath.Dir(m.home), "state", "threads")
 }
@@ -350,9 +376,9 @@ func TestThreadsOnce_notOnTailnet(t *testing.T) {
 
 // heartbeat151 is a 1.5.1 heartbeat's bytes with each value but the version made a placeholder:
 // S a string, N a number or null, D the other disks, I the drives, T the temperature sensors, F the
-// fans, G the GPUs, M the RAID arrays, Z the ZFS pools, B the battery and U the usage, which differ from one machine and moment to the next. The
-// disks, drives, sensors, fans, GPUs, RAID arrays and ZFS pools came in 1.9.0.
-const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"battery":B,"uptime":N,"procs":N},"usage":U}`
+// fans, G the GPUs, M the RAID arrays, Z the ZFS pools, H the health of the drives, B the battery and U the usage, which differ from one machine and moment to the next. The
+// disks, drives, sensors, fans, GPUs, RAID arrays, ZFS pools and health came in 1.9.0.
+const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"smart":H,"battery":B,"uptime":N,"procs":N},"usage":U}`
 
 var (
 	reUsage   = regexp.MustCompile(`,"usage":(null|\{"groups":\[.*\]\})\}$`)
@@ -364,6 +390,7 @@ var (
 	reGPUs    = regexp.MustCompile(`"gpus":\[(\{"name":"(?:[^"\\]|\\.)*"(,"[a-zA-Z]+":(null|true|false|[0-9.-]+))+\},?)*\]`)
 	reMDStat  = regexp.MustCompile(`"mdstat":\[("(?:[^"\\]|\\.)*",?)*\]`)
 	reZFS     = regexp.MustCompile(`"zfs":\[(\{"name":"(?:[^"\\]|\\.)*","state":"[A-Z]+"\},?)*\]`)
+	reSMART   = regexp.MustCompile(`"smart":(null|\{"v":1,"age":[0-9]+,"at":[0-9]+,"drives":\[.*?\]\})`)
 	reString  = regexp.MustCompile(`:"(?:[^"\\]|\\.)*"`)
 	reNumber  = regexp.MustCompile(`([:\[,])(?:null|-?[0-9]+(?:\.[0-9]+)?)`)
 )
@@ -378,6 +405,7 @@ func skeleton(hb []byte) string {
 	s = reGPUs.ReplaceAllString(s, `"gpus":G`)
 	s = reMDStat.ReplaceAllString(s, `"mdstat":M`)
 	s = reZFS.ReplaceAllString(s, `"zfs":Z`)
+	s = reSMART.ReplaceAllString(s, `"smart":H`)
 	s = reString.ReplaceAllStringFunc(s, func(v string) string {
 		if v == `:"1.9.0"` {
 			return v
@@ -471,11 +499,12 @@ func TestThreads_heartbeatNotLate(t *testing.T) {
 		t.Skip("the heartbeat reads the machine's metrics from /proc, so it runs on Linux only")
 	}
 	m := newThreadsMachine(t)
-	read := filepath.Join(filepath.Dir(m.home), "read")
-	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncase \"$*\" in *lstart*) : >> '"+read+"'; sleep 8 ;; esac\ncat '"+m.ps+"'\n")
+	slow, read := m.slowRead(t)
+	writeFile(t, slow, "")
 	hub, url := newThreadsHub(t)
 	hub.set(func(h *threadsHub) { h.watch = true })
 	m.loop(t, url)
+	t.Cleanup(func() { _ = os.Remove(slow) })
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if _, err := os.Stat(read); err == nil {
 			break
@@ -484,12 +513,9 @@ func TestThreads_heartbeatNotLate(t *testing.T) {
 	if _, err := os.Stat(read); err != nil {
 		t.Fatalf("the threads were never read: %v", err)
 	}
-	start, _ := hub.counts()
-	time.Sleep(6 * time.Second)
-	// A heartbeat takes about 2 s here (a 1 s CPU sample, then INTERVAL); one that waited for
-	// the read would take 8.
-	if n, reports := hub.counts(); n-start < 2 || reports != 0 {
-		t.Errorf("heartbeats while the threads were read = %d, reports = %d; want 2 or more, and none", n-start, reports)
+	hub.waitHeartbeats(t, 2)
+	if _, reports := hub.counts(); reports != 0 {
+		t.Errorf("reports while the threads were read = %d, want none", reports)
 	}
 }
 
@@ -547,12 +573,11 @@ func TestThreads_watchOffNotLate(t *testing.T) {
 		t.Skip("the heartbeat reads the machine's metrics from /proc, so it runs on Linux only")
 	}
 	m := newThreadsMachine(t)
-	dir := filepath.Dir(m.home)
-	slow, read := filepath.Join(dir, "slow"), filepath.Join(dir, "read")
-	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncase \"$*\" in *lstart*) [ -f '"+slow+"' ] && { : >> '"+read+"'; sleep 10; } ;; esac\ncat '"+m.ps+"'\n")
+	slow, read := m.slowRead(t)
 	hub, url := newThreadsHub(t)
 	hub.set(func(h *threadsHub) { h.watch = true })
 	m.loop(t, url)
+	t.Cleanup(func() { _ = os.Remove(slow) })
 	for deadline := time.Now().Add(30 * time.Second); m.beat(t) == nil; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("timed out waiting for the threads to be read")
@@ -571,12 +596,10 @@ func TestThreads_watchOffNotLate(t *testing.T) {
 		}
 	}
 	hub.set(func(h *threadsHub) { h.watch = false })
-	start, _ := hub.counts()
-	time.Sleep(6 * time.Second)
-	// A heartbeat takes about 2 s here; one that waited for the round would wait for the rest of
-	// the 10 s read.
-	if n, _ := hub.counts(); n-start < 2 {
-		t.Errorf("heartbeats after watch went off during a slow read = %d, want 2 or more", n-start)
+	// The first tells the agent that watch is off, and the second shows it didn't wait for the round.
+	hub.waitHeartbeats(t, 2)
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
 	}
 
 	lock := filepath.Join(m.state(), "lock")

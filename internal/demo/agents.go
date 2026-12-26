@@ -154,6 +154,10 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 		pools = append(pools, map[string]any{"name": name, "state": "ONLINE"})
 	}
 	metrics["disks"], metrics["drives"], metrics["mdstat"], metrics["zfs"] = disks, drives, m.mdstat, pools
+	if m.health != "" {
+		at := now.Add(-20 * time.Minute).Unix()
+		metrics["smart"] = json.RawMessage(fmt.Sprintf(`{"v":1,"at":%d,"drives":[%s]}`, now.Unix(), fmt.Sprintf(m.health, at)))
+	}
 	if s.Swap != nil {
 		metrics["swapUsed"], metrics["swapTotal"] = s.Swap.Used, s.Swap.Total
 	}

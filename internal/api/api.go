@@ -328,6 +328,7 @@ func (h *handler) routes(rt *router) {
 	// that says why.
 	rt.read("GET /api/agent/install/{code}", anyone, h.installScript)
 	rt.read("GET /api/agent/uninstall.sh", anyone, h.uninstallScript)
+	rt.read("GET /api/agent/smart.sh", anyone, h.smartScript)
 	rt.read("GET /api/agent/windows/install/{code}", anyone, h.windowsInstallScript)
 	rt.read("GET /api/agent/windows/uninstall", anyone, h.windowsUninstallScript)
 	rt.enroll("POST /api/agent/enroll", h.enroll)

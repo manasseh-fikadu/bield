@@ -313,6 +313,12 @@ func (h *handler) uninstallScript(w http.ResponseWriter, _ *http.Request) {
 	writeScript(w, agent.Uninstall())
 }
 
+// smartScript answers GET /api/agent/smart.sh with the script that has root
+// read the health of a Linux machine's drives once an hour.
+func (h *handler) smartScript(w http.ResponseWriter, _ *http.Request) {
+	writeScript(w, agent.InstallSMART())
+}
+
 // windowsUninstallScript answers GET /api/agent/windows/uninstall with the
 // PowerShell script that removes the agent from Windows.
 func (h *handler) windowsUninstallScript(w http.ResponseWriter, _ *http.Request) {
@@ -399,6 +405,8 @@ func (h *handler) agentSetup(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, r, http.StatusOK, AgentSetup{
 		Version:                 agent.Version,
 		UninstallCommand:        "curl -fsSL " + shellWord(h.agentURL(r)+"/api/agent/uninstall.sh") + " | bash",
+		SMARTCommand:            "curl -fsSL " + shellWord(h.agentURL(r)+"/api/agent/smart.sh") + " | sudo bash",
+		SMARTRemoveCommand:      "curl -fsSL " + shellWord(h.agentURL(r)+"/api/agent/smart.sh") + " | sudo bash -s -- --remove",
 		WindowsUninstallCommand: agent.WindowsCommand(h.agentURL(r) + "/api/agent/windows/uninstall"),
 	})
 }

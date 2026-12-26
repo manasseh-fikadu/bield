@@ -172,6 +172,8 @@ type Rules struct {
 	// RAID alerts when a device's RAID array or ZFS pool loses a drive or
 	// stops working.
 	RAID bool `json:"raid"`
+	// SMART alerts when a device's drive starts to fail, or is worn out.
+	SMART bool `json:"smart"`
 	// Disk, Memory and CPU alert when a device passes its threshold.
 	Disk   bool `json:"disk"`
 	Memory bool `json:"memory"`
@@ -391,7 +393,7 @@ func Defaults() Settings {
 			CheckFailures:    2,
 		},
 		Rules: Rules{
-			Offline: true, Relayed: true, KeyExpiry: true, AgentStopped: true, RAID: true, Disk: true, Memory: true, CPU: true,
+			Offline: true, Relayed: true, KeyExpiry: true, AgentStopped: true, RAID: true, SMART: true, Disk: true, Memory: true, CPU: true,
 			Checks: true, Containers: true, Units: true, Collectors: true, AIBudget: true, ThreadWaiting: true,
 		},
 		// ssh.service is sshd.service on some systems. Bield leaves out the
