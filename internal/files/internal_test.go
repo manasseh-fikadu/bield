@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 func TestAbs(t *testing.T) {
@@ -228,5 +230,37 @@ func TestErrors(t *testing.T) {
 	err := errorf(http.StatusNotFound, "%s doesn't exist", "/x")
 	if err.Error() != "/x doesn't exist" || err.Status != 404 {
 		t.Errorf("errorf = %+v", err)
+	}
+}
+
+func TestSpaceOf(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		vfs  sftp.StatVFS
+		want Space
+	}{
+		{
+			"the blocks kept for root aren't in the total",
+			sftp.StatVFS{Frsize: 4096, Blocks: 1000, Bfree: 400, Bavail: 350},
+			Space{Free: 350 * 4096, Total: 950 * 4096},
+		},
+		{
+			"nothing kept for root",
+			sftp.StatVFS{Frsize: 512, Blocks: 1000, Bfree: 400, Bavail: 400},
+			Space{Free: 400 * 512, Total: 1000 * 512},
+		},
+		{
+			"more free than there is",
+			sftp.StatVFS{Frsize: 1, Blocks: 10, Bfree: 20, Bavail: 10},
+			Space{Free: 10, Total: 10},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := *spaceOf(&tt.vfs); got != tt.want {
+				t.Errorf("spaceOf(%+v) = %+v, want %+v", tt.vfs, got, tt.want)
+			}
+		})
 	}
 }

@@ -401,9 +401,16 @@ func (r *Remote) List(p string) (Listing, error) {
 	}
 	parallel(links, 16, func(_ int, i int) { r.resolveLink(&out.Entries[i]) })
 	if vfs, err := r.sftp.StatVFS(full); err == nil {
-		out.Space = &Space{Free: vfs.Bavail * vfs.Frsize, Total: vfs.Blocks * vfs.Frsize}
+		out.Space = spaceOf(vfs)
 	}
 	return out, nil
+}
+
+// spaceOf leaves the blocks only root may fill out of the total, as df and the
+// disk on a device's page do, so all of them say the same.
+func spaceOf(vfs *sftp.StatVFS) *Space {
+	used := vfs.Blocks - min(vfs.Bfree, vfs.Blocks)
+	return &Space{Free: vfs.Bavail * vfs.Frsize, Total: (used + vfs.Bavail) * vfs.Frsize}
 }
 
 // Exists returns which of names are in dir. A name can be a relative path,
