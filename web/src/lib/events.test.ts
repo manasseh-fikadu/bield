@@ -71,6 +71,22 @@ describe('eventDays', () => {
 			rows: 1
 		},
 		{
+			name: 'a key that expires sooner',
+			events: [
+				event(1, 'alert', 'Tailscale key of NAS expires in 23h'),
+				event(30, 'alert', 'Tailscale key of NAS expires in 1 day')
+			],
+			rows: 1
+		},
+		{
+			name: 'two disks whose names have numbers',
+			events: [
+				event(1, 'alert', 'Disk /mnt/disk1 91% full on NAS'),
+				event(2, 'alert', 'Disk /mnt/disk2 91% full on NAS')
+			],
+			rows: 2
+		},
+		{
 			name: 'the same on two machines',
 			events: [
 				event(1, 'device', 'NAS went offline'),

@@ -42,8 +42,14 @@ function subject(e: Event): string | null {
 	if (/^(The agent|Agent) on .+ (stopped reporting|is reporting again)$/.test(text)) {
 		return `agent:${on}`;
 	}
+	if (e.kind !== 'alert') {
+		return null;
+	}
 	// A disk that was 91% full when its alert opened can be 88% full when it resolves.
-	return e.kind === 'alert' ? `alert:${on}:${text.replace(/\d+/g, '#')}` : null;
+	const title = text
+		.replace(/ \d+% full on /, ' full on ')
+		.replace(/ expires in \d+ ?\w+$/, ' expires');
+	return `alert:${on}:${title}`;
 }
 
 function startOfDay(at: string): number {
