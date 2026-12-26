@@ -253,7 +253,7 @@ func (s *Service) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cfg.Role(g.Subject, g.Claims) == "" {
-		failure(w, ErrDenied)
+		http.Error(w, ErrDenied.Error()+"\n\nYou have no role in Bield yet. Send your subject ID to an admin, who can give you one:\n"+g.Subject, http.StatusForbidden)
 		return
 	}
 	g.Created = s.now()

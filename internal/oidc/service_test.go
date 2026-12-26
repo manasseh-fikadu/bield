@@ -147,6 +147,9 @@ func TestProvider(t *testing.T) {
 			if rec.Code != expected {
 				t.Fatalf("callback %s got %d, want %d", code, rec.Code, expected)
 			}
+			if named := strings.HasSuffix(rec.Body.String(), "\nperson\n"); named != (expected == http.StatusForbidden) {
+				t.Fatalf("callback %s with %d: %q", code, rec.Code, rec.Body)
+			}
 			return rec
 		}
 		submit(http.StatusBadRequest)
@@ -231,6 +234,13 @@ func TestProvider(t *testing.T) {
 	now = now.Add(cfg.SessionTTL)
 	if _, err := s.Authenticate(req); !errors.Is(err, ErrLoginRequired) || len(store) != 0 {
 		t.Fatal("absolute expiry")
+	}
+	cfg.DefaultRole, cfg.AdminGroups = "deny", nil
+	now = time.Now()
+	s = start()
+	signin("ok", http.StatusForbidden)
+	if len(store) != 0 {
+		t.Fatal("session without a role")
 	}
 }
 
