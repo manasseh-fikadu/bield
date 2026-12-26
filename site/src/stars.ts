@@ -28,13 +28,13 @@ export async function readStars(repo: string, token = '', get: Fetch = fetch): P
  * Brings the star counts in the page up to date. They hold the count from when the site was built,
  * which stays if GitHub can't be reached or has had its 60 requests an hour from this address.
  */
-export async function liveStars() {
-	const shown = document.querySelectorAll<HTMLElement>('[data-stars]');
+export async function liveStars(page: ParentNode = document, get: Fetch = fetch) {
+	const shown = page.querySelectorAll<HTMLElement>('[data-stars]');
 	if (shown.length === 0) {
 		return;
 	}
 	try {
-		const stars = short(await readStars(repo));
+		const stars = short(await readStars(repo, '', get));
 		for (const el of shown) {
 			el.textContent = stars;
 		}
