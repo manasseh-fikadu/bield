@@ -1,6 +1,6 @@
 <!--
-	A check in the Checks page's list: its state, its latest results as bars,
-	its latest latency and its uptime. Admins get a menu to run, change, pause
+	A check in the Checks page's list: its state, its last 24 hours as bars,
+	its uptime over them and its latest latency. Admins get a menu to run, change, pause
 	or delete it.
 -->
 <script lang="ts">
@@ -14,10 +14,10 @@
 	import { resolve } from '$app/paths';
 	import AdminOnly from '#lib/AdminOnly.svelte';
 	import { putCheck } from '#lib/api/client.js';
-	import type { Check, CheckResult } from '#lib/api/types.js';
-	import UptimeBars from '#lib/charts/UptimeBars.svelte';
+	import type { Check } from '#lib/api/types.js';
 	import { checkStatus, inputOf, kindLabels, stateLabels, targetOf } from '#lib/checks.js';
 	import { runCheckNow } from './run.js';
+	import UptimeDay from './UptimeDay.svelte';
 	import { ago, latency, percent } from '#lib/format.js';
 	import { statusMeta } from '#lib/status.js';
 	import Badge from '#lib/ui/Badge.svelte';
@@ -29,8 +29,6 @@
 
 	interface Props {
 		check: Check;
-		/** The check's latest results, oldest first. */
-		recent: CheckResult[];
 		/** The hub's time, in Unix milliseconds, for "5m ago". */
 		now: number;
 		onopen: () => void;
@@ -38,7 +36,7 @@
 		ondelete: () => void;
 	}
 
-	let { check, recent, now, onopen, onedit, ondelete }: Props = $props();
+	let { check, now, onopen, onedit, ondelete }: Props = $props();
 
 	let busy = $state(false);
 
@@ -82,7 +80,15 @@
 			<span class="block truncate font-mono text-[11.5px] text-fg-subtle">{targetOf(check)}</span>
 		</span>
 	</button>
-	<UptimeBars results={recent} class="hidden w-56 sm:flex" />
+	<div class="hidden items-center gap-3 sm:flex">
+		<UptimeDay checkId={check.id} class="w-56" />
+		<div class="w-14 text-right">
+			<div class={['num text-[13px]', (check.uptime ?? 100) < 100 ? 'text-amber-fg' : 'text-fg']}>
+				{percent(check.uptime, 1)}
+			</div>
+			<div class="text-[11px] text-fg-faint">24h</div>
+		</div>
+	</div>
 	<div class="ml-auto flex items-center gap-4">
 		<div class="w-24 text-right whitespace-nowrap">
 			<div class={['num text-[13px]', check.state === 'passing' ? 'text-fg' : meta.text]}>
@@ -92,7 +98,7 @@
 				{last ? ago(last.at, now) : check.stateReason}
 			</div>
 		</div>
-		<div class="w-14 text-right">
+		<div class="w-14 text-right sm:hidden">
 			<div class="num text-[13px] text-fg">{percent(check.uptime, 1)}</div>
 			<div class="text-[11px] text-fg-faint">24h</div>
 		</div>

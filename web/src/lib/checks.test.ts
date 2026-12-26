@@ -8,6 +8,7 @@ import {
 	matches,
 	parseFilter,
 	recentCount,
+	uptimeBars,
 	type CheckFilter
 } from './checks.js';
 
@@ -125,5 +126,28 @@ describe('addLatest', () => {
 		expect(got.api).toHaveLength(recentCount);
 		expect(got.api[0]).toEqual(result(1));
 		expect(got.api.at(-1)).toEqual(result(recentCount));
+	});
+});
+
+describe('uptimeBars', () => {
+	const points = [
+		{ ts: 0, v: 100 },
+		{ ts: 10, v: 0 },
+		{ ts: 25, v: 100 },
+		{ ts: 60, v: null },
+		{ ts: 80, v: 40 }
+	];
+
+	test('averages each part, and leaves out the ones with no results', () => {
+		expect(uptimeBars(0, 80, points, 4)).toEqual([
+			{ from: 0, to: 20, uptime: 50 },
+			{ from: 20, to: 40, uptime: 100 },
+			{ from: 40, to: 60, uptime: null },
+			{ from: 60, to: 80, uptime: 40 }
+		]);
+	});
+
+	test('no results leave every bar blank', () => {
+		expect(uptimeBars(0, 80, [], 2).map((b) => b.uptime)).toEqual([null, null]);
 	});
 });

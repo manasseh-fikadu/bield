@@ -25,7 +25,7 @@
 	// A check that was just deleted is gone from the list while it can still be undone.
 	const checks = $derived((live.snapshot?.checks ?? []).filter((c) => !isHidden(`check:${c.id}`)));
 
-	// The latest results of each check, for its bars: loaded when the page
+	// The latest results of each check, for its dialog: loaded when the page
 	// opens, and again after the stream reconnects, since results came while
 	// it was down. Each snapshot adds the newest.
 	const recent = new RecentResults();
@@ -163,7 +163,6 @@
 					{#each g.checks as c (c.id)}
 						<CheckRow
 							check={c}
-							recent={recent.byId[c.id] ?? []}
 							{now}
 							onopen={() => setParam('check', c.id)}
 							onedit={() => edit(c)}

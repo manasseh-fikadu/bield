@@ -6,7 +6,8 @@ import type {
 	CheckKind,
 	CheckResult,
 	CheckState,
-	HealthLabel
+	HealthLabel,
+	Point
 } from './api/types.js';
 import type { Status } from './status.js';
 
@@ -116,6 +117,32 @@ export function addLatest(byId: ResultsByCheck, checks: Check[]): ResultsByCheck
 		out[c.id] = [...list.slice(-(recentCount - 1)), last];
 	}
 	return out;
+}
+
+/** One bar of a check's uptime. */
+export interface UptimeBar {
+	/** When it starts and ends, in Unix milliseconds. */
+	from: number;
+	to: number;
+	/** The percent of its results that passed, or null if there are none. */
+	uptime: number | null;
+}
+
+/** A time from `from` to `to` as `count` bars, each with the average of its uptime points. */
+export function uptimeBars(from: number, to: number, points: Point[], count: number): UptimeBar[] {
+	const length = (to - from) / count;
+	return Array.from({ length: count }, (_, i) => {
+		const start = from + i * length;
+		const end = start + length;
+		const inside = points.flatMap((p) =>
+			p.v !== null && p.ts >= start && (p.ts < end || (i === count - 1 && p.ts <= end)) ? [p.v] : []
+		);
+		return {
+			from: start,
+			to: end,
+			uptime: inside.length ? inside.reduce((n, v) => n + v, 0) / inside.length : null
+		};
+	});
 }
 
 /** What a check probes: its whole target for admins, and the part that holds no secret for viewers. */
