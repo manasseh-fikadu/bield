@@ -17,8 +17,10 @@ builds:
     binary: bield
     # ui embeds the web app. ts_omit_debugeventbus leaves out a debug page of
     # Tailscale's that Bield never serves, and html/template with it, which
-    # makes the binary 7 MB bigger.
-    tags: [ui, ts_omit_debugeventbus]
+    # makes the binary 7 MB bigger. The rest leave out what Bield's own node on
+    # the tailnet never does, another 0.6 MB: set the machine's DNS, share
+    # folders, and be or use an exit node or an app connector.
+    tags: [ui, ts_omit_debugeventbus, ts_omit_dbus, ts_omit_networkmanager, ts_omit_resolved, ts_omit_drive, ts_omit_appconnectors, ts_omit_exitnodehealth, ts_omit_useexitnode, ts_omit_advertiseexitnode]
     flags: [-trimpath]
     # The same stamp the Makefile makes, such as v0.1.0.
     ldflags: ["-s -w -X main.version=v{{ .Version }}"]
