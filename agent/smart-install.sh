@@ -16,6 +16,8 @@ systemctl show-environment >/dev/null 2>&1 || { echo "Couldn't reach systemd, wh
 
 if [ "${1:-}" = --remove ]; then
   systemctl disable --now "$NAME.timer" 2>/dev/null || true
+  # It may be reading the drives now, and would write its report after this.
+  systemctl stop "$NAME.service" 2>/dev/null || true
   rm -f "$UNIT.timer" "$UNIT.service" "$BIN" "$STATE/report.json" "$STATE/report.json.new"
   rmdir "${BIN%/*}" "$STATE" 2>/dev/null || true
   systemctl daemon-reload
