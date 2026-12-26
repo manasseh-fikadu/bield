@@ -84,6 +84,23 @@ func TestLinuxSensors(t *testing.T) {
 	}
 }
 
+// A sensor and a fan keep their names when the ones before them can't be read.
+func TestLinuxSensors_names(t *testing.T) {
+	t.Parallel()
+	sys := t.TempDir()
+	for _, chip := range []string{"0", "1"} {
+		dir := filepath.Join(sys, "class", "hwmon", "hwmon"+chip)
+		for name, v := range map[string]string{"name": "jc42", "temp1_input": "3" + chip + "000", "fan1_input": "50" + chip} {
+			writeFile(t, filepath.Join(dir, name), v+"\n")
+		}
+	}
+	var got sensorReport
+	runAgentFunc(t, nil, &got, `linux_sensors "$1"; echo 1 > "$1/class/hwmon/hwmon0/temp1_fault"; echo 1 > "$1/class/hwmon/hwmon0/fan1_fault"; `+printSensors, sys)
+	if want := "jc42 2: 31°C\njc42 fan1 2: 501 rpm\n"; got.lines() != want {
+		t.Errorf("sensors =\n%swant\n%s", got.lines(), want)
+	}
+}
+
 func TestLinuxSensors_tdie(t *testing.T) {
 	t.Parallel()
 	sys := t.TempDir()

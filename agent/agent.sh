@@ -330,6 +330,9 @@ linux_sensors() {
       label=$REPLY
       # The package's sensor is as hot as its hottest core.
       case "$first/$label" in "Package id"*"/Core "[0-9]*) continue ;; esac
+      if [ "$label" = Composite ]; then label="" # the drive as a whole
+      elif [ -z "$label" ] && [ "${input##*/}" != temp1_input ]; then label=${input##*/} label=${label%_input}; fi
+      sensor_name temp "$chip${label:+ $label}"
       sensor "$input" || continue
       t=$REPLY
       # A header with nothing on it reads 0, or a number that no part of a machine has.
@@ -341,21 +344,19 @@ linux_sensors() {
           if [ -z "$die" ] || [ "$t" -gt "$die" ]; then die=$t; fi
         elif [ -z "$cpu" ] || [ "$t" -gt "$cpu" ]; then cpu=$t; fi
       fi
-      if [ "$label" = Composite ]; then label="" # the drive as a whole
-      elif [ -z "$label" ] && [ "${input##*/}" != temp1_input ]; then label=${input##*/} label=${label%_input}; fi
-      sensor_name temp "$chip${label:+ $label}"
       [ "$nt" -lt 32 ] || continue
       nt=$((nt + 1))
       sensors="$sensors${sensors:+,}{\"name\":$(json_str "$name"),\"temp\":$(milli "$t")}"
     done
     for input in "$dir"/fan*_input; do
-      sensor "$input" || continue
-      t=$REPLY
-      [ "$t" -ge 0 ] || continue
+      [ -e "$input" ] || continue
       sys_line "${input%_input}_label"
       label=$REPLY
       if [ -z "$label" ]; then label=${input##*/} label=${label%_input}; fi
       sensor_name fan "$chip $label"
+      sensor "$input" || continue
+      t=$REPLY
+      [ "$t" -ge 0 ] || continue
       case "$FANS_TURNED" in
         *$'\n'"$name"$'\n'*) ;;
         *) [ "$t" -gt 0 ] || continue; FANS_TURNED="$FANS_TURNED$name"$'\n' ;;
@@ -370,7 +371,8 @@ linux_sensors() {
 }
 
 # Sets name to $2 for a sensor of kind $1, with a number if linux_sensors had that name already, such
-# as for the sensors of two memory modules.
+# as for the sensors of two memory modules. It also has to count those that can't be read, or the
+# others would get their names, and their history.
 sensor_name() {
   local n=1
   name=$2

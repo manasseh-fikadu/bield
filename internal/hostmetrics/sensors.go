@@ -47,7 +47,8 @@ func (r *reader) sensors() (temps []Sensor, fans []Fan, cpu *float64) {
 	var die *float64
 	seen := map[string]int{}
 	// unique numbers the later ones of the same name, such as the sensors of
-	// two memory modules.
+	// two memory modules. It also has to count those that can't be read, or the
+	// others would get their names, and their history.
 	unique := func(kind, name string) string {
 		seen[kind+name]++
 		if n := seen[kind+name]; n > 1 {
@@ -70,6 +71,13 @@ func (r *reader) sensors() (temps []Sensor, fans []Fan, cpu *float64) {
 			if coreLabel.MatchString(label) && strings.HasPrefix(first, "Package id") {
 				continue
 			}
+			switch {
+			case label == "Composite":
+				label = "" // the drive as a whole
+			case label == "" && path.Base(input) != "temp1_input":
+				label = strings.TrimSuffix(path.Base(input), "_input")
+			}
+			name := unique("temp ", strings.TrimSpace(chip+" "+label))
 			milli, ok := r.sensor(input)
 			// A header with nothing on it reads 0, or a number that no part of a
 			// machine has.
@@ -88,25 +96,19 @@ func (r *reader) sensors() (temps []Sensor, fans []Fan, cpu *float64) {
 					*hottest = &t
 				}
 			}
-			switch {
-			case label == "Composite":
-				label = "" // the drive as a whole
-			case label == "" && path.Base(input) != "temp1_input":
-				label = strings.TrimSuffix(path.Base(input), "_input")
-			}
-			temps = append(temps, Sensor{Name: unique("temp ", strings.TrimSpace(chip+" "+label)), Temp: t})
+			temps = append(temps, Sensor{Name: name, Temp: t})
 		}
 		inputs, _ = fs.Glob(r.sys.FS, dir+"/fan*_input")
 		for _, input := range inputs {
-			rpm, ok := r.sensor(input)
-			if !ok || rpm < 0 {
-				continue
-			}
 			label, _ := r.line(strings.TrimSuffix(input, "_input") + "_label")
 			if label == "" {
 				label = strings.TrimSuffix(path.Base(input), "_input")
 			}
 			name := unique("fan ", chip+" "+label)
+			rpm, ok := r.sensor(input)
+			if !ok || rpm < 0 {
+				continue
+			}
 			// A header with no fan on it reads 0 too, so a fan counts once it
 			// has turned, and then also when it stops.
 			if rpm > 0 {
