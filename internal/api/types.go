@@ -1160,7 +1160,7 @@ type DriveHealth struct {
 	// 34°C · on for 7.5 years".
 	Detail string `json:"detail,omitempty"`
 	// At is when the drive said so. Bield asks once an hour, but doesn't wake a
-	// drive that's asleep.
+	// drive that's asleep. It's older too if what asks has stopped.
 	At     time.Time `json:"at"`
 	Asleep bool      `json:"asleep,omitempty"`
 	// Temp is in degrees Celsius, and Hours how long it has been on.

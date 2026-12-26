@@ -74,9 +74,9 @@ The Agents page has the command with your Bield's address, under **How it works*
 - Bield doesn't wake a drive that sleeps. It keeps the drive's last answer, and says how old that is.
 - The command installs `/usr/local/lib/bield-smart/smart.sh` and a systemd timer and service named `bield-smart`. The service has no network, can't see home folders, takes nothing from the agent or from Bield, and changes nothing on the drives. It leaves out their serial numbers.
 - A new Bield can bring a new version of the script. Run the command again to update it.
-- To undo it, run the same command with `sudo bash -s -- --remove` at the end in place of `sudo bash`.
+- To undo it, which also takes the card and its alerts away, run the same command with `sudo bash -s -- --remove` at the end in place of `sudo bash`.
 - A virtual machine's drives don't have it, and neither do many USB adapters. Drives behind a hardware RAID controller don't show. It needs systemd, so it doesn't work on systems without it, such as Alpine and Unraid.
-- A report that's over a day old doesn't count, so the card goes away if the timer stops.
+- If the timer stops, the machine's page keeps the last answers and says how old they are, and open alerts stay open. `systemctl status bield-smart.timer` on the machine says whether it runs.
 - The agents for macOS and Windows don't report it.
 
 For the machine Bield runs on, run the command there too. Bield reads the file itself.

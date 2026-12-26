@@ -1706,7 +1706,7 @@ export interface DriveHealth {
   detail?: string;
   /**
    * At is when the drive said so. Bield asks once an hour, but doesn't wake a
-   * drive that's asleep.
+   * drive that's asleep. It's older too if what asks has stopped.
    */
   at: string /* RFC 3339 */;
   asleep?: boolean;

@@ -774,15 +774,17 @@ linux_raid() {
 }
 
 # Reads the health of the machine's drives into smart, from the report that root writes once an hour
-# under $1 if someone set that up (see smart.sh), or null. A report that's over a day old says
-# nothing about now. Root wrote it as JSON on one line, so it goes to the hub as it is.
+# under $1 if someone set that up (see smart.sh), or null. Root wrote it as JSON on one line, so it
+# goes to the hub as it is, with its age in seconds, since the hub's clock can differ. An old one
+# goes too: a drive isn't well again because the timer stopped.
 linux_smart() {
-  local line at
+  local line at age
   smart=null
   [ -r "$1/var/lib/bield-smart/report.json" ] && IFS= read -r line < "$1/var/lib/bield-smart/report.json" || return 0
   case "$line" in '{"v":1,"at":'[0-9]*',"drives":['*']}') ;; *) return 0 ;; esac
   at=${line#*\"at\":} at=${at%%,*}
-  if [ "${#line}" -le 16384 ] && [ $(($(date +%s) - at)) -lt 86400 ]; then smart=$line; fi
+  age=$(($(date +%s) - at))
+  if [ "${#line}" -le 16384 ]; then smart="{\"v\":1,\"age\":$((age > 0 ? age : 0)),${line#*,}"; fi
 }
 
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in

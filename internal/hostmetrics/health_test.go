@@ -24,6 +24,13 @@ func TestParseHealth(t *testing.T) {
 	if d := got[0]; d.Temp != nil || d.Hours != nil || d.Used != nil || d.Spare != nil || d.SpareMin != nil || d.Warning != nil || d.MediaErrors != nil || d.Reallocated != nil || d.Pending != nil || d.Uncorrectable != nil {
 		t.Errorf("a drive with numbers out of range = %+v, want none of them", d)
 	}
+	// An hour and a half has passed since the report, and the drive slept for an hour of it before.
+	if got := hostmetrics.ParseHealth([]byte(`{"v":1,"age":5400,"at":10000,"drives":[{"name":"sda","at":6400,"asleep":true}]}`), now); len(got) != 1 || !got[0].At.Equal(now.Add(-150*time.Minute)) {
+		t.Errorf("a drive in an old report = %+v, want its answer 2.5 hours old", got)
+	}
+	if got := hostmetrics.ParseHealth([]byte(`{"v":1,"age":-9,"at":1,"drives":[{"name":"sda","at":1}]}`), now); len(got) != 1 || !got[0].At.Equal(now) {
+		t.Errorf("a drive in a report from the future = %+v, want it from now", got)
+	}
 	var many []string
 	for i := range 40 {
 		many = append(many, fmt.Sprintf(`{"name":"sd%d"}`, i))
@@ -68,21 +75,18 @@ func TestDriveHealth_State(t *testing.T) {
 
 func TestCollector_health(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct {
-		name string
-		age  time.Duration
-		want int
-	}{{"new", 0, 1}, {"from this morning", 20 * time.Hour, 1}, {"from yesterday", 25 * time.Hour, 0}} {
+	for _, age := range []time.Duration{0, 20 * time.Hour, 30 * 24 * time.Hour, -time.Hour} {
 		sys := newFake()
 		// collect starts there, on the clock of a synctest bubble.
-		at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Add(-tt.age).Unix()
+		at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Add(-age).Unix()
 		report, err := json.Marshal(map[string]any{"v": 1, "at": at, "drives": []any{map[string]any{"name": "sda", "at": at, "passed": true}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		sys.change(map[string]string{"var/lib/bield-smart/report.json": string(report)})
-		if got := collect(t, sys, 1, nil)[0].Sample.Health; len(got) != tt.want {
-			t.Errorf("a report that's %s: drives = %+v, want %d", tt.name, got, tt.want)
+		s := collect(t, sys, 1, nil)[0].Sample
+		if len(s.Health) != 1 || (s.At.Sub(s.Health[0].At)-max(0, age)).Abs() > time.Minute {
+			t.Errorf("drives of a report that's %s old = %+v at %s", age, s.Health, s.At)
 		}
 	}
 	if got := collect(t, newFake(), 1, nil)[0].Sample.Health; len(got) != 0 {

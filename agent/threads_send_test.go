@@ -364,7 +364,7 @@ var (
 	reGPUs    = regexp.MustCompile(`"gpus":\[(\{"name":"(?:[^"\\]|\\.)*"(,"[a-zA-Z]+":(null|true|false|[0-9.-]+))+\},?)*\]`)
 	reMDStat  = regexp.MustCompile(`"mdstat":\[("(?:[^"\\]|\\.)*",?)*\]`)
 	reZFS     = regexp.MustCompile(`"zfs":\[(\{"name":"(?:[^"\\]|\\.)*","state":"[A-Z]+"\},?)*\]`)
-	reSMART   = regexp.MustCompile(`"smart":(null|\{"v":1,"at":[0-9]+,"drives":\[.*?\]\})`)
+	reSMART   = regexp.MustCompile(`"smart":(null|\{"v":1,"age":[0-9]+,"at":[0-9]+,"drives":\[.*?\]\})`)
 	reString  = regexp.MustCompile(`:"(?:[^"\\]|\\.)*"`)
 	reNumber  = regexp.MustCompile(`([:\[,])(?:null|-?[0-9]+(?:\.[0-9]+)?)`)
 )

@@ -431,6 +431,10 @@ func TestFeed_driveHealth(t *testing.T) {
 		if beat(drives); len(feed.Latest().Alerts) != 5 {
 			t.Errorf("with the rule on again, alerts = %q, want 5", alertSummary(feed.Latest().Alerts))
 		}
+		// The timer stopped, so nobody knows whether the drives are well again.
+		if d = beat(drives + `],"age":432000,"more":[`); len(feed.Latest().Alerts) != 5 || strings.Contains(d.Metrics.Health[0].Detail, "°C") {
+			t.Errorf("with a report from 5 days ago, alerts = %q and the first drive is %q, want 5 and no temperature", alertSummary(feed.Latest().Alerts), d.Metrics.Health[0].Detail)
+		}
 		if d = beat(`{"name":"sda","at":7200,"passed":true}`); len(feed.Latest().Alerts) != 0 || d.Status != api.StatusOnline {
 			t.Errorf("with a new drive, alerts = %q and the status is %s, %q, want none and online", alertSummary(feed.Latest().Alerts), d.Status, d.StatusReason)
 		}

@@ -22,7 +22,7 @@
 	import { levelText, limitsOf } from '#lib/device.js';
 	import { arrayKind, arrayState } from '#lib/devices/arrays.js';
 	import { busiest, gpuText } from '#lib/devices/gpus.js';
-	import { driveState } from '#lib/devices/health.js';
+	import { driveAsOf, driveState } from '#lib/devices/health.js';
 	import { featuresOf } from '#lib/features.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
@@ -603,7 +603,7 @@
 								</span>
 							</p>
 							<p class="mt-0.5 pl-4 text-[12.5px] leading-4.5 break-words text-fg-subtle">
-								{[d.detail, d.asleep ? `as of ${ago(d.at, now)}` : ''].filter(Boolean).join(', ')}
+								{[d.detail, driveAsOf(d, now)].filter(Boolean).join(', ')}
 							</p>
 						</li>
 					{/each}

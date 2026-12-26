@@ -239,30 +239,43 @@ func TestLinuxSMART(t *testing.T) {
 	var got json.RawMessage
 	runAgentFunc(t, nil, &got, send, root)
 	now := time.Now()
-	if d := hostmetrics.ParseHealth(got, now); len(d) != 1 || d[0].Name != "sda" || d[0].State() != hostmetrics.DriveUnreadable || !d[0].At.Equal(now) {
+	if d := hostmetrics.ParseHealth(got, now); len(d) != 1 || d[0].Name != "sda" || d[0].State() != hostmetrics.DriveUnreadable || now.Sub(d[0].At) > time.Minute {
 		t.Errorf("the hub reads %+v in %s", d, got)
 	}
 
 	at := func(ago time.Duration, drives string) string {
 		return fmt.Sprintf(`{"v":1,"at":%d,"drives":[%s]}`, now.Add(-ago).Unix(), drives) + "\n"
 	}
+	const drive = `{"name":"sda","at":1,"passed":false}`
 	for _, tt := range []struct {
 		name, report string
-		want         bool
+		sent         bool
+		age          time.Duration
 	}{
-		{"without drives", at(0, ""), true},
-		{"from this morning", at(20*time.Hour, ""), true},
-		{"from yesterday", at(25*time.Hour, ""), false},
-		{"cut short", strings.TrimSuffix(at(0, `{"name":"sda"`), "]}\n"), false},
-		{"too long", at(0, strings.Repeat(" ", 20_000)), false},
-		{"empty", "", false},
-		{"of something else", "[]\n", false},
+		{"without drives", at(0, ""), true, 0},
+		{"from this morning", at(5*time.Hour, drive), true, 5 * time.Hour},
+		{"from last month", at(30*24*time.Hour, drive), true, 30 * 24 * time.Hour},
+		{"from tomorrow, by a clock that was wrong", at(-24*time.Hour, drive), true, 0},
+		{"cut short", strings.TrimSuffix(at(0, `{"name":"sda"`), "]}\n"), false, 0},
+		{"too long", at(0, strings.Repeat(" ", 20_000)), false, 0},
+		{"empty", "", false, 0},
+		{"of something else", "[]\n", false, 0},
 	} {
 		writeFile(t, report, tt.report)
 		got = nil
 		runAgentFunc(t, nil, &got, send, root)
-		if want := strings.TrimSpace(tt.report); tt.want && string(got) != want || !tt.want && string(got) != "null" {
-			t.Errorf("a report %s: sent %.80s", tt.name, got)
+		if !tt.sent {
+			if string(got) != "null" {
+				t.Errorf("a report %s: sent %.80s, want null", tt.name, got)
+			}
+			continue
+		}
+		var sent struct {
+			Age    int64
+			Drives json.RawMessage
+		}
+		if err := json.Unmarshal(got, &sent); err != nil || (time.Duration(sent.Age)*time.Second-tt.age).Abs() > time.Minute || !strings.Contains(tt.report, string(sent.Drives)) {
+			t.Errorf("a report %s: sent %s, want it with its age", tt.name, got)
 		}
 	}
 	runAgentFunc(t, nil, &got, send, t.TempDir())

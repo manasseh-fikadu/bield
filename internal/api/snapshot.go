@@ -438,7 +438,7 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	}
 	for _, v := range s.Health {
 		m.Health = append(m.Health, DriveHealth{
-			Name: v.Name, Model: v.Model, State: DriveState(v.State()), Detail: driveDetail(v), At: v.At, Asleep: v.Asleep,
+			Name: v.Name, Model: v.Model, State: DriveState(v.State()), Detail: driveDetail(v, s.At), At: v.At, Asleep: v.Asleep,
 			Temp: v.Temp, Hours: v.Hours, Used: v.Used, Spare: v.Spare,
 			Reallocated: v.Reallocated, Pending: v.Pending, Uncorrectable: v.Uncorrectable, MediaErrors: v.MediaErrors,
 		})

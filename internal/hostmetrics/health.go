@@ -11,10 +11,7 @@ const (
 	// smartReport is where agent/smart.sh, which root runs once an hour, writes
 	// the health of the machine's drives.
 	smartReport = "var/lib/bield-smart/report.json"
-	// smartKeep is how old that report can be and still say something about
-	// now. The agent goes by the same.
-	smartKeep = 24 * time.Hour
-	maxHealth = 32
+	maxHealth   = 32
 
 	// nvmeHot is the flag of an NVMe drive's critical warnings that says it's
 	// too hot, or too cold. The others say it's failing.
@@ -102,19 +99,21 @@ func (r *reader) health(now time.Time) []DriveHealth {
 	var report struct {
 		At int64 `json:"at"`
 	}
-	if json.Unmarshal([]byte(text), &report) != nil || now.Sub(time.Unix(report.At, 0)) >= smartKeep {
+	if json.Unmarshal([]byte(text), &report) != nil {
 		return nil
 	}
-	return ParseHealth([]byte(text), now)
+	return ParseHealth([]byte(text), now.Add(-max(0, now.Sub(time.Unix(report.At, 0)))))
 }
 
 // ParseHealth returns the drives in a report of agent/smart.sh, by name. The
-// machine's clock can be wrong, so the times are as long before now as they are
-// before the report.
+// machine's clock can differ from this one, so an agent adds the report's age,
+// and the drives' times are as long before now as that and what they are before
+// the report.
 func ParseHealth(report []byte, now time.Time) []DriveHealth {
 	var got struct {
 		V      int   `json:"v"`
 		At     int64 `json:"at"`
+		Age    int64 `json:"age"`
 		Drives []struct {
 			Name          string   `json:"name"`
 			At            int64    `json:"at"`
@@ -149,7 +148,7 @@ func ParseHealth(report []byte, now time.Time) []DriveHealth {
 			continue
 		}
 		const count, year = 1 << 48, 365 * 24 * 60 * 60
-		age := time.Duration(min(max(0, got.At-d.At), year)) * time.Second
+		age := time.Duration(min(max(0, got.Age), year)+min(max(0, got.At-d.At), year)) * time.Second
 		out = append(out, DriveHealth{
 			Name: d.Name, Model: d.Model, At: now.Add(-age), Asleep: d.Asleep, Passed: d.Passed,
 			Temp: upTo(d.Temp, 200), Hours: upTo(d.Hours, 1_000_000), Used: upTo(d.Used, 1000),

@@ -4,10 +4,15 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 )
+
+// driveFresh is how old a drive's answer can be and still say how warm it is.
+// Bield asks once an hour.
+const driveFresh = 2 * time.Hour
 
 // driveProblem returns what's wrong with a drive in a state, to put after its
 // name, and how bad it is, or "" if nothing is.
@@ -28,7 +33,7 @@ func driveProblem(s DriveState) (string, alerts.Severity) {
 
 // driveDetail says how a drive is in a few words, for DriveHealth.Detail: what's
 // wrong first.
-func driveDetail(d hostmetrics.DriveHealth) string {
+func driveDetail(d hostmetrics.DriveHealth, now time.Time) string {
 	var is []string
 	count := func(v *float64, one, many string) {
 		if v == nil || *v < 1 {
@@ -58,7 +63,7 @@ func driveDetail(d hostmetrics.DriveHealth) string {
 	if d.Used != nil {
 		is = append(is, fmt.Sprintf("%.0f%% of its wear used", *d.Used))
 	}
-	if d.Temp != nil && !d.Asleep {
+	if d.Temp != nil && !d.Asleep && now.Sub(d.At) < driveFresh {
 		is = append(is, fmt.Sprintf("%.0f°C", *d.Temp))
 	}
 	if d.Hours != nil {
