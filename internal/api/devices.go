@@ -220,6 +220,11 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "read a device's history", err)
 		return
 	}
+	gpus, err := h.opts.Store.GPUHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
 	out := DeviceHistory{
 		From: from, To: to, Step: step.Milliseconds(),
 		CPU:     make([]Point, len(metrics)),
@@ -232,6 +237,7 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		Drives:  []DriveHistory{},
 		Sensors: []SensorHistory{},
 		Fans:    []FanHistory{},
+		GPUs:    []GPUHistory{},
 		NetRx:   make([]Point, len(metrics)),
 		NetTx:   make([]Point, len(metrics)),
 		RTT:     make([]Point, 0, len(pings)),
@@ -272,6 +278,14 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		s := &out.Sensors[len(out.Sensors)-1]
 		s.Temp = append(s.Temp, p)
+	}
+	for _, b := range gpus {
+		if n := len(out.GPUs); n == 0 || out.GPUs[n-1].Name != b.GPU {
+			out.GPUs = append(out.GPUs, GPUHistory{Name: b.GPU})
+		}
+		g, ts := &out.GPUs[len(out.GPUs)-1], b.Start.UnixMilli()
+		g.Usage, g.Memory = append(g.Usage, Point{ts, b.Usage}), append(g.Memory, Point{ts, b.Mem})
+		g.Power, g.Temp = append(g.Power, Point{ts, b.Power}), append(g.Temp, Point{ts, b.Temp})
 	}
 	for _, b := range pings {
 		p := Point{TS: b.Start.UnixMilli()}

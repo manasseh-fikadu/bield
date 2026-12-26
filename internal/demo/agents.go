@@ -163,7 +163,15 @@ func (d *Demo) heartbeat(m *machine, now time.Time) []byte {
 	for _, o := range s.Fans {
 		fans = append(fans, map[string]any{"name": o.Name, "rpm": o.RPM})
 	}
-	metrics["sensors"], metrics["fans"] = sensors, fans
+	var gpus []map[string]any
+	for _, o := range s.GPUs {
+		g := map[string]any{"name": o.Name, "usage": o.Usage, "power": o.Power, "temp": o.Temp, "asleep": o.Asleep}
+		if o.Mem != nil {
+			g["memUsed"], g["memTotal"] = o.Mem.Used, o.Mem.Total
+		}
+		gpus = append(gpus, g)
+	}
+	metrics["sensors"], metrics["fans"], metrics["gpus"] = sensors, fans, gpus
 	if m.battery {
 		metrics["battery"] = map[string]any{"pct": r.battery, "charging": r.charging, "onAc": r.charging || r.battery > 95}
 	}

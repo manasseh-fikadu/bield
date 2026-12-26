@@ -50,9 +50,10 @@ type machine struct {
 	disks             []disk   // besides the one that holds /
 	drives            []string // the physical ones, or nil for one with the usual name
 	fans              []string // if a sensor says how fast they turn
-	rx, tx            float64  // bytes per second at a busy time
-	temp              float64  // degrees at rest, or 0 if it has no sensor
-	peak              float64  // the hour (UTC) it is busiest
+	gpus              []gpu
+	rx, tx            float64 // bytes per second at a busy time
+	temp              float64 // degrees at rest, or 0 if it has no sensor
+	peak              float64 // the hour (UTC) it is busiest
 	battery           bool
 	bursty            bool
 	uptime            time.Duration
@@ -82,6 +83,13 @@ type disk struct {
 	mount string
 	gb    float64
 	used  float64
+}
+
+// A gpu is one with gb of its own memory and that draws up to watts, or 0 if it
+// doesn't say.
+type gpu struct {
+	name      string
+	gb, watts float64
 }
 
 // A workload is something that uses a machine's CPU and memory.
@@ -286,6 +294,7 @@ var baseCast = []machine{
 		rx: 800e3, tx: 200e3, temp: 44, peak: 21, uptime: 6 * 24 * time.Hour, rtt: 3 * time.Millisecond, direct: true,
 		endpoint: netip.MustParseAddrPort("192.168.1.12:41641"), joined: 520 * 24 * time.Hour, agent: true, ssh: true, hasDk: true,
 		name: "Desktop", kind: "desktop", bursty: true, disks: []disk{{"/data", 1830, 47}},
+		gpus: []gpu{{"NVIDIA GeForce RTX 4070", 12, 200}, {name: "AMD Radeon Graphics"}},
 		containers: []container{
 			srv("postgres-dev", "postgres:17", "dev", 1, 180, port{5432, 5432, "127.0.0.1"}).healthy().volume("pgdev_data"),
 			srv("redis-dev", "redis:8-alpine", "dev", 0.3, 14, port{6379, 6379, "127.0.0.1"}),

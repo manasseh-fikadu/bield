@@ -1018,6 +1018,8 @@ type Metrics struct {
 	// name. They need agent 1.9.0.
 	Sensors []SensorTemp `json:"sensors,omitempty"`
 	Fans    []FanSpeed   `json:"fans,omitempty"`
+	// GPUs are a Linux machine's GPUs. They need agent 1.9.0.
+	GPUs []GPU `json:"gpus,omitempty"`
 	// Battery is missing if the machine has none.
 	Battery *Battery `json:"battery,omitempty"`
 	// Uptime is how long since the machine booted, in seconds.
@@ -1072,6 +1074,26 @@ type FanSpeed struct {
 	Name string `json:"name"`
 	// RPM is in turns a minute, and 0 if the fan stopped.
 	RPM float64 `json:"rpm"`
+}
+
+// GPU is what one of a machine's GPUs is doing. A field is missing if the GPU or
+// its driver doesn't say.
+type GPU struct {
+	// Name is its maker and model, such as "AMD Radeon RX 7800 XT".
+	Name string `json:"name"`
+	// Usage is the percentage of time it was busy lately. Of an Intel GPU, it
+	// may be only what the agent's own user did.
+	Usage *float64 `json:"usage,omitempty"`
+	// Memory is its own memory, and what an AMD GPU in a CPU may use of the
+	// machine's. Other GPUs that share the machine's have none.
+	Memory *Usage `json:"memory,omitempty"`
+	// Power is what it draws, in watts.
+	Power *float64 `json:"power,omitempty"`
+	// Temp is in degrees Celsius.
+	Temp *float64 `json:"temp,omitempty"`
+	// Asleep is whether the machine turned it off to save power. Bield doesn't
+	// ask it more then, since that would wake it.
+	Asleep bool `json:"asleep,omitempty"`
 }
 
 // DeviceInfo is what a machine is.
@@ -1184,6 +1206,8 @@ type DeviceHistory struct {
 	// the average speeds of its fans, by name.
 	Sensors []SensorHistory `json:"sensors"`
 	Fans    []FanHistory    `json:"fans"`
+	// GPUs are what the device's GPUs did on average, by name.
+	GPUs []GPUHistory `json:"gpus"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`
@@ -1224,6 +1248,19 @@ type FanHistory struct {
 	// Name is as in FanSpeed.
 	Name string  `json:"name"`
 	RPM  []Point `json:"rpm"`
+}
+
+// GPUHistory is what a GPU did, for each step in which the device reported it. A
+// point has no value if the GPU didn't say.
+type GPUHistory struct {
+	// Name is as in GPU.
+	Name string `json:"name"`
+	// Usage and Memory are in percent, Power in watts and Temp in degrees
+	// Celsius.
+	Usage  []Point `json:"usage"`
+	Memory []Point `json:"memory"`
+	Power  []Point `json:"power"`
+	Temp   []Point `json:"temp"`
 }
 
 // Point is a value at a time.

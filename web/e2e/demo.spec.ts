@@ -188,6 +188,37 @@ test('a device page shows its temperature sensors and fans', async ({ page }) =>
 	expect(problems).toEqual([]);
 });
 
+test('a device page and the inference page show its GPUs', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'Desktop').click();
+
+	const main = page.getByRole('main');
+	const card = main.locator('section', { has: page.getByRole('heading', { name: 'GPUs' }) });
+	const nvidia = card.getByRole('listitem').filter({ hasText: 'NVIDIA GeForce RTX 4070' });
+	for (const [label, value] of [
+		['Usage', /^\d+%$/],
+		['Memory', /^\d\.\d GB of 12\.0 GB$/],
+		['Power', /^\d+ W$/],
+		['Temperature', /^\d+°C$/]
+	] as const) {
+		await expect(nvidia.locator('dl > div', { hasText: label }).getByText(value)).toBeVisible();
+	}
+
+	const chart = (title: string, gpu: string) =>
+		main.getByRole('slider', { name: new RegExp(`^${title}, ${gpu}, over`) });
+	for (const title of ['GPU', 'GPU memory', 'GPU power', 'GPU temperature']) {
+		await expect(chart(title, 'NVIDIA GeForce RTX 4070')).toBeVisible();
+	}
+	// The other GPU doesn't say how much memory it has or what it draws.
+	await main.getByLabel('GPU to show', { exact: true }).selectOption('AMD Radeon Graphics');
+	await expect(chart('GPU temperature', 'AMD Radeon Graphics')).toBeVisible();
+	await expect(main.getByRole('slider', { name: /^GPU (memory|power)/ })).toHaveCount(0);
+
+	await page.goto('/inference');
+	await expect(main.getByText(/NVIDIA GeForce RTX 4070: \d+% busy, .* GB free/)).toBeVisible();
+	expect(problems).toEqual([]);
+});
+
 test('the AI usage page adds up what the AI tools used, and a device has a card', async ({
 	page
 }) => {
