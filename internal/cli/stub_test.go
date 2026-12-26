@@ -48,8 +48,11 @@ func newStub(t *testing.T) *stub {
 		reply(w, api.Snapshot{Devices: []api.Device{
 			{ID: "nas1", Name: "NAS", HostName: "nas", DNSName: "nas.example.ts.net", Docker: true,
 				Metrics: &api.Metrics{Disk: &api.Usage{Used: 20 << 30, Total: 100 << 30}, Disks: []api.MountedDisk{{Mount: "/mnt/backup", Used: 61 << 30, Total: 100 << 30}},
-					Drives: []api.DriveIO{{Name: "sda", Read: 2 << 20, Write: 512}}}},
-			{ID: "pi1", Name: "Pi", HostName: "pi", DNSName: "pi.example.ts.net"},
+					Drives:  []api.DriveIO{{Name: "sda", Read: 2 << 20, Write: 512}},
+					Temp:    new(52.5),
+					Sensors: []api.SensorTemp{{Name: "nvme0", Temp: 38.5}}, Fans: []api.FanSpeed{{Name: "nct6798 fan2", RPM: 1180}}}},
+			{ID: "pi1", Name: "Pi", HostName: "pi", DNSName: "pi.example.ts.net",
+				Metrics: &api.Metrics{Temp: new(48.0), Sensors: []api.SensorTemp{{Name: "CPU", Temp: 48}}}},
 		}})
 	})
 	mux.HandleFunc("GET /api/devices/nas1/docker/containers", func(w http.ResponseWriter, _ *http.Request) {
@@ -73,9 +76,11 @@ func newStub(t *testing.T) *stub {
 	}
 	mux.HandleFunc("GET /api/devices/nas1/history", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, api.DeviceHistory{
-			Disk:   []api.Point{{TS: 1, V: new(20.0)}},
-			Disks:  []api.DiskHistory{{Mount: "/mnt/backup", Used: []api.Point{{TS: 1, V: new(59.0)}, {TS: 2, V: new(61.0)}}}},
-			Drives: []api.DriveHistory{{Name: "sda", Read: []api.Point{{TS: 1, V: new(1024.0)}}, Write: []api.Point{{TS: 1, V: new(0.0)}}}},
+			Disk:    []api.Point{{TS: 1, V: new(20.0)}},
+			Disks:   []api.DiskHistory{{Mount: "/mnt/backup", Used: []api.Point{{TS: 1, V: new(59.0)}, {TS: 2, V: new(61.0)}}}},
+			Drives:  []api.DriveHistory{{Name: "sda", Read: []api.Point{{TS: 1, V: new(1024.0)}}, Write: []api.Point{{TS: 1, V: new(0.0)}}}},
+			Sensors: []api.SensorHistory{{Name: "nvme0", Temp: []api.Point{{TS: 1, V: new(38.5)}}}},
+			Fans:    []api.FanHistory{{Name: "nct6798 fan2", RPM: []api.Point{{TS: 1, V: new(0.0)}, {TS: 2, V: new(1200.0)}}}},
 		})
 	})
 	mux.HandleFunc("GET /api/devices/nas1/disk", func(w http.ResponseWriter, _ *http.Request) {
@@ -381,7 +386,7 @@ func TestControl(t *testing.T) {
 	}
 }
 
-func TestDevices_disksAndDrives(t *testing.T) {
+func TestDevices_disksDrivesAndSensors(t *testing.T) {
 	t.Parallel()
 	s := newStub(t)
 	r := s.run(t, "", "devices", "show", "nas")
@@ -396,6 +401,20 @@ func TestDevices_disksAndDrives(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^Read sda +1.0 KiB/s .*\nWritten sda +0 B/s `).MatchString(r.stdout) {
 		t.Errorf("devices history = %q, want what sda read and wrote", r.stdout)
 	}
+	if !regexp.MustCompile(`(?m)^Temperature nvme0 +38.5 °C .*\nFan nct6798 fan2 +1200 rpm +0 rpm +600 rpm +1200 rpm`).MatchString(r.stdout) {
+		t.Errorf("devices history = %q, want nvme0 and the fan", r.stdout)
+	}
+	r = s.run(t, "", "devices", "show", "nas")
+	r.want(t, 0, "Temperature nvme0  38.5 °C", "")
+	// No sensor there says how hot the CPU is, but the kernel does.
+	mainTemp := regexp.MustCompile(`(?m)^Temperature +[0-9.]+ °C`)
+	if got := mainTemp.FindString(r.stdout); !strings.HasSuffix(got, " 52.5 °C") {
+		t.Errorf("devices show = %q, want the main temperature too", r.stdout)
+	}
+	if pi := s.run(t, "", "devices", "show", "pi"); mainTemp.MatchString(pi.stdout) || !strings.Contains(pi.stdout, "Temperature CPU  48.0 °C") {
+		t.Errorf("devices show = %q, want the CPU's temperature once", pi.stdout)
+	}
+	r.want(t, 0, "Fan nct6798 fan2  1180 rpm", "")
 }
 
 func TestDisk(t *testing.T) {

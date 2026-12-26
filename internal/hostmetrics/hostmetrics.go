@@ -1,5 +1,5 @@
 // Package hostmetrics measures the machine Bield runs on: CPU, memory, swap,
-// disks, load, network, temperature and uptime. It reads them from /proc and
+// disks, load, network, temperatures, fans and uptime. It reads them from /proc and
 // /sys, so it only works on Linux. Other machines need the agent.
 package hostmetrics
 
@@ -62,9 +62,12 @@ type Sample struct {
 	// NetRx and NetTx are bytes per second received and sent since the
 	// previous sample, on the interface of the default route.
 	NetRx, NetTx *float64
-	// Temp is the hottest thermal zone, in degrees Celsius. Virtual machines
-	// often have none.
+	// Temp is how hot the CPU is, or the hottest thermal zone if no sensor
+	// says, in degrees Celsius. Virtual machines often have none.
 	Temp *float64
+	// Sensors are the machine's temperature sensors, and Fans its fans, by name.
+	Sensors []Sensor
+	Fans    []Fan
 	// Uptime is how long since the machine booted.
 	Uptime time.Duration
 }
@@ -197,7 +200,9 @@ type reader struct {
 	prevCPU    *cpuTimes
 	prevNet    *netTotals
 	prevDrives map[string]driveTotals
-	recent     CPUWindow
+	// turned is the fans that have turned since Bield started, by name.
+	turned map[string]bool
+	recent CPUWindow
 	// window is how far back CPUSustained averages.
 	window func() time.Duration
 }
@@ -239,7 +244,9 @@ func (r *reader) sample(now time.Time) (Sample, error) {
 	s.Disks = r.disks(s.Disk)
 	s.Drives = r.drives(now)
 	s.NetRx, s.NetTx = r.network(now)
-	s.Temp = r.temperature()
+	if s.Sensors, s.Fans, s.Temp = r.sensors(); s.Temp == nil {
+		s.Temp = r.temperature()
+	}
 	if up, err := r.read("proc/uptime"); err == nil {
 		if f := strings.Fields(up); len(f) > 0 {
 			if secs, err := strconv.ParseFloat(f[0], 64); err == nil {

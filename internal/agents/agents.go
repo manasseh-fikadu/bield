@@ -41,6 +41,7 @@ const (
 	maxProcs   = 1e7
 	maxUptime  = 100 * 365 * 24 * time.Hour
 	maxTempAbs = 1000
+	maxRPM     = 1_000_000
 )
 
 // ErrVersion means a heartbeat isn't in a format Bield knows.
@@ -84,13 +85,17 @@ type metrics struct {
 	Disks disks `json:"disks"`
 	// Drives are what the machine read from and wrote to its physical drives
 	// since it booted. They came with Disks.
-	Drives     drives   `json:"drives"`
-	NetRxTotal number   `json:"netRxTotal"`
-	NetTxTotal number   `json:"netTxTotal"`
-	Temp       number   `json:"temp"`
-	Battery    *battery `json:"battery"`
-	Uptime     number   `json:"uptime"`
-	Procs      number   `json:"procs"`
+	Drives     drives `json:"drives"`
+	NetRxTotal number `json:"netRxTotal"`
+	NetTxTotal number `json:"netTxTotal"`
+	Temp       number `json:"temp"`
+	// Sensors and Fans are a Linux machine's temperature sensors and fans.
+	// They came with Disks.
+	Sensors sensors  `json:"sensors"`
+	Fans    fans     `json:"fans"`
+	Battery *battery `json:"battery"`
+	Uptime  number   `json:"uptime"`
+	Procs   number   `json:"procs"`
 }
 
 type battery struct {
@@ -127,6 +132,38 @@ type drives []drive
 
 func (d *drives) UnmarshalJSON(b []byte) error {
 	var list []drive
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type sensor struct {
+	Name text   `json:"name"`
+	Temp number `json:"temp"`
+}
+
+// sensors is a JSON value that counts only if it's a list of sensors.
+type sensors []sensor
+
+func (d *sensors) UnmarshalJSON(b []byte) error {
+	var list []sensor
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type fan struct {
+	Name text   `json:"name"`
+	RPM  number `json:"rpm"`
+}
+
+// fans is a JSON value that counts only if it's a list of fans.
+type fans []fan
+
+func (d *fans) UnmarshalJSON(b []byte) error {
+	var list []fan
 	if json.Unmarshal(b, &list) == nil {
 		*d = list
 	}
@@ -404,6 +441,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	if t := m.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
 		s.Temp = t
 	}
+	s.Sensors, s.Fans = temperatures(m.Sensors), fanSpeeds(m.Fans)
 	s.Uptime = time.Duration(upTo(m.Uptime, maxUptime.Seconds())) * time.Second
 
 	rx, tx := m.NetRxTotal.v, m.NetTxTotal.v
@@ -500,6 +538,39 @@ func otherDisks(list []disk) []hostmetrics.Disk {
 	return out
 }
 
+// temperatures returns the temperature sensors of a heartbeat that have a name
+// and a value, by name, each once.
+func temperatures(list []sensor) []hostmetrics.Sensor {
+	var out []hostmetrics.Sensor
+	for _, v := range list {
+		name, t := clean(v.Name, maxText), v.Temp.v
+		if name == "" || t == nil || math.Abs(*t) > maxTempAbs || slices.ContainsFunc(out, func(o hostmetrics.Sensor) bool { return o.Name == name }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Sensor{Name: name, Temp: *t}); len(out) == hostmetrics.MaxSensors {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Sensor) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// fanSpeeds returns the fans of a heartbeat as temperatures does its sensors.
+func fanSpeeds(list []fan) []hostmetrics.Fan {
+	var out []hostmetrics.Fan
+	for _, v := range list {
+		name := clean(v.Name, maxText)
+		if name == "" || v.RPM.v == nil || slices.ContainsFunc(out, func(o hostmetrics.Fan) bool { return o.Name == name }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Fan{Name: name, RPM: upTo(v.RPM, maxRPM)}); len(out) == hostmetrics.MaxFans {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Fan) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
 // upTo returns n between 0 and most, or 0 if it's missing.
 func upTo(n number, most float64) float64 {
 	if n.v == nil {
@@ -529,6 +600,8 @@ type saved struct {
 	Disk     *savedUsage   `json:"disk,omitempty"`
 	Disks    []savedDisk   `json:"disks,omitempty"`
 	Temp     *float64      `json:"temp,omitempty"`
+	Sensors  []savedSensor `json:"sensors,omitempty"`
+	Fans     []savedFan    `json:"fans,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
 	Hostname string        `json:"hostname,omitempty"`
@@ -547,6 +620,16 @@ type savedUsage struct {
 type savedDisk struct {
 	Mount string `json:"mount"`
 	savedUsage
+}
+
+type savedSensor struct {
+	Name string  `json:"name"`
+	Temp float64 `json:"temp"`
+}
+
+type savedFan struct {
+	Name string  `json:"name"`
+	RPM  float64 `json:"rpm"`
 }
 
 type savedBattery struct {
@@ -568,6 +651,12 @@ func newSaved(r Report) saved {
 	}
 	for _, d := range s.Disks {
 		out.Disks = append(out.Disks, savedDisk{d.Mount, savedUsage(d.Usage)})
+	}
+	for _, v := range s.Sensors {
+		out.Sensors = append(out.Sensors, savedSensor(v))
+	}
+	for _, v := range s.Fans {
+		out.Fans = append(out.Fans, savedFan(v))
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -605,6 +694,12 @@ func (s saved) report(at time.Time) Report {
 	}
 	for _, d := range s.Disks {
 		r.Sample.Disks = append(r.Sample.Disks, hostmetrics.Disk{Mount: d.Mount, Usage: hostmetrics.Usage(d.savedUsage)})
+	}
+	for _, v := range s.Sensors {
+		r.Sample.Sensors = append(r.Sample.Sensors, hostmetrics.Sensor(v))
+	}
+	for _, v := range s.Fans {
+		r.Sample.Fans = append(r.Sample.Fans, hostmetrics.Fan(v))
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}

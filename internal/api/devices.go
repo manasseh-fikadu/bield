@@ -215,6 +215,11 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "read a device's history", err)
 		return
 	}
+	sensors, err := h.opts.Store.SensorHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
 	out := DeviceHistory{
 		From: from, To: to, Step: step.Milliseconds(),
 		CPU:     make([]Point, len(metrics)),
@@ -225,6 +230,8 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		Battery: make([]Point, len(metrics)),
 		Disks:   []DiskHistory{},
 		Drives:  []DriveHistory{},
+		Sensors: []SensorHistory{},
+		Fans:    []FanHistory{},
 		NetRx:   make([]Point, len(metrics)),
 		NetTx:   make([]Point, len(metrics)),
 		RTT:     make([]Point, 0, len(pings)),
@@ -249,6 +256,22 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		d, ts := &out.Drives[len(out.Drives)-1], b.Start.UnixMilli()
 		d.Read, d.Write = append(d.Read, Point{ts, &b.Read}), append(d.Write, Point{ts, &b.Write})
+	}
+	for _, b := range sensors {
+		p := Point{b.Start.UnixMilli(), &b.Value}
+		if b.Kind == store.SensorFan {
+			if n := len(out.Fans); n == 0 || out.Fans[n-1].Name != b.Sensor {
+				out.Fans = append(out.Fans, FanHistory{Name: b.Sensor})
+			}
+			f := &out.Fans[len(out.Fans)-1]
+			f.RPM = append(f.RPM, p)
+			continue
+		}
+		if n := len(out.Sensors); n == 0 || out.Sensors[n-1].Name != b.Sensor {
+			out.Sensors = append(out.Sensors, SensorHistory{Name: b.Sensor})
+		}
+		s := &out.Sensors[len(out.Sensors)-1]
+		s.Temp = append(s.Temp, p)
 	}
 	for _, b := range pings {
 		p := Point{TS: b.Start.UnixMilli()}

@@ -1,7 +1,8 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
 	network, its round trip from the hub, and its disks, disk I/O, load,
-	temperature and battery if it reports them. Pointing at the first says
+	temperatures, fans and battery if it reports them. The temperature and
+	fan charts show one sensor at a time. Pointing at the first chart says
 	what was running then, if Bield measures the machine. It loads again
 	every minute.
 -->
@@ -14,12 +15,19 @@
 	import { historyRanges, rangeName, type HistoryRange } from '#lib/history.js';
 	import { cpuText } from '#lib/usage.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 
 	/** One of the two lines of a chart of bytes per second. */
 	interface Rate {
 		key: string;
 		label: string;
+		points: Point[];
+	}
+
+	/** A sensor or fan that a chart can show. */
+	interface Choice {
+		name: string;
 		points: Point[];
 	}
 
@@ -68,6 +76,19 @@
 			clearInterval(timer);
 		};
 	});
+
+	/** The sensor and the fan that the charts show, if they were chosen. */
+	let sensor = $state('');
+	let fan = $state('');
+
+	/** What the temperature chart can show: the Temperature tile's sensor, and each of the others. */
+	function temperatures(h: DeviceHistory): Choice[] {
+		const main = h.sensors.some((s) => s.name.startsWith('CPU')) ? 'CPU' : 'Main';
+		return [
+			{ name: main, points: h.temp },
+			...h.sensors.filter((s) => s.name !== main).map((s) => ({ name: s.name, points: s.temp }))
+		].filter((c) => hasData(c.points));
+	}
 
 	function hasData(...series: Point[][]): boolean {
 		return series.some((points) => points.some((p) => p.v !== null));
@@ -172,6 +193,50 @@
 				{from}
 				{to}
 				{yMax}
+				{format}
+				height={64}
+				fill={false}
+				compact
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet pick(
+	title: string,
+	choices: Choice[],
+	chosen: string,
+	choose: (name: string) => void,
+	format: (v: number) => string
+)}
+	{@const shown = choices.find((c) => c.name === chosen) ?? choices[0]}
+	{#if shown}
+		<div class="flex min-w-0 flex-col gap-2">
+			<!-- As tall as the other charts' titles, so that the charts line up. -->
+			<div class="flex h-4 items-center justify-between gap-3">
+				<h3 class="shrink-0 text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+				{#if choices.length > 1}
+					<Select
+						size="sm"
+						aria-label="{title} to show"
+						class="max-w-52 truncate"
+						bind:value={() => shown.name, choose}
+					>
+						{#each choices as c (c.name)}
+							<option value={c.name}>{c.name}</option>
+						{/each}
+					</Select>
+				{/if}
+			</div>
+			<AreaChart
+				label="{title}{choices.length > 1 ? `, ${shown.name},` : ''} over the last {rangeName(
+					range
+				)}"
+				series={[
+					{ key: 'value', label: shown.name, color: 'var(--color-lamp)', points: shown.points }
+				]}
+				{from}
+				{to}
 				{format}
 				height={64}
 				fill={false}
@@ -306,7 +371,20 @@
 				)}
 			{/each}
 			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
-			{@render small('Temperature', 'Temperature', h.temp, (v) => `${v.toFixed(0)}°C`)}
+			{@render pick(
+				'Temperature',
+				temperatures(h),
+				sensor,
+				(name) => (sensor = name),
+				(v) => `${v.toFixed(0)}°C`
+			)}
+			{@render pick(
+				'Fan',
+				h.fans.map((f) => ({ name: f.name, points: f.rpm })),
+				fan,
+				(name) => (fan = name),
+				(v) => `${v.toFixed(0)} rpm`
+			)}
 			{@render small('Battery', 'Battery', h.battery, percent, 100)}
 		</div>
 	{:else if failed}

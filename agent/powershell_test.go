@@ -28,8 +28,8 @@ import (
 var (
 	heartbeatFields = []string{"agentVersion", "arch", "hostname", "kernel", "metrics", "model", "os", "osVersion", "usage", "v"}
 	metricFields    = []string{
-		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
-		"procs", "swapTotal", "swapUsed", "temp", "uptime",
+		"battery", "cores", "cpu", "diskTotal", "diskUsed", "disks", "drives", "fans", "load", "memTotal", "memUsed", "netRxTotal", "netTxTotal",
+		"procs", "sensors", "swapTotal", "swapUsed", "temp", "uptime",
 	}
 )
 
@@ -86,6 +86,19 @@ func checkHeartbeat(t *testing.T, out []byte) map[string]any {
 				checkKeys(t, "drive", d, []string{"name", "read", "write"})
 				if name, _ := d["name"].(string); name == "" || d["read"] == nil || notNumber(d["read"]) || d["write"] == nil || notNumber(d["write"]) {
 					t.Errorf("drive = %v, want a name and two numbers", d)
+				}
+			}
+		case "sensors", "fans":
+			list, ok := v.([]any)
+			if !ok {
+				t.Errorf("%s = %#v, want a list", k, v)
+			}
+			value := map[string]string{"sensors": "temp", "fans": "rpm"}[k]
+			for _, o := range list {
+				o, _ := o.(map[string]any)
+				checkKeys(t, k, o, slices.Sorted(slices.Values([]string{"name", value})))
+				if name, _ := o["name"].(string); name == "" || o[value] == nil || notNumber(o[value]) {
+					t.Errorf("%s = %v, want a name and a number", k, o)
 				}
 			}
 		case "battery":

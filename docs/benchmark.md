@@ -4,7 +4,7 @@ Bield keeps device history as raw samples for 48 hours, then as averages of 5 mi
 
 ## What is summed up
 
-Every 30 seconds Bield records each device's CPU, memory, disks, disk I/O, load, network, temperature and battery, and every minute the round-trip time of a ping. Every 5 minutes, it folds the samples whose time is over into buckets (`metrics_rollup`, `disk_metrics_rollup`, `drive_metrics_rollup` and `pings_rollup` in the database), and the 5-minute buckets into buckets of an hour, weighing each by the samples in it. Once a bucket exists, the raw samples it sums up can go: Bield deletes them after 48 hours, and never before they're in a bucket.
+Every 30 seconds Bield records each device's CPU, memory, disks, disk I/O, load, network, temperatures, fans and battery, and every minute the round-trip time of a ping. Every 5 minutes, it folds the samples whose time is over into buckets (`metrics_rollup`, `disk_metrics_rollup`, `drive_metrics_rollup`, `sensor_metrics_rollup` and `pings_rollup` in the database), and the 5-minute buckets into buckets of an hour, weighing each by the samples in it. Once a bucket exists, the raw samples it sums up can go: Bield deletes them after 48 hours, and never before they're in a bucket.
 
 | What | Kept for |
 | --- | --- |

@@ -4,7 +4,7 @@ Commands that talk to a running Bield:
   status                                sum up the tailnet: health, devices and open alerts
   devices                               list the devices on the tailnet and how they are doing
   devices show <device>                 show everything Bield knows about a device
-  devices history <device>              show a device's CPU, memory, disks, disk I/O, load, network, latency, temperature and battery over time
+  devices history <device>              show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans and battery over time
   devices usage <device>                show what uses a device's CPU and memory now
   devices set <device>                  change a device's name, kind, notes, alerts, thresholds or model runner ports (admins)
   relay                                 suggest a peer relay for the devices Bield reaches through DERP, and how to set it up

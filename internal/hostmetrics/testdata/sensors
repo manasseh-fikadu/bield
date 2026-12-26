@@ -1,0 +1,14 @@
+CPU Package id 0: 55°C
+acpitz: 27.8°C
+ds18b20: -5.2°C
+jc42 2: 35.5°C
+jc42: 36.2°C
+nct6798 SYSTIN: 31.5°C
+nct6798 temp6: 28.4°C
+nvme0 Sensor 1: 45.8°C
+nvme0: 38.8°C
+nvme1: 41°C
+sda: 33°C
+nct6798 Rear "case" fan: 640 rpm
+nct6798 fan2: 1180 rpm
+CPU: 55°C

@@ -421,6 +421,12 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	for _, d := range s.Drives {
 		m.Drives = append(m.Drives, DriveIO{Name: d.Name, Read: d.Read, Write: d.Write})
 	}
+	for _, v := range s.Sensors {
+		m.Sensors = append(m.Sensors, SensorTemp{Name: v.Name, Temp: v.Temp})
+	}
+	for _, v := range s.Fans {
+		m.Fans = append(m.Fans, FanSpeed{Name: v.Name, RPM: v.RPM})
+	}
 	return m
 }
 

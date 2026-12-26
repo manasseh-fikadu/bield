@@ -199,10 +199,14 @@ func TestDeviceHistory(t *testing.T) {
 	err = st.AddMetrics(t.Context(), []store.MetricsRow{
 		{DeviceID: "laptop", At: minute.Add(-20 * time.Minute), CPU: new(10.0), Mem: new(40.0), NetRx: new(100.0), Disk: new(70.0), Load1: new(1.0), Temp: new(40.0),
 			Disks:  []store.DiskUse{{Mount: "/data", Used: 30}, {Mount: "/mnt/old", Used: 5}},
-			Drives: []store.DriveIO{{Drive: "sda", Read: 100, Write: 10}}},
+			Drives: []store.DriveIO{{Drive: "sda", Read: 100, Write: 10}},
+			Sensors: []store.SensorValue{
+				{Kind: store.SensorTemp, Sensor: "CPU Tctl", Value: 50}, {Kind: store.SensorTemp, Sensor: "nvme0", Value: 38}, {Kind: store.SensorFan, Sensor: "nct6798 fan2", Value: 900},
+			}},
 		{DeviceID: "laptop", At: minute.Add(-20*time.Minute + 30*time.Second), CPU: new(20.0), Mem: new(60.0), NetRx: new(300.0), Disk: new(72.0), Load1: new(2.0), Temp: new(50.0),
-			Disks:  []store.DiskUse{{Mount: "/data", Used: 40}},
-			Drives: []store.DriveIO{{Drive: "sda", Read: 300, Write: 30}, {Drive: "sdb"}}},
+			Disks:   []store.DiskUse{{Mount: "/data", Used: 40}},
+			Drives:  []store.DriveIO{{Drive: "sda", Read: 300, Write: 30}, {Drive: "sdb"}},
+			Sensors: []store.SensorValue{{Kind: store.SensorTemp, Sensor: "CPU Tctl", Value: 60}, {Kind: store.SensorFan, Sensor: "nct6798 fan2", Value: 1100}}},
 		// Bield's own machine.
 		{DeviceID: store.HubID, At: minute.Add(-5 * time.Minute), CPU: new(50.0)},
 	})
@@ -275,6 +279,12 @@ func TestDeviceHistory(t *testing.T) {
 		t.Errorf("the drives = %+v, want %q", got.Drives, want)
 	}
 
+	if !reflect.DeepEqual(got.Sensors, []api.SensorHistory{
+		{Name: "CPU Tctl", Temp: []api.Point{{TS: at.UnixMilli(), V: new(55.0)}}}, {Name: "nvme0", Temp: []api.Point{{TS: at.UnixMilli(), V: new(38.0)}}},
+	}) || !reflect.DeepEqual(got.Fans, []api.FanHistory{{Name: "nct6798 fan2", RPM: []api.Point{{TS: at.UnixMilli(), V: new(1000.0)}}}}) {
+		t.Errorf("sensors = %+v, fans = %+v, want CPU Tctl at 55, nvme0 at 38 and fan2 at 1000", got.Sensors, got.Fans)
+	}
+
 	// The hub's metrics are kept apart from its node's ID.
 	rec = serve(h, newRequest(t, http.MethodGet, "/api/devices/bield/history?range=1h", phoneIP))
 	var hub api.DeviceHistory
@@ -286,6 +296,9 @@ func TestDeviceHistory(t *testing.T) {
 	}
 	if hub.Disks == nil || len(hub.Disks) != 0 || hub.Drives == nil || len(hub.Drives) != 0 {
 		t.Errorf("hub disks and drives = %#v, %#v, want empty lists", hub.Disks, hub.Drives)
+	}
+	if hub.Sensors == nil || len(hub.Sensors) != 0 || hub.Fans == nil || len(hub.Fans) != 0 {
+		t.Errorf("hub sensors and fans = %#v, %#v, want empty lists", hub.Sensors, hub.Fans)
 	}
 
 	for target, code := range map[string]int{
@@ -448,7 +461,7 @@ func TestFeed_recordsMetrics(t *testing.T) {
 		// The hub measures itself every 5 seconds for 2 minutes, and an agent
 		// sends a heartbeat every 15 seconds.
 		var hb agents.Heartbeat
-		if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":3,"battery":{"pct":70},"disks":[{"mount":"/data","used":1,"total":4}],"drives":[{"name":"sda","read":1,"write":2}]}}`), &hb); err != nil {
+		if err := json.Unmarshal([]byte(`{"v":1,"metrics":{"cpu":3,"battery":{"pct":70},"disks":[{"mount":"/data","used":1,"total":4}],"drives":[{"name":"sda","read":1,"write":2}],"sensors":[{"name":"nvme0","temp":38.5}],"fans":[{"name":"fan1","rpm":0}]}}`), &hb); err != nil {
 			t.Fatal(err)
 		}
 		for i := range 24 {
@@ -490,6 +503,11 @@ func TestFeed_recordsMetrics(t *testing.T) {
 		drives, err := st.DriveHistory(t.Context(), "laptop", start, time.Second)
 		if err != nil || len(drives) == 0 || drives[0].DriveIO != (store.DriveIO{Drive: "sda"}) {
 			t.Errorf("laptop drives = %+v, %v, want rows of sda", drives, err)
+		}
+		sensors, err := st.SensorHistory(t.Context(), "laptop", start, time.Second)
+		if err != nil || len(sensors) != 8 || sensors[0].SensorValue != (store.SensorValue{Kind: store.SensorFan, Sensor: "fan1"}) ||
+			sensors[7].SensorValue != (store.SensorValue{Kind: store.SensorTemp, Sensor: "nvme0", Value: 38.5}) {
+			t.Errorf("laptop sensors = %+v, %v, want 4 rows of fan1 stopped and 4 of nvme0 at 38.5", sensors, err)
 		}
 	})
 }

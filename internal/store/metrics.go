@@ -33,6 +33,8 @@ type MetricsRow struct {
 	Disks []DiskUse
 	// Drives are what it read from and wrote to its drives.
 	Drives []DriveIO
+	// Sensors are its temperature sensors and fans.
+	Sensors []SensorValue
 }
 
 // AddMetrics records rows for their devices' history.
@@ -59,7 +61,10 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 		if err := addDisks(ctx, tx, rows); err != nil {
 			return err
 		}
-		return addDrives(ctx, tx, rows)
+		if err := addDrives(ctx, tx, rows); err != nil {
+			return err
+		}
+		return addSensors(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

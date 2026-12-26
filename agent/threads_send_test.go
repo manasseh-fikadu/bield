@@ -349,15 +349,18 @@ func TestThreadsOnce_notOnTailnet(t *testing.T) {
 }
 
 // heartbeat151 is a 1.5.1 heartbeat's bytes with each value but the version made a placeholder:
-// S a string, N a number or null, D the other disks, I the drives, B the battery and U the usage, which
-// differ from one machine and moment to the next. The disks and drives came in 1.9.0.
-const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"battery":B,"uptime":N,"procs":N},"usage":U}`
+// S a string, N a number or null, D the other disks, I the drives, T the temperature sensors, F the
+// fans, B the battery and U the usage, which differ from one machine and moment to the next. The
+// disks, drives, sensors and fans came in 1.9.0.
+const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"battery":B,"uptime":N,"procs":N},"usage":U}`
 
 var (
 	reUsage   = regexp.MustCompile(`,"usage":(null|\{"groups":\[.*\]\})\}$`)
 	reBattery = regexp.MustCompile(`"battery":(null|\{"pct":-?[0-9]+,"charging":(true|false|null),"onAc":(true|false|null)\})`)
 	reDisks   = regexp.MustCompile(`"disks":\[(\{"mount":"(?:[^"\\]|\\.)*","used":[0-9]+,"total":[0-9]+\},?)*\]`)
 	reDrives  = regexp.MustCompile(`"drives":\[(\{"name":"[A-Za-z0-9._/-]+","read":[0-9]+,"write":[0-9]+\},?)*\]`)
+	reSensors = regexp.MustCompile(`"sensors":\[(\{"name":"(?:[^"\\]|\\.)*","temp":-?[0-9]+\.[0-9]\},?)*\]`)
+	reFans    = regexp.MustCompile(`"fans":\[(\{"name":"(?:[^"\\]|\\.)*","rpm":[0-9]+\},?)*\]`)
 	reString  = regexp.MustCompile(`:"(?:[^"\\]|\\.)*"`)
 	reNumber  = regexp.MustCompile(`([:\[,])(?:null|-?[0-9]+(?:\.[0-9]+)?)`)
 )
@@ -367,6 +370,8 @@ func skeleton(hb []byte) string {
 	s = reBattery.ReplaceAllString(s, `"battery":B`)
 	s = reDisks.ReplaceAllString(s, `"disks":D`)
 	s = reDrives.ReplaceAllString(s, `"drives":I`)
+	s = reSensors.ReplaceAllString(s, `"sensors":T`)
+	s = reFans.ReplaceAllString(s, `"fans":F`)
 	s = reString.ReplaceAllStringFunc(s, func(v string) string {
 		if v == `:"1.9.0"` {
 			return v

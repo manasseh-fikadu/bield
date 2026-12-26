@@ -1482,9 +1482,16 @@ export interface Metrics {
   netRx?: number /* float64 */;
   netTx?: number /* float64 */;
   /**
-   * Temp is the hottest sensor, in degrees Celsius.
+   * Temp is how hot the CPU is, or another part if no sensor says, in
+   * degrees Celsius.
    */
   temp?: number /* float64 */;
+  /**
+   * Sensors are a Linux machine's temperature sensors, and Fans its fans, by
+   * name. They need agent 1.9.0.
+   */
+  sensors?: SensorTemp[];
+  fans?: FanSpeed[];
   /**
    * Battery is missing if the machine has none.
    */
@@ -1536,6 +1543,33 @@ export interface DriveIO {
   name: string;
   read: number /* float64 */;
   write: number /* float64 */;
+}
+/**
+ * SensorTemp is how hot one of a machine's temperature sensors is.
+ */
+export interface SensorTemp {
+  /**
+   * Name says what it measures: CPU, a drive such as nvme0, or the driver of
+   * its chip, and then the sensor's own label if it has one.
+   */
+  name: string;
+  /**
+   * Temp is in degrees Celsius.
+   */
+  temp: number /* float64 */;
+}
+/**
+ * FanSpeed is how fast one of a machine's fans turns.
+ */
+export interface FanSpeed {
+  /**
+   * Name is as in SensorTemp, such as "nct6798 fan2".
+   */
+  name: string;
+  /**
+   * RPM is in turns a minute, and 0 if the fan stopped.
+   */
+  rpm: number /* float64 */;
 }
 /**
  * DeviceInfo is what a machine is.
@@ -1700,6 +1734,12 @@ export interface DeviceHistory {
    */
   drives: DriveHistory[];
   /**
+   * Sensors are the average temperatures of the device's sensors, and Fans
+   * the average speeds of its fans, by name.
+   */
+  sensors: SensorHistory[];
+  fans: FanHistory[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */
@@ -1734,6 +1774,27 @@ export interface DriveHistory {
   name: string;
   read: Point[];
   write: Point[];
+}
+/**
+ * SensorHistory is a sensor's temperature, for each step in which the device
+ * reported it.
+ */
+export interface SensorHistory {
+  /**
+   * Name is as in SensorTemp.
+   */
+  name: string;
+  temp: Point[];
+}
+/**
+ * FanHistory is a fan's speed, for each step in which the device reported it.
+ */
+export interface FanHistory {
+  /**
+   * Name is as in FanSpeed.
+   */
+  name: string;
+  rpm: Point[];
 }
 /**
  * Point is a value at a time.
