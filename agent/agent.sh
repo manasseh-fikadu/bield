@@ -502,6 +502,17 @@ on && index($0, "\t" I[2] " ") == 1 {
   done
 }
 
+# Prints the fdinfo files of the GPUs that programs have open, from the /proc in $1, each ended by a
+# NUL. BusyBox's find can't look at where a link goes, so there it prints those of every open file.
+gpu_handles() {
+  local f
+  if find / -maxdepth 0 -lname x >/dev/null 2>&1; then
+    find "$1"/[0-9]*/fd -maxdepth 1 -lname '/dev/dri/*' 2>/dev/null | while IFS= read -r f; do printf '%s\0' "${f%/fd/*}/fdinfo/${f##*/}"; done
+  else
+    printf '%s\0' "$1"/[0-9]*/fdinfo/*
+  fi
+}
+
 # Reads what the programs on the Intel GPUs did since the last heartbeat, from their files in the
 # /proc in $1, into gpu_busy: a line for each GPU, with its PCI address and the percentage of time
 # the busiest of its kinds of engines was. It adds up the programs whose files the agent can read,
@@ -512,7 +523,7 @@ gpu_work() {
   local out
   out=$({
     printf '%s\n@\n' "$GPU_WORK"
-    printf '%s\0' "$1"/[0-9]*/fdinfo/* | xargs -0 grep -hsE '^drm-(driver|client-id|pdev|engine|cycles|total-cycles)'
+    gpu_handles "$1" | xargs -0 grep -hsE '^drm-(driver|client-id|pdev|engine|cycles|total-cycles)'
   } | LC_ALL=C awk -v ms=$(($2 - GPU_WORK_AT)) '
 function client(    e) {
   if (driver == "i915" || driver == "xe") {

@@ -66,7 +66,14 @@ func writeGPUs(t *testing.T, root, text string) {
 	t.Helper()
 	for line := range strings.Lines(text) {
 		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
-		if strings.HasPrefix(value, "-> ") {
+		if target, ok := strings.CutPrefix(value, "-> "); ok {
+			link := filepath.Join(root, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
 			continue
 		}
 		writeFile(t, filepath.Join(root, filepath.FromSlash(name)), strings.NewReplacer(`\n`, "\n", `\t`, "\t", `\0`, "\x00", `\1`, "\x01", `\2`, "\x02", `\3`, "\x03", `\4`, "\x04").Replace(value)+"\n")

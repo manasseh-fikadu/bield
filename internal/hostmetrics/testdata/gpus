@@ -48,7 +48,7 @@ proc/200/fd/4 -> /dev/dri/renderD128
 proc/200/fd/5 -> /home/a/file
 proc/200/fdinfo/3 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t29\ndrm-pdev:\t0000:00:02.0\ndrm-total-system0:\t479716 KiB\ndrm-engine-render:\t1000000000 ns\ndrm-engine-copy:\t0 ns\ndrm-engine-video:\t0 ns\ndrm-engine-capacity-video:\t2
 proc/200/fdinfo/4 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t29\ndrm-pdev:\t0000:00:02.0\ndrm-engine-render:\t1000000000 ns
-proc/200/fdinfo/5 pos:\t0
+proc/200/fdinfo/5 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t99\ndrm-pdev:\t0000:00:02.0\ndrm-engine-render:\t0 ns
 proc/300/fd/7 -> /dev/dri/card1
 proc/300/fdinfo/7 pos:\t0\ndrm-driver:\ti915\ndrm-client-id:\t31\ndrm-pdev:\t0000:00:02.0\ndrm-engine-render:\t500000000 ns\ndrm-engine-video:\t0 ns\ndrm-engine-capacity-video:\t2
 proc/300/fd/8 -> /dev/dri/renderD130
