@@ -97,29 +97,34 @@ release:
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
     {{- else }}
-    Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale or Headscale tailnet and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your tailnet is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
+    Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale, Headscale or NetBird network and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your network is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release fixes a security problem in **Stop** on the Threads page. If you run 0.11.0 to 0.12.1, upgrade.
+    This release runs Bield on a NetBird network, starts and stops model runners, and lets Codex and Claude Code use the models on your machines.
 
-    - **Stop only stops coding tools.** Before, someone running the agent on a machine could report any process there as a thread, such as `sshd`, and an admin's Stop ended it with the rights of Bield's SSH user. Bield now stops only Claude Code, Codex, OpenCode and Pi, whatever an agent reports. Until you upgrade, don't press **Stop** for a machine whose users you don't trust. Thanks to @adam-palmer1 of CWA Security for reporting it.
-    - **The file editor** has its colours, highlighting and Ctrl/Cmd+S back, which 0.12.1 broke.
-    - **Prometheus** can scrape node status, subnet routes, pings and check results, and Bield can read traffic by path, packet drops and health warnings from Tailscale clients you pick. Thanks to @brianczapiga. See [Prometheus](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#prometheus).
-    - **A separate HTTP port** for a reverse proxy that isn't on the tailnet, with `BIELD_HTTP_LISTEN`. It requires OpenID Connect. Thanks to @brianczapiga. See [A reverse proxy outside the tailnet](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/configuration.md#a-reverse-proxy-outside-the-tailnet).
-    - **MCP over Streamable HTTP** at `/mcp`, with OpenID Connect. Its tools are read-only unless you allow changes. Thanks to @brianczapiga. See [Streamable HTTP](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/mcp.md#streamable-http).
-    - **Pushover** alerts, to a user or a delivery group. Thanks to @brianczapiga. See [Notifications](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/notifications.md).
-    - **Healthy in green**, in the menu on your name, paints healthy status green in your browser. Thanks to @carlosjperez.
-    - **System folders reached through another link** can no longer be deleted or replaced in the file manager. Thanks to @jeevanparajuli856.
+    - **NetBird**, on NetBird Cloud or your own server. Bield uses the NetBird on its machine and an access token that can only read. It shows each device with its groups and whether the connection is direct or relayed, and people sign in as who they are in NetBird. See [Bield and NetBird](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/netbird.md).
+    - **Start and stop model runners** that are a systemd service or a Docker container, on the Inference page, with `bield inference start` and `stop`, or over MCP with `--allow-changes`. Thanks to @Epic-Drytu for the commands and the MCP tools. See [Starting and stopping a runner](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#starting-and-stopping-a-runner).
+    - **Codex and Claude Code on your own models.** Bield's `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. See [Codex and Claude Code](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#codex-and-claude-code).
+    - **Runners on an unusual port** are found once an admin adds the port to the machine. See [A runner on another port](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#a-runner-on-another-port).
+    - **Disk, load, temperature and battery charts** in a machine's history, as far back as Bield has kept it.
+    - **Hide the features you don't use**, such as Docker, Terminal or VS Code, for everyone. Thanks to @wubeZ. See [Features](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/settings.md#features).
+    - **Guides for opening Bield from outside your network** through [Cloudflare Tunnel](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/cloudflare-tunnel.md) or [Pangolin](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/pangolin.md), and for [signing in with Tinyauth](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/tinyauth.md).
+    - **ZFS's cache no longer counts as used memory** on Linux, so a healthy machine doesn't raise a memory alert. Thanks to @JayChauhan2.
+    - **Behind a proxy**, an upload that the proxy refuses says so and no longer hangs, and the `bield` command says when the proxy answered in Bield's place.
+    - **The map in Home Assistant**: the guide says how to let its links open. Thanks to @jeevanparajuli856.
+    - **A Mac's desktop** opens when you use Bield over plain HTTP. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
 
-    Prometheus metrics, the HTTP port, MCP over HTTP and Pushover are off until you set them up. The agent and the database are unchanged, so your machines need no update.
+    Bield adds a column to its database when it starts, for the extra ports, which needs no action from you. The agents go from 1.7.1 to 1.8.1 on every system, so your machines show **Update agent**.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - Bield's stop script from before the fix, on a throwaway process in Linux: it ended a program that isn't a coding tool. The new tests for this fail without the fix and pass with it.
-    - A Pushover alert, sent to the iPhone app.
-    - The file editor's fix on a real Bield: a file opened with its theme and highlighting. Saving wasn't tried there.
-    - The new HTTP port, Prometheus metrics and MCP over HTTP only in automated tests, with a fake tailnet and local listeners. This release had no candidate, so try them before you rely on them.
+    - The last release candidate on a real tailnet, with every agent on 1.8.1.
+    - NetBird 0.86.0 on its own server, and NetBird 0.85.2 and 0.86.0 on NetBird Cloud: signing in, direct and relayed paths, the management server going away and coming back, OpenID Connect, terminals, files, containers and an agent. The install script ran there on a Debian 13 virtual machine, with an upgrade and a restart.
+    - Starting and stopping Ollama as a systemd service and in Docker, and llama.cpp's server as a systemd user service, through Bield.
+    - Codex 0.180.0 and Claude Code 2.1.358, each for a whole turn on Ollama and on llama.cpp's server through `/v1`. Ollama, llama.cpp's server, vLLM, llama-swap, LocalAI, KoboldCpp and Docker Model Runner answered the Responses and Messages APIs, streamed and not.
+    - Bield behind a real Cloudflare tunnel, with and without Cloudflare Access, and behind Pangolin 1.28.3 with Tinyauth 5.2.0: signing in, the live dashboard, a terminal, a desktop and uploads, one of 2 GB through Pangolin.
+    - The ZFS fix in tests with made-up ZFS files.
     - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).

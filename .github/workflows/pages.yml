@@ -5,6 +5,9 @@ name: Pages
 on:
   push:
     branches: [main]
+  # The star and Docker pull counts are read as the site's built.
+  schedule:
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -50,6 +53,7 @@ jobs:
         working-directory: site
         run: bun run build
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           BIELD_SITE_URL: ${{ steps.pages.outputs.base_url }}/
       - name: Check the links
         working-directory: site
