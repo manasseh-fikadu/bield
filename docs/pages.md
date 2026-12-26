@@ -51,6 +51,7 @@ A machine's page has:
 - **Running now**: what uses its CPU and memory, the busiest first, with a link to all of it and the trend over days. Admins can [stop or restart](ssh.md#stopping-what-runs) a container, service or process from its row.
 - **Disks**: each file system and how full it is. With [SSH access](ssh.md#disks), Bield reads them itself, and admins open one to see which folders fill it. Without it, the list has [the disks the machine reports](agent.md#which-disks), if there's more than one.
 - **RAID and ZFS**: how a Linux machine's [RAID arrays and ZFS pools](agent.md#raid-and-zfs) are, if it has any.
+- **Drive health**: what a Linux machine's drives say about themselves, once [root reads it](agent.md#drive-health).
 - Its **Tailscale** details: addresses, tags, the route (with a link to **Peer relay** when it's through DERP) and endpoint, the home relay, the key's expiry, and how much traffic has passed. Tags are set in Tailscale, not in Bield, and viewers see them too.
 - Your note on it, the **System** details the agent reports, and the cards for [SSH access](ssh.md), [VS Code](vscode.md) and the agent.
 

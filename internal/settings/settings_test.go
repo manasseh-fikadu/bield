@@ -375,6 +375,8 @@ func TestChanges(t *testing.T) {
 		}, []string{"Changed the AI usage budget: window 30 days → 7 days, time zone Bield's → Europe/Berlin, cost none → $100, tokens of each machine none → 2000000"}},
 		{"the AI budget rule", func(s *settings.Settings) { s.Rules.AIBudget = false },
 			[]string{"Turned off alerts for AI usage budgets"}},
+		{"the drive health rule", func(s *settings.Settings) { s.Rules.SMART = false },
+			[]string{"Turned off alerts for drive health"}},
 		{"the RAID rule", func(s *settings.Settings) { s.Rules.RAID = false },
 			[]string{"Turned off alerts for RAID arrays and ZFS pools"}},
 		{"the thread waiting rule", func(s *settings.Settings) { s.Rules.ThreadWaiting = false },

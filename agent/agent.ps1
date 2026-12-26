@@ -421,6 +421,7 @@ function Get-Payload {
       gpus = @()
       mdstat = @()
       zfs = @()
+      smart = $null
       battery = $battery
       uptime = $uptime
       procs = $procCount

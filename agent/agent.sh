@@ -773,6 +773,18 @@ linux_raid() {
   mdstat="[$mdstat]" zfs="[$zfs]"
 }
 
+# Reads the health of the machine's drives into smart, from the report that root writes once an hour
+# under $1 if someone set that up (see smart.sh), or null. A report that's over a day old says
+# nothing about now. Root wrote it as JSON on one line, so it goes to the hub as it is.
+linux_smart() {
+  local line at
+  smart=null
+  [ -r "$1/var/lib/bield-smart/report.json" ] && IFS= read -r line < "$1/var/lib/bield-smart/report.json" || return 0
+  case "$line" in '{"v":1,"at":'[0-9]*',"drives":['*']}') ;; *) return 0 ;; esac
+  at=${line#*\"at\":} at=${at%%,*}
+  if [ "${#line}" -le 16384 ] && [ $(($(date +%s) - at)) -lt 86400 ]; then smart=$line; fi
+}
+
 # Prints the machine's disks other than the one that holds /, for the heartbeat, from the /proc in
 # $1. Must pick them the same way the hub does (disks in internal/hostmetrics): not read-only disks,
 # network shares, whose server may not answer, or what holds no disk's files, such as tmpfs. A disk
@@ -887,6 +899,7 @@ EOF
   disks=$(linux_disks /proc)
   drives=$(linux_drives /proc /sys)
   linux_raid /proc
+  linux_smart ""
   read -r load1 load5 load15 _ <<EOF
 $(cat /proc/loadavg)
 EOF
@@ -1038,7 +1051,7 @@ END {
 }
 
 build_payload() {
-  usage=null sensors="[]" fans="[]" gpus="[]" mdstat="[]" zfs="[]"
+  usage=null sensors="[]" fans="[]" gpus="[]" mdstat="[]" zfs="[]" smart=null
   case "$OS" in
     Darwin) collect_macos ;;
     Linux) collect_linux ;;
@@ -1046,14 +1059,14 @@ build_payload() {
   esac
   # A truncated or empty usage object must not take the rest of the heartbeat down with it.
   case "$usage" in '{"groups":['*']}') ;; *) usage=null ;; esac
-  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"gpus":%s,"mdstat":%s,"zfs":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
+  payload=$(printf '{"v":1,"agentVersion":%s,"hostname":%s,"os":%s,"osVersion":%s,"kernel":%s,"model":%s,"arch":%s,"metrics":{"cpu":%s,"cores":%s,"load":[%s,%s,%s],"memUsed":%s,"memTotal":%s,"swapUsed":%s,"swapTotal":%s,"diskUsed":%s,"diskTotal":%s,"disks":%s,"drives":%s,"netRxTotal":%s,"netTxTotal":%s,"temp":%s,"sensors":%s,"fans":%s,"gpus":%s,"mdstat":%s,"zfs":%s,"smart":%s,"battery":%s,"uptime":%s,"procs":%s},"usage":%s}' \
     "$(json_str "$AGENT_VERSION")" "$(json_str "$host")" \
     "$(json_str "$os_name")" "$(json_str "$os_version")" "$(json_str "$(uname -r)")" \
     "$(json_str "$model")" "$(json_str "$(uname -m)")" \
     "$(num "$cpu")" "$(num "$cores")" "$(num "$load1")" "$(num "$load5")" "$(num "$load15")" \
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
     "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
-    "$(num "$temp")" "$sensors" "$fans" "$gpus" "$mdstat" "$zfs" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
+    "$(num "$temp")" "$sensors" "$fans" "$gpus" "$mdstat" "$zfs" "$smart" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
 }
 
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub

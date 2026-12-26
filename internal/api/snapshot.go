@@ -436,6 +436,13 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 			Failed: v.Failed, Action: string(v.Action), Progress: v.Progress,
 		})
 	}
+	for _, v := range s.Health {
+		m.Health = append(m.Health, DriveHealth{
+			Name: v.Name, Model: v.Model, State: DriveState(v.State()), Detail: driveDetail(v), At: v.At, Asleep: v.Asleep,
+			Temp: v.Temp, Hours: v.Hours, Used: v.Used, Spare: v.Spare,
+			Reallocated: v.Reallocated, Pending: v.Pending, Uncorrectable: v.Uncorrectable, MediaErrors: v.MediaErrors,
+		})
+	}
 	return m
 }
 
@@ -476,6 +483,11 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 		for _, a := range m.Arrays {
 			if problem, _ := arrayProblem(a); problem != "" && rules.RAID {
 				reasons = append(reasons, arrayLabel(a)+" "+problem)
+			}
+		}
+		for _, v := range m.Health {
+			if problem, _ := driveProblem(v.State); problem != "" && rules.SMART {
+				reasons = append(reasons, "Drive "+v.Name+" "+problem)
 			}
 		}
 		if pct, ok := percent(m.Memory); ok && rules.Memory && pct >= t.MemoryWarn {

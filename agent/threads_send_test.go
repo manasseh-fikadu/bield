@@ -350,9 +350,9 @@ func TestThreadsOnce_notOnTailnet(t *testing.T) {
 
 // heartbeat151 is a 1.5.1 heartbeat's bytes with each value but the version made a placeholder:
 // S a string, N a number or null, D the other disks, I the drives, T the temperature sensors, F the
-// fans, G the GPUs, M the RAID arrays, Z the ZFS pools, B the battery and U the usage, which differ from one machine and moment to the next. The
-// disks, drives, sensors, fans, GPUs, RAID arrays and ZFS pools came in 1.9.0.
-const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"battery":B,"uptime":N,"procs":N},"usage":U}`
+// fans, G the GPUs, M the RAID arrays, Z the ZFS pools, H the health of the drives, B the battery and U the usage, which differ from one machine and moment to the next. The
+// disks, drives, sensors, fans, GPUs, RAID arrays, ZFS pools and health came in 1.9.0.
+const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"smart":H,"battery":B,"uptime":N,"procs":N},"usage":U}`
 
 var (
 	reUsage   = regexp.MustCompile(`,"usage":(null|\{"groups":\[.*\]\})\}$`)
@@ -364,6 +364,7 @@ var (
 	reGPUs    = regexp.MustCompile(`"gpus":\[(\{"name":"(?:[^"\\]|\\.)*"(,"[a-zA-Z]+":(null|true|false|[0-9.-]+))+\},?)*\]`)
 	reMDStat  = regexp.MustCompile(`"mdstat":\[("(?:[^"\\]|\\.)*",?)*\]`)
 	reZFS     = regexp.MustCompile(`"zfs":\[(\{"name":"(?:[^"\\]|\\.)*","state":"[A-Z]+"\},?)*\]`)
+	reSMART   = regexp.MustCompile(`"smart":(null|\{"v":1,"at":[0-9]+,"drives":\[.*?\]\})`)
 	reString  = regexp.MustCompile(`:"(?:[^"\\]|\\.)*"`)
 	reNumber  = regexp.MustCompile(`([:\[,])(?:null|-?[0-9]+(?:\.[0-9]+)?)`)
 )
@@ -378,6 +379,7 @@ func skeleton(hb []byte) string {
 	s = reGPUs.ReplaceAllString(s, `"gpus":G`)
 	s = reMDStat.ReplaceAllString(s, `"mdstat":M`)
 	s = reZFS.ReplaceAllString(s, `"zfs":Z`)
+	s = reSMART.ReplaceAllString(s, `"smart":H`)
 	s = reString.ReplaceAllStringFunc(s, func(v string) string {
 		if v == `:"1.9.0"` {
 			return v

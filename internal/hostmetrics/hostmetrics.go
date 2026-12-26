@@ -72,6 +72,9 @@ type Sample struct {
 	GPUs []GPU
 	// Arrays are the machine's software RAID arrays and ZFS pools.
 	Arrays []Array
+	// Health is the S.M.A.R.T. health of the machine's drives, if root reads
+	// it for Bield.
+	Health []DriveHealth
 	// Uptime is how long since the machine booted.
 	Uptime time.Duration
 }
@@ -263,6 +266,7 @@ func (r *reader) sample(ctx context.Context, now time.Time) (Sample, error) {
 	}
 	s.GPUs = r.gpus(ctx, now)
 	s.Arrays = r.arrays()
+	s.Health = r.health(now)
 	if up, err := r.read("proc/uptime"); err == nil {
 		if f := strings.Fields(up); len(f) > 0 {
 			if secs, err := strconv.ParseFloat(f[0], 64); err == nil {

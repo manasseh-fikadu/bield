@@ -37,6 +37,7 @@ func heartbeat(t *testing.T, body string) agents.Heartbeat {
 
 func TestRegistry_Record(t *testing.T) {
 	t.Parallel()
+	now := time.Unix(1_800_000_000, 0)
 	for _, tt := range []struct {
 		name, body string
 		want       agents.Report
@@ -52,6 +53,8 @@ func TestRegistry_Record(t *testing.T) {
 				"gpus":[{"name":"NVIDIA A2","usage":35.5,"memUsed":4,"memTotal":16,"power":41.2,"temp":60,"asleep":false},{"name":"AMD GPU","usage":0,"memUsed":null,"memTotal":null,"power":null,"temp":null,"asleep":true}],
 				"mdstat":["md0 : active raid1 sdc1[2] sdb1[1](F) sda1[0]","      100 blocks super 1.2 [2/1] [U_]","      [==>..]  recovery = 12.5% (1/8) finish=1min"],
 				"zfs":[{"name":"tank","state":"SUSPENDED"}],
+				"smart":{"v":1,"at":1000,"drives":[{"name":"sda","at":400,"asleep":true,"model":"WD\u0007Red","passed":true,"temp":34,"hours":65830,"reallocated":3,"pending":8,"uncorrectable":0},
+					{"name":"nvme0n1","at":1000,"model":"Samsung SSD 980","passed":false,"temp":39,"used":103,"spare":4,"spareMin":10,"warning":1,"mediaErrors":2}]},
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -68,6 +71,10 @@ func TestRegistry_Record(t *testing.T) {
 					Arrays: []hostmetrics.Array{
 						{Name: "md0", Level: "raid1", State: hostmetrics.ArrayDegraded, Drives: 2, Missing: 1, Failed: []string{"sdb1"}, Action: hostmetrics.ArrayRebuilding, Progress: new(12.5)},
 						{Name: "tank", Level: hostmetrics.LevelZFS, State: hostmetrics.ArrayFailed, ZFS: "SUSPENDED"},
+					},
+					Health: []hostmetrics.DriveHealth{
+						{Name: "nvme0n1", Model: "Samsung SSD 980", At: now, Passed: new(false), Temp: new(39.0), Used: new(103.0), Spare: new(4.0), SpareMin: new(10.0), Warning: new(1.0), MediaErrors: new(2.0)},
+						{Name: "sda", Model: "WD Red", At: now.Add(-10 * time.Minute), Asleep: true, Passed: new(true), Temp: new(34.0), Hours: new(65830.0), Reallocated: new(3.0), Pending: new(8.0), Uncorrectable: new(0.0)},
 					},
 					Disks: []hostmetrics.Disk{
 						{Mount: "/data", Used: 10, Total: 20},
@@ -119,7 +126,6 @@ func TestRegistry_Record(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			reg := agents.NewRegistry(openStore(t), nil)
-			now := time.Unix(1_800_000_000, 0)
 			got, err := reg.Record(t.Context(), "laptop", heartbeat(t, tt.body), now)
 			if err != nil {
 				t.Fatalf("Record() error = %v", err)

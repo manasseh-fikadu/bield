@@ -41,6 +41,11 @@ export const rules: RuleInfo[] = [
 		label: 'RAID and ZFS',
 		description: 'A Linux RAID array or ZFS pool has lost a drive or stopped working.'
 	},
+	{
+		key: 'smart',
+		label: 'Drive health',
+		description: 'A drive of a Linux machine starts to fail, or is worn out.'
+	},
 	{ key: 'memory', label: 'Memory', description: 'A device is using most of its memory.' },
 	{ key: 'cpu', label: 'CPU', description: 'A device has been busy for a while.' },
 	{ key: 'checks', label: 'Checks', description: 'A check keeps failing.' },
