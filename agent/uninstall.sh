@@ -40,3 +40,6 @@ fi
 
 rm -rf "$BIN_DIR" "$CONF_DIR" "$STATE_DIR"
 echo "Removed $NAME."
+if [ -e /etc/systemd/system/bield-smart.timer ]; then
+  echo "Root still reads the health of the drives here once an hour. Bield's Agents page has the command that removes that."
+fi
