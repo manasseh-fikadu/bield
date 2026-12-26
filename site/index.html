@@ -6,7 +6,7 @@
 		<title>Bield: your whole tailnet, on one page</title>
 		<meta
 			name="description"
-			content="Bield is one binary that joins your Tailscale or Headscale network and shows every machine: how it’s doing, what’s wrong with it, what runs on it."
+			content="Bield is one binary that joins your Tailscale, Headscale or NetBird network and shows every machine: how it’s doing, what’s wrong with it, what runs on it."
 		/>
 		<link rel="icon" href="/favicon.svg" />
 		<!-- Absolute addresses, which a shared link needs: see siteUrl in vite.config.ts. -->
@@ -16,7 +16,7 @@
 		<meta property="og:title" content="Bield: your whole tailnet, on one page" />
 		<meta
 			property="og:description"
-			content="Bield is one binary that joins your Tailscale or Headscale network and shows every machine: how it’s doing, what’s wrong with it, what runs on it."
+			content="Bield is one binary that joins your Tailscale, Headscale or NetBird network and shows every machine: how it’s doing, what’s wrong with it, what runs on it."
 		/>
 		<meta property="og:url" content="@site/" />
 		<meta property="og:image" content="@site/social.png" />
@@ -24,7 +24,7 @@
 		<meta property="og:image:height" content="630" />
 		<meta
 			property="og:image:alt"
-			content="Bield: your whole tailnet, on one page. One binary that joins your Tailscale or Headscale network."
+			content="Bield: your whole tailnet, on one page. One binary that joins your Tailscale, Headscale or NetBird network."
 		/>
 		<meta name="twitter:card" content="summary_large_image" />
 		<script type="module" src="/src/main.ts"></script>
@@ -105,8 +105,8 @@
 						class="flex animate-appear flex-col gap-5.5 [animation-delay:240ms] xl:w-98 xl:shrink-0 xl:pb-3"
 					>
 						<p class="text-[18px] leading-7 text-fg-muted">
-							Bield is one binary that joins your Tailscale or Headscale network and shows every
-							machine: how it’s doing, what’s wrong with it, what runs on it. Open a shell or
+							Bield is one binary that joins your Tailscale, Headscale or NetBird network and shows
+							every machine: how it’s doing, what’s wrong with it, what runs on it. Open a shell or
 							restart a container from the same page.
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
@@ -132,17 +132,28 @@
 					class="flex animate-appear flex-wrap items-center justify-between gap-x-6 gap-y-1 pb-2 text-[13px] leading-5 [animation-delay:320ms]"
 				>
 					<div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-						<span class="text-fg-faint">Works with</span>
+						<span class="text-fg-faint max-sm:w-full">Works with</span>
 						<a
 							href="docs/tailscale/"
-							class="text-[15px] font-medium text-fg transition-colors hover:text-fg-muted"
-							>Tailscale</a
+							class="flex items-center gap-2 text-[15px] font-medium text-fg transition-colors hover:text-fg-muted"
 						>
+							<svg width="15" height="15" aria-hidden="true"><use href="#tailscale" /></svg>
+							Tailscale
+						</a>
 						<a
 							href="docs/headscale/"
-							class="text-[15px] font-medium text-fg transition-colors hover:text-fg-muted"
-							>Headscale</a
+							class="flex items-center gap-2 text-[15px] font-medium text-fg transition-colors hover:text-fg-muted"
 						>
+							<svg width="37" height="12" aria-hidden="true"><use href="#headscale" /></svg>
+							Headscale
+						</a>
+						<a
+							href="docs/netbird/"
+							class="flex items-center gap-2 text-[15px] font-medium text-fg transition-colors hover:text-fg-muted"
+						>
+							<svg width="20" height="15" aria-hidden="true"><use href="#netbird" /></svg>
+							NetBird
+						</a>
 					</div>
 					<a
 						href="https://github.com/manasseh-fikadu/bield#try-the-demo"
@@ -381,7 +392,7 @@
 								id="login"
 								class="text-[clamp(2.5rem,6vw,6rem)] leading-none font-medium tracking-[-0.045em] text-fg"
 							>
-								Your tailnet is the login.
+								Your network is the login.
 							</h2>
 							<div
 								class="grid gap-10 xl:grid-cols-[minmax(0,37.5rem)_minmax(0,37.5rem)] xl:justify-between xl:gap-20"
@@ -389,8 +400,8 @@
 								<div class="flex min-w-0 flex-col gap-5.5">
 									<p class="text-[17px] leading-6.75 text-fg-muted">
 										There’s no password and no account to make. For each connection, Bield asks
-										Tailscale which device it comes from and who owns that device. Nothing in a
-										request can claim to be someone else.
+										Tailscale or NetBird which device it comes from and who owns that device.
+										Nothing in a request can claim to be someone else.
 									</p>
 									<dl
 										class="flex flex-col gap-1.5 rounded-[10px] border border-line bg-sheet px-4.5 py-4 font-mono text-[13px] leading-5.5"
@@ -410,9 +421,9 @@
 									</dl>
 								</div>
 								<ul class="flex min-w-0 flex-col text-[16px] leading-6.25 text-fg">
-									<li class="pb-3.25">Only your tailnet can reach it.</li>
+									<li class="pb-3.25">Only your network can reach it, unless you open it up.</li>
 									<li class="border-t border-line py-3.25">
-										Admins and read-only viewers, decided by tailnet identity.
+										Admins and read-only viewers, decided by who they are on your network.
 									</li>
 									<li class="border-t border-line py-3.25">
 										An agent can report metrics and do nothing else.
@@ -431,6 +442,105 @@
 									</li>
 								</ul>
 							</div>
+						</div>
+					</section>
+
+					<section class="flex gap-10 px-5 lg:px-20" aria-labelledby="outside">
+						<div class="hidden w-6 shrink-0 flex-col items-center lg:flex" aria-hidden="true">
+							<span
+								class="relative mt-23 size-3 rounded-full border-2 border-track bg-ground transition-[background-color,border-color,box-shadow] duration-200 data-lit:border-lamp data-lit:bg-lamp data-lit:shadow-[0_0_16px_2px_rgb(221_231_243/0.5)] xl:mt-44"
+								data-stop
+							></span>
+						</div>
+						<div class="flex min-w-0 flex-1 flex-col gap-10 pt-20 xl:gap-14 xl:pt-40">
+							<div class="flex flex-col gap-4.5 xl:flex-row xl:justify-between xl:gap-16">
+								<h2
+									id="outside"
+									class="text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:text-[44px] xl:leading-12"
+								>
+									Open it from outside, too.
+								</h2>
+								<p class="text-[17px] leading-6.75 text-fg-muted xl:max-w-150">
+									Bield stays private to your network until you say otherwise. To reach it from any
+									browser, put it behind a tunnel and sign in with a login server you choose. You
+									open no port on Bield’s machine.
+								</p>
+							</div>
+							<ol class="route">
+								<li class="route-step" data-part="step">
+									<span class="route-dot" data-part="dot" aria-hidden="true"></span>
+									<span class="text-[14px] leading-5.5 text-fg-faint">From</span>
+									<div class="route-names">
+										<span>Any browser</span>
+									</div>
+									<span class="text-[14px] leading-5.5 text-fg-muted">
+										A phone, or a computer that isn’t on your network.
+									</span>
+								</li>
+								<li class="route-step" data-part="step">
+									<span class="route-dot" data-part="dot" aria-hidden="true"></span>
+									<span class="text-[14px] leading-5.5 text-fg-faint">Through</span>
+									<div class="route-names">
+										<a
+											href="docs/pangolin/"
+											class="flex items-center gap-3 transition-colors hover:text-fg-muted"
+										>
+											<svg width="22" height="22" class="shrink-0" aria-hidden="true">
+												<use href="#pangolin" />
+											</svg>
+											Pangolin
+										</a>
+										<a
+											href="docs/cloudflare-tunnel/"
+											class="flex items-center gap-3 transition-colors hover:text-fg-muted"
+										>
+											<svg width="26" height="26" class="shrink-0" aria-hidden="true">
+												<use href="#cloudflare" />
+											</svg>
+											Cloudflare Tunnel
+										</a>
+									</div>
+									<span class="text-[14px] leading-5.5 text-fg-muted">
+										A server of your own, or Cloudflare’s.
+									</span>
+								</li>
+								<li class="route-step" data-part="step">
+									<span class="route-dot" data-part="dot" aria-hidden="true"></span>
+									<span class="text-[14px] leading-5.5 text-fg-faint">Signed in with</span>
+									<div class="route-names">
+										<a href="docs/tinyauth/" class="transition-colors hover:text-fg-muted"
+											>Tinyauth</a
+										>
+										<a
+											href="docs/configuration/#openid-connect"
+											class="transition-colors hover:text-fg-muted"
+											>OpenID Connect</a
+										>
+									</div>
+									<span class="text-[14px] leading-5.5 text-fg-muted">
+										Such as Keycloak or Pocket ID.
+									</span>
+								</li>
+								<li class="route-step route-home" data-part="step">
+									<span class="route-dot" data-part="dot" aria-hidden="true"></span>
+									<span class="text-[14px] leading-5.5 text-fg-faint">To</span>
+									<div class="route-names">
+										<span class="flex items-center gap-3">
+											<svg width="24" height="24" class="shrink-0" aria-hidden="true">
+												<use href="#bield" />
+											</svg>
+											Bield
+										</span>
+									</div>
+									<span class="text-[14px] leading-5.5 text-fg-muted">
+										On your network, with your machines behind it.
+									</span>
+								</li>
+							</ol>
+							<p class="text-[14px] leading-5.5 text-fg-faint xl:max-w-190">
+								HTTPS ends at the tunnel’s server, so it can read what passes through, terminals
+								included. Use one you trust as much as the machine Bield runs on.
+							</p>
 						</div>
 					</section>
 
@@ -596,6 +706,14 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 ./bield serve   <span class="text-fg-faint"># then open http://127.0.0.1:4700, to log Bield in to Tailscale</span></code></pre>
 									</div>
 								</div>
+								<p class="text-[14px] leading-5.5 text-fg-faint">
+									On NetBird?
+									<a
+										href="docs/netbird/#set-it-up"
+										class="text-fg-muted underline decoration-track underline-offset-2 transition-colors hover:text-fg"
+										>It takes a read-only token and one more command</a
+									>.
+								</p>
 							</div>
 							<div class="flex flex-col xl:w-110 xl:shrink-0 xl:pt-17.5">
 								<p class="pb-3.25 text-[14px] leading-5.5 text-fg-faint">Then</p>
@@ -823,8 +941,8 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 							<a href="refunds/" class="transition-colors hover:text-fg">Refunds</a>
 						</nav>
 						<p class="text-fg-faint">
-							AGPL-3.0. The agent is MIT. Not affiliated with Tailscale Inc. or the Headscale
-							project.
+							AGPL-3.0. The agent is MIT. Not affiliated with Tailscale, Headscale, NetBird,
+							Pangolin, Cloudflare or Tinyauth.
 						</p>
 					</div>
 				</footer>
@@ -832,6 +950,65 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 		</div>
 
 		<svg class="hidden" aria-hidden="true">
+			<symbol id="bield" viewBox="0 0 20 20">
+				<path
+					d="M2.5 10.5 10 3l7.5 7.5"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+				<circle cx="10" cy="13.5" r="3" fill="var(--color-amber)" />
+			</symbol>
+			<!-- The projects Bield works with, in one colour, since colour on this page means trouble. -->
+			<symbol id="tailscale" viewBox="0 0 24 24">
+				<path
+					fill="currentColor"
+					d="M24 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm0-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm6-6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 24a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm18 .5a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm9-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"
+				/>
+			</symbol>
+			<symbol id="headscale" viewBox="0 173.5 512 165">
+				<g fill="currentColor">
+					<circle cx="49.5" cy="258.3" r="49.5" />
+					<circle cx="135.9" cy="234.2" r="14.2" />
+					<circle cx="135.9" cy="283.2" r="14.2" />
+					<circle cx="200" cy="234.2" r="14.2" />
+					<circle cx="200" cy="283.2" r="14.2" />
+					<circle cx="325" cy="258.8" r="49.6" />
+					<circle cx="431.6" cy="258.8" r="49.6" />
+					<path
+						d="M273.3 173.5h-28.8v165h28.8v-11.9h-17v-141h17zm209.9 0H512v165h-28.8v-11.9h17v-141h-17z"
+					/>
+				</g>
+			</symbol>
+			<symbol id="netbird" viewBox="2 2.5 19 14.25">
+				<g fill="currentColor">
+					<path
+						fill-opacity="0.7"
+						d="m 15.348219,3.1412816 c -2.167926,0.2003778 -3.24418,1.4485057 -3.651956,2.078214 l -0.183409,0.3175001 c -0.01267,0.026458 -0.02096,0.044097 -0.02096,0.044097 l -0.0022,-0.00353 L 5.3599149,16.194095 H 13.003622 L 20.539697,3.1412816 h -5.191478"
+					/>
+					<path
+						fill-opacity="0.7"
+						d="M 13.003622,16.194095 2.5842592,5.1401206 c 0,0 11.7850008,-3.1637113 12.9315288,6.7137144 l -2.512166,4.34026"
+					/>
+					<path
+						d="m 11.460889,5.6273068 -3.1974364,5.5381882 4.7401694,5.0286 2.51079,-4.348409 C 15.117819,8.4488236 13.462092,6.5967402 11.460889,5.6273068"
+					/>
+				</g>
+			</symbol>
+			<symbol id="pangolin" viewBox="0 0 24 24">
+				<path
+					fill="currentColor"
+					d="M19.729 7.988a.852.852 0 1 1 0 1.705.85.85 0 0 1 0-1.701m3.345 3.557c-.087 2.835-2.249 6.577-5.178 7.537-3.425 1.123-6.022-.563-6.846-2.54-.642-1.542-.159-3.383 1.04-4.162 1.013-.661 2.895-.831 4.479.208-.556-1.459-2.053-2.419-3.38-2.706a5.67 5.67 0 0 0-3.681.54c1.263-1.398 4.218-2.748 7.431-1.043 2.155 1.145 3.081 2.748 3.996 4.914C23.33 10.63 21.66 6.219 18.75 3.6A14.44 14.44 0 0 0 8.71.009c1.013.627 2.2 1.52 3.3 2.562-4.853-.6-8.856.503-11.328 3.867a21.6 21.6 0 0 1 5.02-.355C2.164 8.578.107 12.766 1.154 17.139a20.2 20.2 0 0 1 2.73-3.666c-.353 3.262.136 7.673 4.33 10.527a19 19 0 0 1-.465-3.137c1.962 1.534 4.812 2.797 8.35 1.924 6.245-1.543 7.915-7.58 6.974-11.242"
+				/>
+			</symbol>
+			<symbol id="cloudflare" viewBox="0 0 24 24">
+				<path
+					fill="currentColor"
+					d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"
+				/>
+			</symbol>
 			<symbol id="github" viewBox="0 0 16 16">
 				<path
 					fill="currentColor"
