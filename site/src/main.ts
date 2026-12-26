@@ -1,8 +1,9 @@
 // What the page needs a script for: the mockups scale to fit, the real dashboard takes over from
-// the first of them, the install commands switch and copy, the waitlist form sends, and everything
-// in motion.ts. The page reads the same without any of it.
+// the first of them, the install commands switch and copy, the waitlist form sends, the star count
+// is brought up to date, and everything in motion.ts. The page reads the same without any of it.
 
 import { startMotion } from './motion.js';
+import { liveStars } from './stars.js';
 import './style.css';
 
 /** A mockup won't shrink past this. A phone scrolls it sideways instead of showing it unreadable. */
@@ -207,6 +208,7 @@ function waitlist() {
 fitMockups();
 installTabs();
 waitlist();
+void liveStars();
 void liveDemo();
 try {
 	startMotion();
