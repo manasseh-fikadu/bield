@@ -1000,13 +1000,26 @@ type Metrics struct {
 	Procs  int    `json:"procs,omitempty"`
 	Memory *Usage `json:"memory,omitempty"`
 	Swap   *Usage `json:"swap,omitempty"`
-	// Disk is the file system that holds /.
+	// Disk is the file system that holds /, or the Windows system drive.
 	Disk *Usage `json:"disk,omitempty"`
+	// Disks are the machine's other disks, by mount point: not read-only
+	// ones or network shares. They need agent 1.9.0.
+	Disks []MountedDisk `json:"disks,omitempty"`
+	// Drives are what the machine reads from and writes to each of its
+	// physical drives lately. They need agent 1.9.0.
+	Drives []DriveIO `json:"drives,omitempty"`
 	// NetRx and NetTx are bytes per second received and sent lately.
 	NetRx *float64 `json:"netRx,omitempty"`
 	NetTx *float64 `json:"netTx,omitempty"`
-	// Temp is the hottest sensor, in degrees Celsius.
+	// Temp is how hot the CPU is, or another part if no sensor says, in
+	// degrees Celsius.
 	Temp *float64 `json:"temp,omitempty"`
+	// Sensors are a Linux machine's temperature sensors, and Fans its fans, by
+	// name. They need agent 1.9.0.
+	Sensors []SensorTemp `json:"sensors,omitempty"`
+	Fans    []FanSpeed   `json:"fans,omitempty"`
+	// GPUs are a Linux machine's GPUs. They need agent 1.9.0.
+	GPUs []GPU `json:"gpus,omitempty"`
 	// Battery is missing if the machine has none.
 	Battery *Battery `json:"battery,omitempty"`
 	// Uptime is how long since the machine booted, in seconds.
@@ -1025,6 +1038,62 @@ type Battery struct {
 type Usage struct {
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
+}
+
+// MountedDisk is a disk of a machine other than the one that holds /, and how
+// much of it is used, in bytes.
+type MountedDisk struct {
+	// Mount is where it's mounted, such as /data or D:.
+	Mount string `json:"mount"`
+	Used  uint64 `json:"used"`
+	Total uint64 `json:"total"`
+}
+
+// DriveIO is what a machine reads from and writes to a physical drive, in bytes
+// per second. A drive can hold several disks, or be one part of one.
+type DriveIO struct {
+	// Name is the system's, such as sda or nvme0n1, disk0 on a Mac and C: on
+	// Windows.
+	Name  string  `json:"name"`
+	Read  float64 `json:"read"`
+	Write float64 `json:"write"`
+}
+
+// SensorTemp is how hot one of a machine's temperature sensors is.
+type SensorTemp struct {
+	// Name says what it measures: CPU, a drive such as nvme0, or the driver of
+	// its chip, and then the sensor's own label if it has one.
+	Name string `json:"name"`
+	// Temp is in degrees Celsius.
+	Temp float64 `json:"temp"`
+}
+
+// FanSpeed is how fast one of a machine's fans turns.
+type FanSpeed struct {
+	// Name is as in SensorTemp, such as "nct6798 fan2".
+	Name string `json:"name"`
+	// RPM is in turns a minute, and 0 if the fan stopped.
+	RPM float64 `json:"rpm"`
+}
+
+// GPU is what one of a machine's GPUs is doing. A field is missing if the GPU or
+// its driver doesn't say.
+type GPU struct {
+	// Name is its maker and model, such as "AMD Radeon RX 7800 XT".
+	Name string `json:"name"`
+	// Usage is the percentage of time it was busy lately. Of an Intel GPU, it
+	// may be only what the agent's own user did.
+	Usage *float64 `json:"usage,omitempty"`
+	// Memory is its own memory, and what an AMD GPU in a CPU may use of the
+	// machine's. Other GPUs that share the machine's have none.
+	Memory *Usage `json:"memory,omitempty"`
+	// Power is what it draws, in watts.
+	Power *float64 `json:"power,omitempty"`
+	// Temp is in degrees Celsius.
+	Temp *float64 `json:"temp,omitempty"`
+	// Asleep is whether the machine turned it off to save power. Bield doesn't
+	// ask it more then, since that would wake it.
+	Asleep bool `json:"asleep,omitempty"`
 }
 
 // DeviceInfo is what a machine is.
@@ -1127,6 +1196,18 @@ type DeviceHistory struct {
 	Load    []Point `json:"load"`
 	Temp    []Point `json:"temp"`
 	Battery []Point `json:"battery"`
+	// Disks are the average percentages used of the device's other disks, by
+	// mount point. A disk that's gone stays for as long as the range has it.
+	Disks []DiskHistory `json:"disks"`
+	// Drives are the average bytes per second read from and written to the
+	// device's drives, by name.
+	Drives []DriveHistory `json:"drives"`
+	// Sensors are the average temperatures of the device's sensors, and Fans
+	// the average speeds of its fans, by name.
+	Sensors []SensorHistory `json:"sensors"`
+	Fans    []FanHistory    `json:"fans"`
+	// GPUs are what the device's GPUs did on average, by name.
+	GPUs []GPUHistory `json:"gpus"`
 	// NetRx and NetTx are the average bytes per second received and sent,
 	// for the same steps.
 	NetRx []Point `json:"netRx"`
@@ -1135,6 +1216,51 @@ type DeviceHistory struct {
 	// each step in which the device was pinged. The value is null if no
 	// ping in the step got a reply.
 	RTT []Point `json:"rtt"`
+}
+
+// DiskHistory is how full a disk was, for each step in which the device
+// reported it.
+type DiskHistory struct {
+	// Mount is as in MountedDisk.
+	Mount string  `json:"mount"`
+	Used  []Point `json:"used"`
+}
+
+// DriveHistory is a drive's reads and writes, for each step in which the device
+// reported it.
+type DriveHistory struct {
+	// Name is as in DriveIO.
+	Name  string  `json:"name"`
+	Read  []Point `json:"read"`
+	Write []Point `json:"write"`
+}
+
+// SensorHistory is a sensor's temperature, for each step in which the device
+// reported it.
+type SensorHistory struct {
+	// Name is as in SensorTemp.
+	Name string  `json:"name"`
+	Temp []Point `json:"temp"`
+}
+
+// FanHistory is a fan's speed, for each step in which the device reported it.
+type FanHistory struct {
+	// Name is as in FanSpeed.
+	Name string  `json:"name"`
+	RPM  []Point `json:"rpm"`
+}
+
+// GPUHistory is what a GPU did, for each step in which the device reported it. A
+// point has no value if the GPU didn't say.
+type GPUHistory struct {
+	// Name is as in GPU.
+	Name string `json:"name"`
+	// Usage and Memory are in percent, Power in watts and Temp in degrees
+	// Celsius.
+	Usage  []Point `json:"usage"`
+	Memory []Point `json:"memory"`
+	Power  []Point `json:"power"`
+	Temp   []Point `json:"temp"`
 }
 
 // Point is a value at a time.

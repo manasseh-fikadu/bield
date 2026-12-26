@@ -39,11 +39,11 @@ func TestOverLimits(t *testing.T) {
 			t.Errorf("limits has %q, which isn't a metric", key)
 		}
 	}
-	if err := overLimits(map[string]float64{"size.binary": 42, "size.download": 1000}); err != nil {
+	if err := overLimits(map[string]float64{"size.binary": 42.5, "size.download": 1000}); err != nil {
 		t.Errorf("overLimits() at the limit = %v, want none", err)
 	}
-	err := overLimits(map[string]float64{"size.binary": 42.1, "page.home.kb": 251})
-	if want := "Binary: Binary takes 42.1 MB, and the limit is 42\nPages, first visit: Home takes 251.0 KB, and the limit is 250"; err == nil || err.Error() != want {
+	err := overLimits(map[string]float64{"size.binary": 42.6, "page.home.kb": 251})
+	if want := "Binary: Binary takes 42.6 MB, and the limit is 42.5\nPages, first visit: Home takes 251.0 KB, and the limit is 250"; err == nil || err.Error() != want {
 		t.Errorf("overLimits() = %v, want %s", err, want)
 	}
 }

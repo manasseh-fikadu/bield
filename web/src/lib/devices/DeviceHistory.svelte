@@ -1,20 +1,35 @@
 <!--
 	A device's history over a range: its CPU and memory, and under them its
-	network, its round trip from the hub, and its disk, load, temperature and
-	battery if it reports them. Pointing at the first says what
-	was running then, if Bield measures the machine. It loads again every
-	minute.
+	network, its round trip from the hub, and its disks, disk I/O, load,
+	temperatures, fans, GPUs and battery if it reports them. The temperature,
+	fan and GPU charts show one sensor or GPU at a time. Pointing at the first chart says
+	what was running then, if Bield measures the machine. It loads again
+	every minute.
 -->
 <script lang="ts">
 	import { getDeviceHistory, getDeviceUsage } from '#lib/api/client.js';
-	import type { Device, DeviceHistory, UsageSample } from '#lib/api/types.js';
+	import type { Device, DeviceHistory, GPUHistory, UsageSample } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import type { Point } from '#lib/charts/path.js';
 	import { percent, rateShort } from '#lib/format.js';
 	import { historyRanges, rangeName, type HistoryRange } from '#lib/history.js';
 	import { cpuText } from '#lib/usage.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import Select from '#lib/ui/Select.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
+
+	/** One of the two lines of a chart of bytes per second. */
+	interface Rate {
+		key: string;
+		label: string;
+		points: Point[];
+	}
+
+	/** A sensor, fan or GPU that a chart can show. */
+	interface Choice {
+		name: string;
+		points: Point[];
+	}
 
 	interface Props {
 		device: Device;
@@ -61,6 +76,44 @@
 			clearInterval(timer);
 		};
 	});
+
+	/** The sensor, the fan and the GPU that the charts show, if they were chosen. */
+	let sensor = $state('');
+	let fan = $state('');
+	let gpu = $state('');
+
+	/** The GPU charts, which all show the same GPU. */
+	const gpuCharts = [
+		{ title: 'GPU', of: (g: GPUHistory) => g.usage, format: percent, yMax: 100 },
+		{ title: 'GPU memory', of: (g: GPUHistory) => g.memory, format: percent, yMax: 100 },
+		{
+			title: 'GPU power',
+			of: (g: GPUHistory) => g.power,
+			format: (v: number) => `${v.toFixed(0)} W`
+		},
+		{
+			title: 'GPU temperature',
+			of: (g: GPUHistory) => g.temp,
+			format: (v: number) => `${v.toFixed(0)}°C`
+		}
+	];
+
+	/** The GPUs that say something, and the one to show: the chosen one, or the one that says most. */
+	function gpusOf(h: DeviceHistory) {
+		const says = (g: GPUHistory) => gpuCharts.filter((c) => hasData(c.of(g))).length;
+		const all = h.gpus.filter((g) => says(g) > 0);
+		const most = Math.max(...all.map(says));
+		return { all, shown: all.find((g) => g.name === gpu) ?? all.find((g) => says(g) === most) };
+	}
+
+	/** What the temperature chart can show: the Temperature tile's sensor, and each of the others. */
+	function temperatures(h: DeviceHistory): Choice[] {
+		const main = h.sensors.some((s) => s.name.startsWith('CPU')) ? 'CPU' : 'Main';
+		return [
+			{ name: main, points: h.temp },
+			...h.sensors.filter((s) => s.name !== main).map((s) => ({ name: s.name, points: s.temp }))
+		].filter((c) => hasData(c.points));
+	}
 
 	function hasData(...series: Point[][]): boolean {
 		return series.some((points) => points.some((p) => p.v !== null));
@@ -174,6 +227,88 @@
 	{/if}
 {/snippet}
 
+{#snippet pick(
+	title: string,
+	choices: Choice[],
+	chosen: string,
+	choose: (name: string) => void,
+	format: (v: number) => string,
+	yMax?: number
+)}
+	{@const shown = choices.find((c) => c.name === chosen) ?? choices[0]}
+	{#if shown}
+		<div class="flex min-w-0 flex-col gap-2">
+			<!-- As tall as the other charts' titles, so that the charts line up. -->
+			<div class="flex h-4 items-center justify-between gap-3">
+				<h3 class="shrink-0 text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+				{#if choices.length > 1}
+					<Select
+						size="sm"
+						aria-label="{title} to show"
+						class="max-w-52 truncate"
+						bind:value={() => shown.name, choose}
+					>
+						{#each choices as c (c.name)}
+							<option value={c.name}>{c.name}</option>
+						{/each}
+					</Select>
+				{/if}
+			</div>
+			<AreaChart
+				label="{title}{choices.length > 1 ? `, ${shown.name},` : ''} over the last {rangeName(
+					range
+				)}"
+				series={[
+					{ key: 'value', label: shown.name, color: 'var(--color-lamp)', points: shown.points }
+				]}
+				{from}
+				{to}
+				{yMax}
+				{format}
+				height={64}
+				fill={false}
+				compact
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet rates(title: string, name: string, first: Rate, second: Rate)}
+	<div class="flex min-w-0 flex-col gap-2">
+		<div class="flex justify-between gap-3">
+			<h3 class="truncate text-[12px] leading-4 font-normal text-fg-muted">{title}</h3>
+			<span class="flex shrink-0 items-center gap-3 text-[12px] leading-4 text-fg-faint">
+				<span class="flex items-center gap-1.5">
+					<span class="h-0.5 w-3 shrink-0 bg-lamp"></span>{first.label}
+				</span>
+				<span class="flex items-center gap-1.5">
+					<span class="h-0.5 w-3 shrink-0 bg-fg-faint"></span>{second.label}
+				</span>
+			</span>
+		</div>
+		<div class="relative">
+			<AreaChart
+				label="{name} over the last {rangeName(range)}"
+				series={[
+					{ ...second, color: 'var(--color-fg-faint)' },
+					{ ...first, color: 'var(--color-lamp)' }
+				]}
+				{from}
+				{to}
+				height={64}
+				fill={false}
+				compact
+				format={(v) => `${rateShort(v)}/s`}
+			/>
+			{#if !hasData(first.points, second.points)}
+				<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
+					{nothing}
+				</p>
+			{/if}
+		</div>
+	</div>
+{/snippet}
+
 <div class="flex flex-col gap-3.5">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<div class="flex items-center gap-4">
@@ -216,39 +351,12 @@
 		{/if}
 		<div class="grid gap-6 md:grid-cols-2">
 			{#if measured || hasData(h.netRx, h.netTx)}
-				<div class="flex min-w-0 flex-col gap-2">
-					<div class="flex justify-between gap-3">
-						<h3 class="text-[12px] leading-4 font-normal text-fg-muted">Network</h3>
-						<span class="flex items-center gap-3 text-[12px] leading-4 text-fg-faint">
-							<span class="flex items-center gap-1.5">
-								<span class="h-0.5 w-3 shrink-0 bg-lamp"></span>Down
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span class="h-0.5 w-3 shrink-0 bg-fg-faint"></span>Up
-							</span>
-						</span>
-					</div>
-					<div class="relative">
-						<AreaChart
-							label="Network traffic over the last {rangeName(range)}"
-							series={[
-								{ key: 'tx', label: 'Up', color: 'var(--color-fg-faint)', points: h.netTx },
-								{ key: 'rx', label: 'Down', color: 'var(--color-lamp)', points: h.netRx }
-							]}
-							{from}
-							{to}
-							height={64}
-							fill={false}
-							compact
-							format={(v) => `${rateShort(v)}/s`}
-						/>
-						{#if !hasData(h.netRx, h.netTx)}
-							<p class="absolute inset-0 grid place-items-center text-[12px] text-fg-faint">
-								{nothing}
-							</p>
-						{/if}
-					</div>
-				</div>
+				{@render rates(
+					'Network',
+					'Network traffic',
+					{ key: 'rx', label: 'Down', points: h.netRx },
+					{ key: 'tx', label: 'Up', points: h.netTx }
+				)}
 			{/if}
 			{#if !device.self}
 				<div class="flex min-w-0 flex-col gap-2">
@@ -277,8 +385,46 @@
 				</div>
 			{/if}
 			{@render small('Disk', 'Disk', h.disk, percent, 100)}
+			{#each h.disks as d (d.mount)}
+				{@render small(`Disk ${d.mount}`, `Disk ${d.mount}`, d.used, percent, 100)}
+			{/each}
+			{#each h.drives as d (d.name)}
+				{@const name = h.drives.length > 1 ? ` ${d.name}` : ''}
+				{@render rates(
+					`Disk I/O${name}`,
+					`Disk${name} reads and writes`,
+					{ key: 'read', label: 'Read', points: d.read },
+					{ key: 'write', label: 'Write', points: d.write }
+				)}
+			{/each}
 			{@render small('Load, 1 minute', 'Load', h.load, (v) => v.toFixed(2))}
-			{@render small('Temperature', 'Temperature', h.temp, (v) => `${v.toFixed(0)}°C`)}
+			{@render pick(
+				'Temperature',
+				temperatures(h),
+				sensor,
+				(name) => (sensor = name),
+				(v) => `${v.toFixed(0)}°C`
+			)}
+			{@render pick(
+				'Fan',
+				h.fans.map((f) => ({ name: f.name, points: f.rpm })),
+				fan,
+				(name) => (fan = name),
+				(v) => `${v.toFixed(0)} rpm`
+			)}
+			{#each gpuCharts as c (c.title)}
+				{@const gpus = gpusOf(h)}
+				{#if gpus.shown && hasData(c.of(gpus.shown))}
+					{@render pick(
+						c.title,
+						gpus.all.map((g) => ({ name: g.name, points: c.of(g) })),
+						gpus.shown.name,
+						(name) => (gpu = name),
+						c.format,
+						c.yMax
+					)}
+				{/if}
+			{/each}
 			{@render small('Battery', 'Battery', h.battery, percent, 100)}
 		</div>
 	{:else if failed}

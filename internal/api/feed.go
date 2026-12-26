@@ -581,6 +581,27 @@ func metricsRow(id string, s hostmetrics.Sample, b *agents.Battery) store.Metric
 			row.Disk = &pct
 		}
 	}
+	for _, d := range s.Disks {
+		if pct, ok := percent(&Usage{Used: d.Used, Total: d.Total}); ok {
+			row.Disks = append(row.Disks, store.DiskUse{Mount: d.Mount, Used: pct})
+		}
+	}
+	for _, d := range s.Drives {
+		row.Drives = append(row.Drives, store.DriveIO{Drive: d.Name, Read: d.Read, Write: d.Write})
+	}
+	for _, v := range s.Sensors {
+		row.Sensors = append(row.Sensors, store.SensorValue{Kind: store.SensorTemp, Sensor: v.Name, Value: v.Temp})
+	}
+	for _, v := range s.Fans {
+		row.Sensors = append(row.Sensors, store.SensorValue{Kind: store.SensorFan, Sensor: v.Name, Value: v.RPM})
+	}
+	for _, g := range s.GPUs {
+		v := store.GPUValue{GPU: g.Name, Usage: g.Usage, Power: g.Power, Temp: g.Temp}
+		if pct, ok := percent((*Usage)(g.Mem)); ok {
+			v.Mem = &pct
+		}
+		row.GPUs = append(row.GPUs, v)
+	}
 	if s.Load != nil {
 		row.Load1 = new(s.Load[0])
 	}

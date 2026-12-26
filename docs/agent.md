@@ -8,9 +8,59 @@ The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends 
 
 ## What you get
 
-With an agent, a machine's page shows its CPU, memory, swap, disk, network traffic, temperature, battery, load, uptime and process count, with history charts of CPU, memory, disk, network, load, temperature and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disk, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
+With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperatures, fans, GPUs, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperatures, fans, GPUs and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
 
 Bield doesn't need an agent for the machine it runs on. On Linux it measures that machine itself, and the Agents page lists it as **Built in**. If Bield runs on a Mac, it can't measure that machine, so install the agent on it like any other.
+
+### Which disks
+
+The main disk is the one that holds `/`, or the Windows system drive. From 1.9.0 the agent reports the machine's other disks too, up to 32, each by where it's mounted, such as `/data`, `/Volumes/Photos` or `D:`. A disk that's mounted in several places counts once, and so does a ZFS pool, whatever datasets it has. The agent leaves out:
+
+- Network shares, such as NFS and SMB, and FUSE mounts such as `sshfs` and `mergerfs`. The disks under a `mergerfs` pool do count.
+- Read-only disks, such as a DVD or a snap, since they're always full.
+- The EFI partition, the mounts of Docker, Podman and Kubernetes, and what isn't on a disk, such as `tmpfs`.
+- On a Mac, Time Machine's disks, which fill up on purpose. On Windows, a removable drive, a drive with no letter, and one that BitLocker has locked.
+
+Bield picks the disks of its own machine the same way. Its systemd service can't see into home directories, so a separate disk for `/home` doesn't show there.
+
+### Disk I/O
+
+From 1.9.0 the agent also reports what the machine reads from and writes to each of its physical drives, up to 32. They go by the system's name for the drive, such as `sda` or `nvme0n1`, `disk0` on a Mac, and the drive's letters on Windows, such as `C: D:`. That's by drive and not by mount point, so it counts everything the machine does with the drive, swap and the parts of a RAID, LVM or ZFS pool included. A write to a mirror of two drives shows on both.
+
+RAID, LVM, loop and zram devices don't show themselves, since what they do shows on the drives under them. Neither do optical drives, or disk images on a Mac. In a virtual machine, the drives are the virtual ones.
+
+### Temperatures and fans
+
+On Linux, from 1.9.0, the agent reports the machine's temperature sensors, up to 32, and its fans, up to 16, from `/sys/class/hwmon`, without root. They're on the machine's page under **Sensors**, and each has its history. A sensor of the CPU is called `CPU`, and one in a drive goes by the drive, such as `nvme0` or `sda`. The others go by their chip's driver, such as `nct6798` for a motherboard's. After that comes the sensor's own label, if it has one.
+
+The **Temperature** tile is the CPU's. If no sensor says how hot the CPU is, it's one of the kernel's thermal zones, as in older agents.
+
+- Bield shows what the kernel has a driver for. SATA disks need the `drivetemp` module, and many motherboards need the one that `sensors-detect` from lm-sensors finds. Reading the temperature of some SATA disks keeps them from spinning down when idle.
+- On Intel, the cores don't show one by one, since the sensor of the whole CPU is as hot as the hottest of them.
+- A sensor that reads 0, under -40°C, or 125°C and more is left out, which is how one with nothing connected reads.
+- A fan shows once it has turned since the agent started, and stays when it stops, since a connector with no fan on it reads 0 too.
+- Virtual machines usually have none.
+
+### GPUs
+
+On Linux, from 1.9.0, the agent reports what the machine's Nvidia, AMD and Intel GPUs are doing, up to 16. They're on the machine's page, each with its history, and next to the machine's name on the [Inference page](inference.md). It doesn't need root, but what a GPU says depends on its driver:
+
+| | Usage | Memory | Power | Temperature |
+| --- | --- | --- | --- | --- |
+| Nvidia, with Nvidia's driver | Yes | Yes | Most | Yes |
+| Nvidia, with `nouveau` | No | No | Some | Yes |
+| AMD, with `amdgpu` | Yes | Yes | Yes | Yes |
+| Intel, with `i915` or `xe` | See below | No | Some separate cards | Some separate cards |
+
+- For Nvidia's driver, the agent runs `nvidia-smi`, which comes with it.
+- Intel's drivers count how busy a GPU is for each program, in files that only the program's user and root can read. So an agent that isn't root adds up its own user's programs, and misses what others do, such as a media server that runs as root. If it sees no program on the GPU, it only says when the GPU was idle.
+- The first report after the agent starts has no usage or power for an Intel GPU, since both come from what changed since the one before.
+- The memory is the GPU's own. An AMD GPU built into a CPU uses the machine's memory too, so its figures add what it may use of that. Other programs can be using some of it already, so less can be free than it says. Intel's built-in GPUs don't say how much they use.
+- When reading from a GPU's driver hangs and then fails, the agent leaves that file alone for 30 seconds, and longer every time it happens again, up to 10 minutes.
+- Many laptops turn a GPU off when nothing uses it. Bield shows it as asleep and doesn't ask it more, since that would wake it. While one that can go to sleep is idle, the agent reads it once a minute at most, so its usage can show up a minute late, and leaves it out of **Sensors**. If a machine has several GPUs with Nvidia's driver and one is asleep, the others have no numbers until it wakes, since `nvidia-smi` wakes them all. For the same reason, while one that can go to sleep is idle, the others are read once a minute too.
+- The agents for macOS and Windows don't report GPUs.
+
+Bield reads the GPUs of its own machine the same way. If the install script set it up, its service can't use Nvidia's driver unless you [let it](install.md#nvidia-gpus-on-the-same-machine), so Nvidia's GPUs have no numbers there.
 
 ## What it sends
 

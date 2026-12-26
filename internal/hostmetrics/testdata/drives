@@ -1,0 +1,4 @@
+cciss/c0d0 7 9
+mmcblk0 30 50
+nvme0n1 2000 4000
+sda 100 0

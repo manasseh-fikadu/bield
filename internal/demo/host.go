@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/store"
 )
 
 // Host stands in for hostmetrics.Collector in a demo: it measures the machine
@@ -96,12 +97,36 @@ func (d *Demo) sample(m *machine, r reading, now time.Time) hostmetrics.Sample {
 		NetTx:  &r.tx,
 		Uptime: m.uptime + now.Sub(d.start),
 	}
+	for i, u := range m.disksAt(now) {
+		size := uint64(m.disks[i].gb * gib)
+		s.Disks = append(s.Disks, hostmetrics.Disk{
+			Mount: u.Mount, Used: uint64(float64(size) * u.Used / 100), Total: size,
+		})
+	}
+	for _, o := range m.drivesAt(now, r) {
+		s.Drives = append(s.Drives, hostmetrics.Drive{Name: o.Drive, Read: o.Read, Write: o.Write})
+	}
 	if m.swapGB > 0 {
 		swap := uint64(m.swapGB * gib)
 		s.Swap = &hostmetrics.Usage{Used: uint64(float64(swap) * clamp((r.mem-70)/30, 0, 0.6)), Total: swap}
 	}
 	if r.temp > 0 {
 		s.Temp = &r.temp
+	}
+	for _, v := range m.sensorsAt(now, r) {
+		if v.Kind == store.SensorFan {
+			s.Fans = append(s.Fans, hostmetrics.Fan{Name: v.Sensor, RPM: v.Value})
+		} else {
+			s.Sensors = append(s.Sensors, hostmetrics.Sensor{Name: v.Sensor, Temp: v.Value})
+		}
+	}
+	for i, v := range m.gpusAt(now, r) {
+		g := hostmetrics.GPU{Name: v.GPU, Usage: v.Usage, Power: v.Power, Temp: v.Temp}
+		if v.Mem != nil {
+			size := uint64(m.gpus[i].gb * gib)
+			g.Mem = &hostmetrics.Usage{Used: uint64(float64(size) * *v.Mem / 100), Total: size}
+		}
+		s.GPUs = append(s.GPUs, g)
 	}
 	return s
 }

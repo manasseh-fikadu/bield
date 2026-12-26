@@ -1,6 +1,7 @@
 package hostmetrics_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -67,6 +68,12 @@ type fakeSystem struct {
 	mu   sync.Mutex
 	fsys fstest.MapFS
 	disk func() (uint64, uint64, error)
+	// others are the used and available bytes of the other disks.
+	others map[string][2]uint64
+	nvidia func(context.Context) (string, error)
+	opens  []string
+	// failing is how long the files take that fail.
+	failing map[string]time.Duration
 }
 
 // change changes the files in m, or removes them if their content is "".
@@ -78,25 +85,46 @@ func (f *fakeSystem) change(m map[string]string) {
 
 func (f *fakeSystem) system() hostmetrics.System {
 	return hostmetrics.System{
-		FS: fsFunc(func() fs.FS {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			return f.fsys
-		}),
+		NvidiaSMI: f.nvidia,
+		FS:        fakeFS{f},
 		Statfs: func(path string) (uint64, uint64, error) {
-			if path != "/" {
+			if path == "/" {
+				return f.disk()
+			}
+			u, ok := f.others[path]
+			if !ok {
 				return 0, 0, errors.New("unexpected path " + path)
 			}
-			return f.disk()
+			return u[0], u[1], nil
 		},
 	}
 }
 
-// fsFunc is an fs.FS that opens files in whatever FS the function returns
-// at the time.
-type fsFunc func() fs.FS
+// fakeFS is an fs.FS that opens files as they are at the time.
+type fakeFS struct{ sys *fakeSystem }
 
-func (f fsFunc) Open(name string) (fs.File, error) { return f().Open(name) }
+func (f fakeFS) Open(name string) (fs.File, error) {
+	f.sys.mu.Lock()
+	defer f.sys.mu.Unlock()
+	f.sys.opens = append(f.sys.opens, name)
+	if d := f.sys.failing[name]; d > 0 {
+		time.Sleep(d)
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errors.New("timer expired")}
+	}
+	return f.sys.fsys.Open(name)
+}
+
+func (f fakeFS) ReadLink(name string) (string, error) {
+	f.sys.mu.Lock()
+	defer f.sys.mu.Unlock()
+	return f.sys.fsys.ReadLink(name)
+}
+
+func (f fakeFS) Lstat(name string) (fs.FileInfo, error) {
+	f.sys.mu.Lock()
+	defer f.sys.mu.Unlock()
+	return f.sys.fsys.Lstat(name)
+}
 
 func newFake() *fakeSystem {
 	return &fakeSystem{fsys: machine(), disk: func() (uint64, uint64, error) { return 60 * gib, 40 * gib, nil }}

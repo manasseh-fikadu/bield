@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { latestReleases, renderIndex, renderReleases } from './scripts/changelog';
 import { readNumbers, renderNumbers, renderStars, type Numbers } from './scripts/numbers';
+import { repo } from './src/stars';
 
 /**
  * Puts the mockups into the page, where it says <!-- @mock name -->. They're long and generated
@@ -28,9 +29,6 @@ function mockups(): Plugin {
 		}
 	};
 }
-
-/** The repository, which a release's notes are linked from. */
-const repo = 'manasseh-fikadu/bield';
 
 /**
  * Puts every release into the changelog page, where it says <!-- @changelog all -->, and a list of

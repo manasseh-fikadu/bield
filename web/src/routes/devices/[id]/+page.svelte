@@ -20,6 +20,7 @@
 	import type { Glance } from '#lib/coding/coding.js';
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
 	import { levelText, limitsOf } from '#lib/device.js';
+	import { busiest, gpuText } from '#lib/devices/gpus.js';
 	import { featuresOf } from '#lib/features.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
@@ -164,8 +165,12 @@
 	{@const limits = limitsOf(device, live.snapshot!.hub.thresholds)}
 	{@const memory = ratio(m?.memory?.used, m?.memory?.total)}
 	{@const disk = ratio(m?.disk?.used, m?.disk?.total)}
+	{@const gpu = show.stats ? busiest(m?.gpus) : undefined}
 	{@const tiles =
-		(show.stats ? 5 : 2) + [m?.battery, m?.temp, m?.swap].filter((v) => v !== undefined).length}
+		(show.stats ? 5 : 2) +
+		[show.stats ? m?.drives : undefined, gpu, m?.battery, m?.temp, m?.swap].filter(
+			(v) => v !== undefined
+		).length}
 	<div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-4 pt-5.5 pb-4.5 sm:px-6">
 		<div class="flex min-w-0 flex-col gap-1">
 			<h1 class="truncate text-[24px] leading-7.5 font-medium tracking-[-0.02em] text-fg">
@@ -252,6 +257,26 @@
 						percent(disk),
 						m.disk ? `${bytes(m.disk.total - m.disk.used)} free` : undefined,
 						levelText(disk, limits.disk, limits.diskCritical)
+					)}
+					{#if m.drives}
+						{@render stat(
+							'Disk I/O',
+							`R ${rate(m.drives.reduce((sum, d) => sum + d.read, 0))}`,
+							`W ${rate(m.drives.reduce((sum, d) => sum + d.write, 0))}`
+						)}
+					{/if}
+				{/if}
+				{#if gpu}
+					{@render stat(
+						'GPU',
+						percent(gpu.usage),
+						m.gpus!.length > 1
+							? gpu.name
+							: gpu.asleep
+								? 'Asleep'
+								: gpu.memory
+									? `${bytes(gpu.memory.total - gpu.memory.used)} free`
+									: undefined
 					)}
 				{/if}
 				{@render stat('Network', `↓${rate(m.netRx)}`, `↑${rate(m.netTx)}`)}
@@ -483,8 +508,7 @@
 			onall={() => showUsage('cpu')}
 		/>
 	{/if}
-	{#if device.os !== 'windows' && show.stats}
-		<!-- Bield reads disks with sh scripts, which Windows doesn't run. -->
+	{#if show.stats}
 		<DiskCard {device} />
 	{/if}
 
@@ -534,6 +558,51 @@
 				<p class="px-4 py-4 text-[13px] text-fg-faint">No system details without the agent.</p>
 			{/if}
 		</Card>
+		{#if show.stats && m?.gpus}
+			<Card title={m.gpus.length > 1 ? 'GPUs' : 'GPU'}>
+				<ul class={['divide-y divide-line', stale(device) && 'opacity-60']}>
+					{#each m.gpus as g (g.name)}
+						<li>
+							<p class="px-4 pt-2.5 pb-1 text-[13px] leading-5 text-fg">{g.name}</p>
+							{#if g.asleep}
+								<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Asleep, to save power</p>
+							{:else if gpuText(g) || g.power !== undefined || g.temp !== undefined}
+								<dl>
+									{#if g.usage !== undefined}
+										<DataRow label="Usage">{percent(g.usage)}</DataRow>
+									{/if}
+									{#if g.memory}
+										<DataRow label="Memory">
+											{bytes(g.memory.used)} of {bytes(g.memory.total)}
+										</DataRow>
+									{/if}
+									{#if g.power !== undefined}
+										<DataRow label="Power">{g.power.toFixed(0)} W</DataRow>
+									{/if}
+									{#if g.temp !== undefined}
+										<DataRow label="Temperature">{g.temp.toFixed(0)}°C</DataRow>
+									{/if}
+								</dl>
+							{:else}
+								<p class="px-4 pb-2.5 text-[13px] text-fg-faint">Its driver doesn't say more.</p>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		{/if}
+		{#if show.stats && (m?.sensors || m?.fans)}
+			<Card title="Sensors">
+				<dl class={['max-h-80 overflow-y-auto', stale(device) && 'opacity-60']}>
+					{#each m.sensors ?? [] as s (s.name)}
+						<DataRow label={s.name}>{s.temp.toFixed(0)}°C</DataRow>
+					{/each}
+					{#each m.fans ?? [] as f (f.name)}
+						<DataRow label={f.name}>{f.rpm.toFixed(0)} rpm</DataRow>
+					{/each}
+				</dl>
+			</Card>
+		{/if}
 		{#if device.ssh}
 			<!-- Only admins get device.ssh. -->
 			<SSHCard {device} {now} />

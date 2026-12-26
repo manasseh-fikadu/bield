@@ -15,7 +15,7 @@
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with AGENT_VERSION in agent.sh.
-$AgentVersion = '1.8.1'
+$AgentVersion = '1.9.0'
 
 $Mode = 'loop'
 foreach ($a in $args) {
@@ -339,6 +339,28 @@ function Get-Payload {
       [long]$d.Size - [long]$d.FreeSpace
     }
   }
+  # The other local drives (type 3): not removable ones, network drives or CDs. A drive that
+  # BitLocker keeps locked has no size.
+  $disks = @(Read-Value {
+    Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size -and $_.DeviceID -ne $env:SystemDrive } |
+      Sort-Object DeviceID | Select-Object -First 32 | ForEach-Object {
+        [ordered]@{ mount = [string]$_.DeviceID; used = [long]$_.Size - [long]$_.FreeSpace; total = [long]$_.Size }
+      }
+  } | Where-Object { $_ })
+  # What was read from and written to each physical drive since the machine booted. The counters are
+  # named after the drive's number and letters, such as "0 C: D:". One that was never read is empty.
+  $drives = @(Read-Value {
+    Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk |
+      Where-Object { $_.Name -ne '_Total' -and ([long]$_.DiskReadBytesPersec + [long]$_.DiskWriteBytesPersec) -gt 0 } |
+      Sort-Object Name | Select-Object -First 32 | ForEach-Object {
+        $number, $letters = ([string]$_.Name) -split ' ', 2
+        [ordered]@{
+          name = $(if ($letters) { $letters } else { "Disk $number" })
+          read = [long]$_.DiskReadBytesPersec
+          write = [long]$_.DiskWriteBytesPersec
+        }
+      }
+  } | Where-Object { $_ })
   $netRx, $netTx = Read-Value { Get-NetTotals }
 
   $temp = Read-Value {
@@ -388,9 +410,15 @@ function Get-Payload {
       swapTotal = $swapTotal
       diskUsed = $diskUsed
       diskTotal = $diskTotal
+      disks = $disks
+      drives = $drives
       netRxTotal = $netRx
       netTxTotal = $netTx
       temp = $temp
+      # Only agent.sh on Linux reads each sensor, fan and GPU.
+      sensors = @()
+      fans = @()
+      gpus = @()
       battery = $battery
       uptime = $uptime
       procs = $procCount

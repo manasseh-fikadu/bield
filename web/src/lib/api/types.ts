@@ -1463,18 +1463,39 @@ export interface Metrics {
   memory?: Usage;
   swap?: Usage;
   /**
-   * Disk is the file system that holds /.
+   * Disk is the file system that holds /, or the Windows system drive.
    */
   disk?: Usage;
+  /**
+   * Disks are the machine's other disks, by mount point: not read-only
+   * ones or network shares. They need agent 1.9.0.
+   */
+  disks?: MountedDisk[];
+  /**
+   * Drives are what the machine reads from and writes to each of its
+   * physical drives lately. They need agent 1.9.0.
+   */
+  drives?: DriveIO[];
   /**
    * NetRx and NetTx are bytes per second received and sent lately.
    */
   netRx?: number /* float64 */;
   netTx?: number /* float64 */;
   /**
-   * Temp is the hottest sensor, in degrees Celsius.
+   * Temp is how hot the CPU is, or another part if no sensor says, in
+   * degrees Celsius.
    */
   temp?: number /* float64 */;
+  /**
+   * Sensors are a Linux machine's temperature sensors, and Fans its fans, by
+   * name. They need agent 1.9.0.
+   */
+  sensors?: SensorTemp[];
+  fans?: FanSpeed[];
+  /**
+   * GPUs are a Linux machine's GPUs. They need agent 1.9.0.
+   */
+  gpus?: GPU[];
   /**
    * Battery is missing if the machine has none.
    */
@@ -1501,6 +1522,91 @@ export interface Battery {
 export interface Usage {
   used: number /* uint64 */;
   total: number /* uint64 */;
+}
+/**
+ * MountedDisk is a disk of a machine other than the one that holds /, and how
+ * much of it is used, in bytes.
+ */
+export interface MountedDisk {
+  /**
+   * Mount is where it's mounted, such as /data or D:.
+   */
+  mount: string;
+  used: number /* uint64 */;
+  total: number /* uint64 */;
+}
+/**
+ * DriveIO is what a machine reads from and writes to a physical drive, in bytes
+ * per second. A drive can hold several disks, or be one part of one.
+ */
+export interface DriveIO {
+  /**
+   * Name is the system's, such as sda or nvme0n1, disk0 on a Mac and C: on
+   * Windows.
+   */
+  name: string;
+  read: number /* float64 */;
+  write: number /* float64 */;
+}
+/**
+ * SensorTemp is how hot one of a machine's temperature sensors is.
+ */
+export interface SensorTemp {
+  /**
+   * Name says what it measures: CPU, a drive such as nvme0, or the driver of
+   * its chip, and then the sensor's own label if it has one.
+   */
+  name: string;
+  /**
+   * Temp is in degrees Celsius.
+   */
+  temp: number /* float64 */;
+}
+/**
+ * FanSpeed is how fast one of a machine's fans turns.
+ */
+export interface FanSpeed {
+  /**
+   * Name is as in SensorTemp, such as "nct6798 fan2".
+   */
+  name: string;
+  /**
+   * RPM is in turns a minute, and 0 if the fan stopped.
+   */
+  rpm: number /* float64 */;
+}
+/**
+ * GPU is what one of a machine's GPUs is doing. A field is missing if the GPU or
+ * its driver doesn't say.
+ */
+export interface GPU {
+  /**
+   * Name is its maker and model, such as "AMD Radeon RX 7800 XT".
+   */
+  name: string;
+  /**
+   * Usage is the percentage of time it was busy lately. Of an Intel GPU, it
+   * may be only what the agent's own user did.
+   */
+  usage?: number /* float64 */;
+  /**
+   * Memory is its own memory, and what an AMD GPU in a CPU may use of the
+   * machine's. Other GPUs that share the machine's have none.
+   */
+  memory?: Usage;
+  /**
+   * Power is what it draws, in watts.
+   */
+  power?: number /* float64 */;
+  /**
+   * Temp is in degrees Celsius.
+   */
+  temp?: number /* float64 */;
+  /**
+   * Asleep is whether the machine turned it off to save power. Bield doesn't
+   * ask it more then, since that would wake it.
+   */
+  asleep?: boolean;
 }
 /**
  * DeviceInfo is what a machine is.
@@ -1655,6 +1761,26 @@ export interface DeviceHistory {
   temp: Point[];
   battery: Point[];
   /**
+   * Disks are the average percentages used of the device's other disks, by
+   * mount point. A disk that's gone stays for as long as the range has it.
+   */
+  disks: DiskHistory[];
+  /**
+   * Drives are the average bytes per second read from and written to the
+   * device's drives, by name.
+   */
+  drives: DriveHistory[];
+  /**
+   * Sensors are the average temperatures of the device's sensors, and Fans
+   * the average speeds of its fans, by name.
+   */
+  sensors: SensorHistory[];
+  fans: FanHistory[];
+  /**
+   * GPUs are what the device's GPUs did on average, by name.
+   */
+  gpus: GPUHistory[];
+  /**
    * NetRx and NetTx are the average bytes per second received and sent,
    * for the same steps.
    */
@@ -1666,6 +1792,68 @@ export interface DeviceHistory {
    * ping in the step got a reply.
    */
   rtt: Point[];
+}
+/**
+ * DiskHistory is how full a disk was, for each step in which the device
+ * reported it.
+ */
+export interface DiskHistory {
+  /**
+   * Mount is as in MountedDisk.
+   */
+  mount: string;
+  used: Point[];
+}
+/**
+ * DriveHistory is a drive's reads and writes, for each step in which the device
+ * reported it.
+ */
+export interface DriveHistory {
+  /**
+   * Name is as in DriveIO.
+   */
+  name: string;
+  read: Point[];
+  write: Point[];
+}
+/**
+ * SensorHistory is a sensor's temperature, for each step in which the device
+ * reported it.
+ */
+export interface SensorHistory {
+  /**
+   * Name is as in SensorTemp.
+   */
+  name: string;
+  temp: Point[];
+}
+/**
+ * FanHistory is a fan's speed, for each step in which the device reported it.
+ */
+export interface FanHistory {
+  /**
+   * Name is as in FanSpeed.
+   */
+  name: string;
+  rpm: Point[];
+}
+/**
+ * GPUHistory is what a GPU did, for each step in which the device reported it. A
+ * point has no value if the GPU didn't say.
+ */
+export interface GPUHistory {
+  /**
+   * Name is as in GPU.
+   */
+  name: string;
+  /**
+   * Usage and Memory are in percent, Power in watts and Temp in degrees
+   * Celsius.
+   */
+  usage: Point[];
+  memory: Point[];
+  power: Point[];
+  temp: Point[];
 }
 /**
  * Point is a value at a time.

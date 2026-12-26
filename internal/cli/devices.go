@@ -26,7 +26,7 @@ func deviceCommands() []*Command {
 		{Name: "devices show", Args: "<device>", Min: 1, Max: 1, Run: runDeviceShow, Summary: "show everything Bield knows about a device"},
 		{
 			Name: "devices history", Args: "<device>", Min: 1, Max: 1, Run: runDeviceHistory, Flags: []Flag{rangeFlag},
-			Summary: "show a device's CPU, memory, disk, load, network, latency, temperature and battery over time",
+			Summary: "show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans, GPUs and battery over time",
 		},
 		{
 			Name: "devices usage", Args: "<device>", Min: 1, Max: 1, Run: runDeviceUsage,
@@ -219,6 +219,24 @@ func runDeviceShow(c *Call) error {
 			if m.Disk != nil {
 				v.Field("Disk", fmt.Sprintf("%s of %s (%s)", bytesLabel(m.Disk.Used), bytesLabel(m.Disk.Total), share(m.Disk.Used, m.Disk.Total)))
 			}
+			for _, o := range m.Disks {
+				v.Field("Disk "+o.Mount, fmt.Sprintf("%s of %s (%s)", bytesLabel(o.Used), bytesLabel(o.Total), share(o.Used, o.Total)))
+			}
+			for _, o := range m.Drives {
+				v.Field("Disk I/O "+o.Name, fmt.Sprintf("%s read, %s written", num(&o.Read, "B/s"), num(&o.Write, "B/s")))
+			}
+			if m.Temp != nil && !slices.ContainsFunc(m.Sensors, func(o api.SensorTemp) bool { return strings.HasPrefix(o.Name, "CPU") }) {
+				v.Field("Temperature", num(m.Temp, "°C"))
+			}
+			for _, o := range m.Sensors {
+				v.Field("Temperature "+o.Name, num(&o.Temp, "°C"))
+			}
+			for _, o := range m.Fans {
+				v.Field("Fan "+o.Name, num(&o.RPM, "rpm"))
+			}
+			for _, g := range m.GPUs {
+				v.Field("GPU "+g.Name, gpuLabel(g))
+			}
 			if m.Uptime > 0 {
 				v.Field("Uptime", age(time.Duration(m.Uptime)*time.Second))
 			}
@@ -299,6 +317,30 @@ func summarize(name, unit string, points []api.Point) seriesSummary {
 	return s
 }
 
+// gpuLabel sums up what a GPU says it's doing.
+func gpuLabel(g api.GPU) string {
+	if g.Asleep {
+		return "asleep"
+	}
+	var is []string
+	if g.Usage != nil {
+		is = append(is, num(g.Usage, "%")+" busy")
+	}
+	if g.Memory != nil {
+		is = append(is, fmt.Sprintf("%s of %s (%s)", bytesLabel(g.Memory.Used), bytesLabel(g.Memory.Total), share(g.Memory.Used, g.Memory.Total)))
+	}
+	if g.Power != nil {
+		is = append(is, num(g.Power, "W"))
+	}
+	if g.Temp != nil {
+		is = append(is, num(g.Temp, "°C"))
+	}
+	if len(is) == 0 {
+		return "-"
+	}
+	return strings.Join(is, ", ")
+}
+
 func num(f *float64, unit string) string {
 	if f == nil {
 		return "-"
@@ -308,6 +350,8 @@ func num(f *float64, unit string) string {
 		return bytesLabel(uint64(max(*f, 0))) + "/s"
 	case "%":
 		return fmt.Sprintf("%.0f%%", *f)
+	case "rpm":
+		return fmt.Sprintf("%.0f rpm", *f)
 	case "":
 		return fmt.Sprintf("%.2f", *f)
 	}
@@ -334,12 +378,34 @@ func runDeviceHistory(c *Call) error {
 	return c.Print(h, func(v *View) {
 		v.Printf("%s, %s to %s\n\n", v.Paint(bold, d.Name), clock(h.From), clock(h.To))
 		t := v.Table("METRIC", "LATEST", "MIN", "AVG", "MAX")
-		for _, s := range []seriesSummary{
-			summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory),
-			summarize("Disk", "%", h.Disk), summarize("Load", "", h.Load),
+		series := []seriesSummary{summarize("CPU", "%", h.CPU), summarize("Memory", "%", h.Memory), summarize("Disk", "%", h.Disk)}
+		for _, o := range h.Disks {
+			series = append(series, summarize("Disk "+o.Mount, "%", o.Used))
+		}
+		for _, o := range h.Drives {
+			series = append(series, summarize("Read "+o.Name, "B/s", o.Read), summarize("Written "+o.Name, "B/s", o.Write))
+		}
+		series = append(series, summarize("Load", "", h.Load),
 			summarize("Received", "B/s", h.NetRx), summarize("Sent", "B/s", h.NetTx), summarize("Latency", "ms", h.RTT),
-			summarize("Temperature", "°C", h.Temp), summarize("Battery", "%", h.Battery),
-		} {
+			summarize("Temperature", "°C", h.Temp))
+		for _, o := range h.Sensors {
+			series = append(series, summarize("Temperature "+o.Name, "°C", o.Temp))
+		}
+		for _, o := range h.Fans {
+			series = append(series, summarize("Fan "+o.Name, "rpm", o.RPM))
+		}
+		for _, g := range h.GPUs {
+			for _, s := range []seriesSummary{
+				summarize("Usage "+g.Name, "%", g.Usage), summarize("Memory "+g.Name, "%", g.Memory),
+				summarize("Power "+g.Name, "W", g.Power), summarize("Temperature "+g.Name, "°C", g.Temp),
+			} {
+				if s.Points > 0 {
+					series = append(series, s)
+				}
+			}
+		}
+		series = append(series, summarize("Battery", "%", h.Battery))
+		for _, s := range series {
 			if s.Points == 0 {
 				t.Row(s.Name, "-", "-", "-", "-")
 				continue

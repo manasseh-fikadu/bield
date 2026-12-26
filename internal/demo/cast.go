@@ -47,6 +47,10 @@ type machine struct {
 	cpu, cpuSwing     float64 // percent
 	mem, memSwing     float64
 	disk, diskPerDay  float64
+	disks             []disk   // besides the one that holds /
+	drives            []string // the physical ones, or nil for one with the usual name
+	fans              []string // if a sensor says how fast they turn
+	gpus              []gpu
 	rx, tx            float64 // bytes per second at a busy time
 	temp              float64 // degrees at rest, or 0 if it has no sensor
 	peak              float64 // the hour (UTC) it is busiest
@@ -72,6 +76,20 @@ type machine struct {
 	containers []container
 	workloads  []workload
 	incidents  []incident
+}
+
+// A disk is one that doesn't hold /, and used is how full it is, in percent.
+type disk struct {
+	mount string
+	gb    float64
+	used  float64
+}
+
+// A gpu is one with gb of its own memory and that draws up to watts, or 0 if it
+// doesn't say.
+type gpu struct {
+	name      string
+	gb, watts float64
 }
 
 // A workload is something that uses a machine's CPU and memory.
@@ -182,6 +200,8 @@ var baseCast = []machine{
 		rx: 4.2e6, tx: 2.6e6, temp: 41, peak: 20, uptime: 38 * 24 * time.Hour, rtt: 6 * time.Millisecond, direct: true,
 		endpoint: netip.MustParseAddrPort("192.168.1.20:41641"), joined: 330 * 24 * time.Hour,
 		agent: true, ssh: true, hasDk: true, name: "NAS", notes: "Media and backups. The 8 TB array is almost full: buy bigger disks.",
+		disks: []disk{{"/mnt/backup", 3660, 61}, {"/mnt/photos", 1830, 34}}, drives: []string{"nvme0n1", "sda", "sdb"},
+		fans: []string{"nct6798 fan1", "nct6798 fan2"},
 		containers: []container{
 			srv("jellyfin", "jellyfin/jellyfin:10.10", "media", 9, 780, port{8096, 8096, "0.0.0.0"}).healthy().volume("jellyfin_config").up(-12 * 24 * time.Hour),
 			srv("immich-server", "ghcr.io/immich-app/immich-server:v1.131", "photos", 6, 1450, port{2283, 2283, "0.0.0.0"}).healthy().volume("immich_upload"),
@@ -273,7 +293,8 @@ var baseCast = []machine{
 		cores: 16, memGB: 31, swapGB: 8, diskGB: 930, cpu: 6, cpuSwing: 10, mem: 36, memSwing: 12, disk: 64, diskPerDay: 0.2,
 		rx: 800e3, tx: 200e3, temp: 44, peak: 21, uptime: 6 * 24 * time.Hour, rtt: 3 * time.Millisecond, direct: true,
 		endpoint: netip.MustParseAddrPort("192.168.1.12:41641"), joined: 520 * 24 * time.Hour, agent: true, ssh: true, hasDk: true,
-		name: "Desktop", kind: "desktop", bursty: true,
+		name: "Desktop", kind: "desktop", bursty: true, disks: []disk{{"/data", 1830, 47}},
+		gpus: []gpu{{"NVIDIA GeForce RTX 4070", 12, 200}, {name: "AMD Radeon Graphics"}},
 		containers: []container{
 			srv("postgres-dev", "postgres:17", "dev", 1, 180, port{5432, 5432, "127.0.0.1"}).healthy().volume("pgdev_data"),
 			srv("redis-dev", "redis:8-alpine", "dev", 0.3, 14, port{6379, 6379, "127.0.0.1"}),

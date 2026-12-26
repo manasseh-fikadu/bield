@@ -205,6 +205,26 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "read a device's history", err)
 		return
 	}
+	disks, err := h.opts.Store.DiskHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
+	drives, err := h.opts.Store.DriveHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
+	sensors, err := h.opts.Store.SensorHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
+	gpus, err := h.opts.Store.GPUHistory(r.Context(), historyID, from, step)
+	if err != nil {
+		h.fail(w, r, "read a device's history", err)
+		return
+	}
 	out := DeviceHistory{
 		From: from, To: to, Step: step.Milliseconds(),
 		CPU:     make([]Point, len(metrics)),
@@ -213,6 +233,11 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		Load:    make([]Point, len(metrics)),
 		Temp:    make([]Point, len(metrics)),
 		Battery: make([]Point, len(metrics)),
+		Disks:   []DiskHistory{},
+		Drives:  []DriveHistory{},
+		Sensors: []SensorHistory{},
+		Fans:    []FanHistory{},
+		GPUs:    []GPUHistory{},
 		NetRx:   make([]Point, len(metrics)),
 		NetTx:   make([]Point, len(metrics)),
 		RTT:     make([]Point, 0, len(pings)),
@@ -223,6 +248,44 @@ func (h *handler) deviceHistory(w http.ResponseWriter, r *http.Request) {
 		out.Disk[i], out.Load[i] = Point{ts, b.Disk}, Point{ts, b.Load1}
 		out.Temp[i], out.Battery[i] = Point{ts, b.Temp}, Point{ts, b.Battery}
 		out.NetRx[i], out.NetTx[i] = Point{ts, b.NetRx}, Point{ts, b.NetTx}
+	}
+	for _, b := range disks {
+		if n := len(out.Disks); n == 0 || out.Disks[n-1].Mount != b.Mount {
+			out.Disks = append(out.Disks, DiskHistory{Mount: b.Mount})
+		}
+		d := &out.Disks[len(out.Disks)-1]
+		d.Used = append(d.Used, Point{b.Start.UnixMilli(), &b.Used})
+	}
+	for _, b := range drives {
+		if n := len(out.Drives); n == 0 || out.Drives[n-1].Name != b.Drive {
+			out.Drives = append(out.Drives, DriveHistory{Name: b.Drive})
+		}
+		d, ts := &out.Drives[len(out.Drives)-1], b.Start.UnixMilli()
+		d.Read, d.Write = append(d.Read, Point{ts, &b.Read}), append(d.Write, Point{ts, &b.Write})
+	}
+	for _, b := range sensors {
+		p := Point{b.Start.UnixMilli(), &b.Value}
+		if b.Kind == store.SensorFan {
+			if n := len(out.Fans); n == 0 || out.Fans[n-1].Name != b.Sensor {
+				out.Fans = append(out.Fans, FanHistory{Name: b.Sensor})
+			}
+			f := &out.Fans[len(out.Fans)-1]
+			f.RPM = append(f.RPM, p)
+			continue
+		}
+		if n := len(out.Sensors); n == 0 || out.Sensors[n-1].Name != b.Sensor {
+			out.Sensors = append(out.Sensors, SensorHistory{Name: b.Sensor})
+		}
+		s := &out.Sensors[len(out.Sensors)-1]
+		s.Temp = append(s.Temp, p)
+	}
+	for _, b := range gpus {
+		if n := len(out.GPUs); n == 0 || out.GPUs[n-1].Name != b.GPU {
+			out.GPUs = append(out.GPUs, GPUHistory{Name: b.GPU})
+		}
+		g, ts := &out.GPUs[len(out.GPUs)-1], b.Start.UnixMilli()
+		g.Usage, g.Memory = append(g.Usage, Point{ts, b.Usage}), append(g.Memory, Point{ts, b.Mem})
+		g.Power, g.Temp = append(g.Power, Point{ts, b.Power}), append(g.Temp, Point{ts, b.Temp})
 	}
 	for _, b := range pings {
 		p := Point{TS: b.Start.UnixMilli()}

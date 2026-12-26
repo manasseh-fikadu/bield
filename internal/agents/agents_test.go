@@ -3,9 +3,11 @@ package agents_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +46,10 @@ func TestRegistry_Record(t *testing.T) {
 			body: `{"v":1,"agentVersion":"1.2.0","hostname":"laptop","os":"linux",
 				"osVersion":"Debian GNU/Linux 13 (trixie)","kernel":"6.12.48+deb13-amd64","model":"ThinkPad X1","arch":"x86_64",
 				"metrics":{"cpu":12.5,"cores":8,"load":[0.5,0.25,0.1],"memUsed":4000,"memTotal":16000,"swapUsed":0,"swapTotal":2000,
-				"diskUsed":100,"diskTotal":500,"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
+				"diskUsed":100,"diskTotal":500,"disks":[{"mount":"/mnt/b","used":30,"total":40},{"mount":"/data","used":10,"total":20}],
+				"netRxTotal":1000,"netTxTotal":2000,"temp":45.5,
+				"sensors":[{"name":"nvme0","temp":38.5},{"name":"CPU Tctl","temp":45.5}],"fans":[{"name":"thinkpad fan1","rpm":2400}],
+				"gpus":[{"name":"NVIDIA A2","usage":35.5,"memUsed":4,"memTotal":16,"power":41.2,"temp":60,"asleep":false},{"name":"AMD GPU","usage":0,"memUsed":null,"memTotal":null,"power":null,"temp":null,"asleep":true}],
 				"battery":{"pct":80,"charging":true,"onAc":true},"uptime":3600,"procs":250}}`,
 			want: agents.Report{
 				Version: "1.2.0",
@@ -52,6 +57,16 @@ func TestRegistry_Record(t *testing.T) {
 					CPU: new(12.5), Load: &[3]float64{0.5, 0.25, 0.1}, Procs: 250,
 					Mem: hostmetrics.Usage{Used: 4000, Total: 16000}, Swap: &hostmetrics.Usage{Total: 2000},
 					Disk: &hostmetrics.Usage{Used: 100, Total: 500}, Temp: new(45.5), Uptime: time.Hour,
+					Sensors: []hostmetrics.Sensor{{Name: "CPU Tctl", Temp: 45.5}, {Name: "nvme0", Temp: 38.5}},
+					Fans:    []hostmetrics.Fan{{Name: "thinkpad fan1", RPM: 2400}},
+					GPUs: []hostmetrics.GPU{
+						{Name: "NVIDIA A2", Usage: new(35.5), Mem: &hostmetrics.Usage{Used: 4, Total: 16}, Power: new(41.2), Temp: new(60.0)},
+						{Name: "AMD GPU", Usage: new(0.0), Asleep: true},
+					},
+					Disks: []hostmetrics.Disk{
+						{Mount: "/data", Used: 10, Total: 20},
+						{Mount: "/mnt/b", Used: 30, Total: 40},
+					},
 				},
 				Info: hostmetrics.Info{
 					Hostname: "laptop", OSVersion: "Debian GNU/Linux 13 (trixie)", Kernel: "6.12.48+deb13-amd64",
@@ -65,6 +80,10 @@ func TestRegistry_Record(t *testing.T) {
 			body: `{"v":1}`,
 		},
 		{
+			name: "disks of the wrong type",
+			body: `{"v":1,"metrics":{"disks":{"mount":"/data"}}}`,
+		},
+		{
 			// The agent sends null for what the machine doesn't say.
 			name: "nulls",
 			body: `{"v":1,"hostname":null,"metrics":{"cpu":null,"cores":null,"load":[null,null,null],"memUsed":null,"memTotal":null,
@@ -74,13 +93,18 @@ func TestRegistry_Record(t *testing.T) {
 			name: "values out of range or of the wrong type",
 			body: `{"v":1,"agentVersion":"1.2.0-a-very-long-version-string-indeed","hostname":"two\nlines","model":7,
 				"metrics":{"cpu":250,"cores":-2,"load":[1,2],"memUsed":9000,"memTotal":1000,"swapTotal":0,
-				"diskUsed":"lots","diskTotal":1e30,"temp":5000,"battery":{"pct":"full"},"uptime":-5,"procs":"many"}}`,
+				"diskUsed":"lots","diskTotal":1e30,
+				"disks":[{"mount":"/a","used":9,"total":5},{"mount":"/a","used":1,"total":5},{"mount":"","used":1,"total":5},
+				{"mount":7,"used":1,"total":5},{"mount":"/none","used":1,"total":null},{"mount":"/z\n","used":"x","total":5}],"temp":5000,"battery":{"pct":"full"},"uptime":-5,"procs":"many"}}`,
 			want: agents.Report{
 				Version: "1.2.0-a-very-long-version-string",
 				Sample: hostmetrics.Sample{
 					CPU:  new(100.0),
 					Mem:  hostmetrics.Usage{Used: 1000, Total: 1000},
 					Disk: &hostmetrics.Usage{Total: 1 << 60},
+					Disks: []hostmetrics.Disk{
+						{Mount: "/a", Used: 5, Total: 5}, {Mount: "/z", Total: 5},
+					},
 				},
 				Info: hostmetrics.Info{Hostname: "two lines"},
 			},
@@ -162,6 +186,104 @@ func TestRegistry_Record_rates(t *testing.T) {
 	}
 }
 
+func TestRegistry_Record_drives(t *testing.T) {
+	t.Parallel()
+	reg := agents.NewRegistry(openStore(t), nil)
+	start := time.Unix(1_800_000_000, 0)
+	many := make([]string, hostmetrics.MaxDrives+5)
+	for i := range many {
+		many[i] = fmt.Sprintf(`{"name":"sd%02d","read":0,"write":0}`, i)
+	}
+	for i, tt := range []struct {
+		name, drives string
+		want         []hostmetrics.Drive
+	}{
+		{"the first", `[{"name":"sdb","read":1000,"write":0},{"name":"sda","read":500,"write":500}]`, nil},
+		{
+			"ten seconds later", `[{"name":"sdb","read":2000,"write":50},{"name":"sda","read":500,"write":600},{"name":"sdc","read":1,"write":1}]`,
+			[]hostmetrics.Drive{{Name: "sda", Write: 10}, {Name: "sdb", Read: 100, Write: 5}},
+		},
+		// sdb is another drive now, and sda is gone.
+		{"a swap", `[{"name":"sdb","read":10,"write":60},{"name":"sdc","read":11,"write":1}]`, []hostmetrics.Drive{{Name: "sdc", Read: 1}}},
+		{"sda is back", `[{"name":"sda","read":900,"write":900},{"name":"sda","read":1,"write":1}]`, nil},
+		{"what it can't read", `[{"name":"sda","read":"x","write":1},{"name":"","read":1,"write":1},7]`, nil},
+		{"none", `null`, nil},
+		{"many", "[" + strings.Join(many, ",") + "]", nil},
+	} {
+		hb := heartbeat(t, `{"v":1,"metrics":{"cpu":1,"drives":`+tt.drives+`}}`)
+		r, err := reg.Record(t.Context(), "nas", hb, start.Add(time.Duration(i)*10*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Sample.CPU == nil || !reflect.DeepEqual(r.Sample.Drives, tt.want) {
+			t.Errorf("%s: drives = %+v, want %+v", tt.name, r.Sample.Drives, tt.want)
+		}
+	}
+	r, err := reg.Record(t.Context(), "nas", heartbeat(t, `{"v":1,"metrics":{"drives":[`+strings.Join(many, ",")+`]}}`), start.Add(80*time.Second))
+	if err != nil || len(r.Sample.Drives) != hostmetrics.MaxDrives {
+		t.Errorf("%d drives, %v, want %d at most", len(r.Sample.Drives), err, hostmetrics.MaxDrives)
+	}
+}
+
+func TestRegistry_Record_sensors(t *testing.T) {
+	t.Parallel()
+	list := func(field, value string, n int) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf(`{"name":"s%02d","%s":%s}`, i, field, value))
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	for _, tt := range []struct {
+		name, sensors, fans string
+		temps, speeds       int
+	}{
+		{"of the wrong type", `"hot"`, `{"name":"fan1"}`, 0, 0},
+		{"what it can't read", `[{"name":"","temp":1},{"name":"a","temp":"hot"},{"name":"b","temp":5000},{"name":"c","temp":-5},{"name":"c","temp":9}]`,
+			`[{"name":"","rpm":1},{"name":"a","rpm":null},{"name":"b","rpm":-5},{"name":"b","rpm":9}]`, 1, 1},
+		{"too many", list("temp", "40", hostmetrics.MaxSensors+3), list("rpm", "900", hostmetrics.MaxFans+3), hostmetrics.MaxSensors, hostmetrics.MaxFans},
+	} {
+		s := record(t, `{"v":1,"metrics":{"cpu":1,"sensors":`+tt.sensors+`,"fans":`+tt.fans+`}}`)
+		if s.CPU == nil || len(s.Sensors) != tt.temps || len(s.Fans) != tt.speeds {
+			t.Errorf("%s: sensors = %+v, fans = %+v, want %d and %d", tt.name, s.Sensors, s.Fans, tt.temps, tt.speeds)
+		}
+	}
+}
+
+func TestRegistry_Record_gpus(t *testing.T) {
+	t.Parallel()
+	many := strings.Repeat(`{"name":"%s"},`, hostmetrics.MaxGPUs+3)
+	for i := range hostmetrics.MaxGPUs + 3 {
+		many = strings.Replace(many, "%s", fmt.Sprintf("g%d", i), 1)
+	}
+	for _, tt := range []struct {
+		name, gpus string
+		want       int
+	}{
+		{"of the wrong type", `{"name":"a"}`, 0},
+		{"without a name, or twice", `[{"usage":5},{"name":"a"},{"name":"a","usage":5}]`, 1},
+		{"too many", "[" + strings.TrimSuffix(many, ",") + "]", hostmetrics.MaxGPUs},
+	} {
+		if s := record(t, `{"v":1,"metrics":{"cpu":1,"gpus":`+tt.gpus+`}}`); s.CPU == nil || len(s.GPUs) != tt.want {
+			t.Errorf("%s: GPUs = %+v, want %d", tt.name, s.GPUs, tt.want)
+		}
+	}
+	got := record(t, `{"v":1,"metrics":{"gpus":[{"name":"a","usage":180,"memUsed":9,"memTotal":4,"power":-3,"temp":5000,"asleep":"no"}]}}`).GPUs
+	want := []hostmetrics.GPU{{Name: "a", Usage: new(100.0), Mem: &hostmetrics.Usage{Used: 4, Total: 4}, Power: new(0.0)}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a GPU out of range = %+v, want %+v", got, want)
+	}
+}
+
+func record(t *testing.T, body string) hostmetrics.Sample {
+	t.Helper()
+	r, err := agents.NewRegistry(openStore(t), nil).Record(t.Context(), "nas", heartbeat(t, body), time.Unix(1_800_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Sample
+}
+
 func TestRegistry_SetWindow(t *testing.T) {
 	t.Parallel()
 	start := time.Unix(1_800_000_000, 0)
@@ -204,7 +326,7 @@ func TestRegistry_storesReports(t *testing.T) {
 		}
 	}
 	body := `{"v":1,"agentVersion":"1.2.0","hostname":"phone-ish","metrics":{"cpu":30,"memUsed":1,"memTotal":2,
-		"diskUsed":3,"diskTotal":4,"load":[1,2,3],"netRxTotal":5,"netTxTotal":6,"battery":{"pct":50},"uptime":60,"procs":9}}`
+		"diskUsed":3,"diskTotal":4,"disks":[{"mount":"/data","used":1,"total":2}],"load":[1,2,3],"netRxTotal":5,"netTxTotal":6,"battery":{"pct":50},"uptime":60,"procs":9}}`
 	phone, err := reg.Record(t.Context(), "phone", heartbeat(t, body), start)
 	if err != nil {
 		t.Fatal(err)

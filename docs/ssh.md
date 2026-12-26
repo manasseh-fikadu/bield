@@ -50,7 +50,7 @@ Bield logs in to Windows 10, Windows 11 and Windows Server through Windows's own
 
 Whatever the account's default shell is, `cmd.exe` or PowerShell, Bield runs its commands in Windows PowerShell 5.1, which every Windows 10 and 11 has. It sends each script on standard input, so `cmd.exe`'s limit of 8191 characters for a command doesn't cut it short.
 
-On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.md#on-a-windows-machine). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no disks list or **Stopping what runs** here, Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward. **Install over SSH** installs the [agent](agent.md#installing-it-on-windows) on Windows when Bield logs in as an administrator. A Windows desktop through Remote Desktop doesn't need SSH at all, but one through TightVNC, on Windows Home, does: see [Desktops in the browser](desktop.md#windows).
+On Windows you get [Terminal](#terminal), [Files](#files) and [VS Code](vscode.md#on-a-windows-machine). A terminal is the account's default shell, or PowerShell when it opens in a folder. Windows has no tmux, so a terminal ends with its tab. The rest needs sh, or a socket SSH can't forward: Windows has no **Stopping what runs** here, its **Disks** come from its agent and can't be opened, and Docker Desktop's socket is a named pipe that Windows OpenSSH won't forward. **Install over SSH** installs the [agent](agent.md#installing-it-on-windows) on Windows when Bield logs in as an administrator. A Windows desktop through Remote Desktop doesn't need SSH at all, but one through TightVNC, on Windows Home, does: see [Desktops in the browser](desktop.md#windows).
 
 If Bield can't connect, check that the `OpenSSH-Server-In-TCP` rule in Windows Firewall allows the network profile Windows gave the Tailscale adapter.
 
@@ -114,7 +114,7 @@ The Docker page reaches another machine's Docker through the same SSH login, by 
 
 ## Disks
 
-A machine's page lists its **Disks**: each file system with how full it is, its free space and how many of its inodes are used, from `df` over SSH. It leaves out tmpfs, overlay, squashfs and the other file systems that hold no disk's files, and lists a disk mounted in several places once. Viewers see the list too, as they see Docker's overview.
+A machine's page lists its **Disks**: each file system with how full it is, its free space and how many of its inodes are used, from `df` over SSH. It leaves out tmpfs, overlay, squashfs and the other file systems that hold no disk's files, and lists a disk mounted in several places once. Viewers see the list too, as they see Docker's overview. Without SSH access, the list has [the disks the machine reports](agent.md#which-disks), without their inodes or folders.
 
 An admin can open a file system to see which folders fill it. Bield runs `du -x -d 1` on the folder, so it sizes one level at a time and stays on that file system, and you click down from the mount point to the folder that grew. Each folder links to [Files](#files). On the file system that holds Docker's data, Docker's own share shows too, with how much of its images and build cache isn't in use.
 

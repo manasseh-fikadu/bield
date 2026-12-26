@@ -1,6 +1,6 @@
 // Package hostmetrics measures the machine Bield runs on: CPU, memory, swap,
-// disk, load, network, temperature and uptime. It reads them from /proc and
-// /sys, so it only works on Linux. Other machines need the agent.
+// disks, load, network, temperatures, fans, GPUs and uptime. It reads them from
+// /proc and /sys, so it only works on Linux. Other machines need the agent.
 package hostmetrics
 
 import (
@@ -54,12 +54,22 @@ type Sample struct {
 	// for root are left out, so Total is what's used plus what's free for
 	// everyone else.
 	Disk *Usage
+	// Disks are the machine's other disks, by mount point.
+	Disks []Disk
+	// Drives are what was read from and written to each physical drive since
+	// the previous sample, by name.
+	Drives []Drive
 	// NetRx and NetTx are bytes per second received and sent since the
 	// previous sample, on the interface of the default route.
 	NetRx, NetTx *float64
-	// Temp is the hottest thermal zone, in degrees Celsius. Virtual machines
-	// often have none.
+	// Temp is how hot the CPU is, or the hottest thermal zone if no sensor
+	// says, in degrees Celsius. Virtual machines often have none.
 	Temp *float64
+	// Sensors are the machine's temperature sensors, and Fans its fans, by name.
+	Sensors []Sensor
+	Fans    []Fan
+	// GPUs are the machine's GPUs.
+	GPUs []GPU
 	// Uptime is how long since the machine booted.
 	Uptime time.Duration
 }
@@ -92,8 +102,10 @@ type System struct {
 	FS fs.FS
 	// Statfs returns how much of the file system that holds path is used,
 	// and how much more of it users other than root can use, in bytes, as df
-	// counts them.
+	// counts them. It fails if path isn't a folder.
 	Statfs func(path string) (used, avail uint64, err error)
+	// NvidiaSMI runs nvidia-smi with NvidiaQuery and returns what it printed.
+	NvidiaSMI func(ctx context.Context) (string, error)
 }
 
 // Reading is what a Collector knows at one moment.
@@ -142,7 +154,7 @@ func (c *Collector) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
-		c.collect()
+		c.collect(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -162,8 +174,8 @@ func (c *Collector) Reading() Reading {
 // one goroutine should receive from it.
 func (c *Collector) Changes() <-chan struct{} { return c.changes }
 
-func (c *Collector) collect() {
-	s, err := c.r.sample(time.Now())
+func (c *Collector) collect(ctx context.Context) {
+	s, err := c.r.sample(ctx, time.Now())
 	c.mu.Lock()
 	switch {
 	case err != nil:
@@ -189,9 +201,20 @@ func (c *Collector) collect() {
 type reader struct {
 	sys System
 
-	prevCPU *cpuTimes
-	prevNet *netTotals
-	recent  CPUWindow
+	prevCPU    *cpuTimes
+	prevNet    *netTotals
+	prevDrives map[string]driveTotals
+	// turned is the fans that have turned since Bield started, by name.
+	turned map[string]bool
+	// gpuStates are the GPUs, by PCI address, and prevGPUWork is what programs
+	// had done on the Intel ones at gpuWorkAt.
+	gpuStates   map[string]*gpuState
+	prevGPUWork map[gpuEngine]gpuWork
+	gpuWorkAt   time.Time
+	smi         nvidiaSMI
+	// slow is the files that took long to fail, by name.
+	slow   map[string]slowFile
+	recent CPUWindow
 	// window is how far back CPUSustained averages.
 	window func() time.Duration
 }
@@ -206,7 +229,7 @@ type netTotals struct {
 
 // sample measures the machine at now. It fails only if it can't read the
 // CPU or memory. Anything else it can't read is left out.
-func (r *reader) sample(now time.Time) (Sample, error) {
+func (r *reader) sample(ctx context.Context, now time.Time) (Sample, error) {
 	s := Sample{At: now}
 	cpu, err := r.cpu()
 	if err != nil {
@@ -230,8 +253,13 @@ func (r *reader) sample(now time.Time) (Sample, error) {
 	if used, avail, err := r.sys.Statfs("/"); err == nil && used+avail > 0 {
 		s.Disk = &Usage{Used: used, Total: used + avail}
 	}
+	s.Disks = r.disks(s.Disk)
+	s.Drives = r.drives(now)
 	s.NetRx, s.NetTx = r.network(now)
-	s.Temp = r.temperature()
+	if s.Sensors, s.Fans, s.Temp = r.sensors(); s.Temp == nil {
+		s.Temp = r.temperature()
+	}
+	s.GPUs = r.gpus(ctx, now)
 	if up, err := r.read("proc/uptime"); err == nil {
 		if f := strings.Fields(up); len(f) > 0 {
 			if secs, err := strconv.ParseFloat(f[0], 64); err == nil {

@@ -29,6 +29,14 @@ type MetricsRow struct {
 	Temp *float64
 	// Battery is how charged the battery was, in percent.
 	Battery *float64
+	// Disks are the device's other disks.
+	Disks []DiskUse
+	// Drives are what it read from and wrote to its drives.
+	Drives []DriveIO
+	// Sensors are its temperature sensors and fans.
+	Sensors []SensorValue
+	// GPUs are what its GPUs did.
+	GPUs []GPUValue
 }
 
 // AddMetrics records rows for their devices' history.
@@ -52,7 +60,16 @@ func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 				return err
 			}
 		}
-		return nil
+		if err := addDisks(ctx, tx, rows); err != nil {
+			return err
+		}
+		if err := addDrives(ctx, tx, rows); err != nil {
+			return err
+		}
+		if err := addSensors(ctx, tx, rows); err != nil {
+			return err
+		}
+		return addGPUs(ctx, tx, rows)
 	})
 	if err != nil {
 		return fmt.Errorf("record metrics: %w", err)

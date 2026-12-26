@@ -4,7 +4,7 @@ Bield keeps device history as raw samples for 48 hours, then as averages of 5 mi
 
 ## What is summed up
 
-Every 30 seconds Bield records each device's CPU, memory, disk, load, network, temperature and battery, and every minute the round-trip time of a ping. Every 5 minutes, it folds the samples whose time is over into buckets (`metrics_rollup` and `pings_rollup` in the database), and the 5-minute buckets into buckets of an hour, weighing each by the samples in it. Once a bucket exists, the raw samples it sums up can go: Bield deletes them after 48 hours, and never before they're in a bucket.
+Every 30 seconds Bield records each device's CPU, memory, disks, disk I/O, load, network, temperatures, fans, GPUs and battery, and every minute the round-trip time of a ping. Every 5 minutes, it folds the samples whose time is over into buckets (`metrics_rollup`, `disk_metrics_rollup`, `drive_metrics_rollup`, `sensor_metrics_rollup`, `gpu_metrics_rollup` and `pings_rollup` in the database), and the 5-minute buckets into buckets of an hour, weighing each by the samples in it. Once a bucket exists, the raw samples it sums up can go: Bield deletes them after 48 hours, and never before they're in a bucket.
 
 | What | Kept for |
 | --- | --- |
@@ -29,7 +29,7 @@ Saved runs are lines in [internal/perf/history.jsonl](../internal/perf/history.j
 
 A change is called better or worse only if it's more than two runs of the same code differ by. A goal that isn't met doesn't fail the command.
 
-CI does fail when the binary is over 42 MB, or when a first visit to the home page downloads more than 250 KB. `go run ./internal/perf -only size,pages -check` does the same on your machine, after `make web`. If a change is worth its size, raise the limit in [internal/perf/report.go](../internal/perf/report.go) in the same pull request.
+CI does fail when the binary is over 42.5 MB, or when a first visit to the home page downloads more than 250 KB. `go run ./internal/perf -only size,pages -check` does the same on your machine, after `make web`. If a change is worth its size, raise the limit in [internal/perf/report.go](../internal/perf/report.go) in the same pull request.
 
 | Part | What it measures |
 | --- | --- |

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,9 +37,12 @@ const (
 	maxShort   = 32
 	maxBytes   = 1 << 60 // an exabyte
 	maxCores   = 4096
+	maxLoad    = 1e6
 	maxProcs   = 1e7
 	maxUptime  = 100 * 365 * 24 * time.Hour
 	maxTempAbs = 1000
+	maxRPM     = 1_000_000
+	maxWatts   = 100_000
 )
 
 // ErrVersion means a heartbeat isn't in a format Bield knows.
@@ -68,27 +72,126 @@ type Heartbeat struct {
 }
 
 type metrics struct {
-	CPU        number   `json:"cpu"`
-	Cores      number   `json:"cores"`
-	Load       []number `json:"load"`
-	MemUsed    number   `json:"memUsed"`
-	MemTotal   number   `json:"memTotal"`
-	SwapUsed   number   `json:"swapUsed"`
-	SwapTotal  number   `json:"swapTotal"`
-	DiskUsed   number   `json:"diskUsed"`
-	DiskTotal  number   `json:"diskTotal"`
-	NetRxTotal number   `json:"netRxTotal"`
-	NetTxTotal number   `json:"netTxTotal"`
-	Temp       number   `json:"temp"`
-	Battery    *battery `json:"battery"`
-	Uptime     number   `json:"uptime"`
-	Procs      number   `json:"procs"`
+	CPU       number   `json:"cpu"`
+	Cores     number   `json:"cores"`
+	Load      []number `json:"load"`
+	MemUsed   number   `json:"memUsed"`
+	MemTotal  number   `json:"memTotal"`
+	SwapUsed  number   `json:"swapUsed"`
+	SwapTotal number   `json:"swapTotal"`
+	DiskUsed  number   `json:"diskUsed"`
+	DiskTotal number   `json:"diskTotal"`
+	// Disks are the machine's other disks. Agents older than 1.9.0 leave them
+	// out.
+	Disks disks `json:"disks"`
+	// Drives are what the machine read from and wrote to its physical drives
+	// since it booted. They came with Disks.
+	Drives     drives `json:"drives"`
+	NetRxTotal number `json:"netRxTotal"`
+	NetTxTotal number `json:"netTxTotal"`
+	Temp       number `json:"temp"`
+	// Sensors and Fans are a Linux machine's temperature sensors and fans.
+	// They came with Disks.
+	Sensors sensors `json:"sensors"`
+	Fans    fans    `json:"fans"`
+	// GPUs are a Linux machine's GPUs. They came with Disks.
+	GPUs    gpus     `json:"gpus"`
+	Battery *battery `json:"battery"`
+	Uptime  number   `json:"uptime"`
+	Procs   number   `json:"procs"`
 }
 
 type battery struct {
 	Pct      number `json:"pct"`
 	Charging flag   `json:"charging"`
 	OnAC     flag   `json:"onAc"`
+}
+
+type disk struct {
+	Mount text   `json:"mount"`
+	Used  number `json:"used"`
+	Total number `json:"total"`
+}
+
+// disks is a JSON value that counts only if it's a list of disks.
+type disks []disk
+
+func (d *disks) UnmarshalJSON(b []byte) error {
+	var list []disk
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type drive struct {
+	Name  text   `json:"name"`
+	Read  number `json:"read"`
+	Write number `json:"write"`
+}
+
+// drives is a JSON value that counts only if it's a list of drives.
+type drives []drive
+
+func (d *drives) UnmarshalJSON(b []byte) error {
+	var list []drive
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type sensor struct {
+	Name text   `json:"name"`
+	Temp number `json:"temp"`
+}
+
+// sensors is a JSON value that counts only if it's a list of sensors.
+type sensors []sensor
+
+func (d *sensors) UnmarshalJSON(b []byte) error {
+	var list []sensor
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type fan struct {
+	Name text   `json:"name"`
+	RPM  number `json:"rpm"`
+}
+
+// fans is a JSON value that counts only if it's a list of fans.
+type fans []fan
+
+func (d *fans) UnmarshalJSON(b []byte) error {
+	var list []fan
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
+}
+
+type gpu struct {
+	Name     text   `json:"name"`
+	Usage    number `json:"usage"`
+	MemUsed  number `json:"memUsed"`
+	MemTotal number `json:"memTotal"`
+	Power    number `json:"power"`
+	Temp     number `json:"temp"`
+	Asleep   flag   `json:"asleep"`
+}
+
+// gpus is a JSON value that counts only if it's a list of GPUs.
+type gpus []gpu
+
+func (d *gpus) UnmarshalJSON(b []byte) error {
+	var list []gpu
+	if json.Unmarshal(b, &list) == nil {
+		*d = list
+	}
+	return nil
 }
 
 // number is a JSON value that counts only if it's a number.
@@ -172,14 +275,34 @@ type agent struct {
 	report Report
 	// net is the network counters of the previous heartbeat, if it had them.
 	net *counters
-	cpu hostmetrics.CPUWindow
+	// drives is the counters of each drive in the previous heartbeat, by name.
+	drives map[string]counters
+	cpu    hostmetrics.CPUWindow
 	// savedAt is when the report was last stored.
 	savedAt time.Time
 }
 
+// counters are how many bytes a machine had received and sent, or read and
+// written, at a time.
 type counters struct {
-	at     time.Time
-	rx, tx float64
+	at      time.Time
+	in, out float64
+}
+
+// since returns the bytes per second between prev and c. Counters start again
+// when a machine boots or changes interfaces, so there are no rates if they
+// went back, or if prev is long ago. Nor are there if they went up by more than
+// a machine can move, as their rates could be infinite, which JSON can't hold.
+func (c counters) since(prev counters) (in, out float64, ok bool) {
+	gap := c.at.Sub(prev.at)
+	if gap <= 0 || gap >= maxRateGap || c.in < prev.in || c.out < prev.out {
+		return 0, 0, false
+	}
+	in, out = (c.in-prev.in)/gap.Seconds(), (c.out-prev.out)/gap.Seconds()
+	if max(in, out) > maxBytes {
+		return 0, 0, false
+	}
+	return in, out, true
 }
 
 // NewRegistry returns a Registry that stores reports in st.
@@ -321,8 +444,8 @@ func (r *Registry) changed() {
 	}
 }
 
-// parse checks a heartbeat that arrived at now, and works out network rates
-// from the counters in it and the previous one.
+// parse checks a heartbeat that arrived at now, and works out the network's
+// and the drives' rates from the counters in it and the previous one.
 func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report {
 	m := hb.Metrics
 	s := hostmetrics.Sample{At: now, CPU: percent(m.CPU), Procs: int(upTo(m.Procs, maxProcs))}
@@ -331,31 +454,33 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	}
 	s.CPUSustained = a.cpu.Average(now, window)
 	if len(m.Load) == 3 && m.Load[0].v != nil && m.Load[1].v != nil && m.Load[2].v != nil {
-		s.Load = &[3]float64{max(0, *m.Load[0].v), max(0, *m.Load[1].v), max(0, *m.Load[2].v)}
+		s.Load = &[3]float64{upTo(m.Load[0], maxLoad), upTo(m.Load[1], maxLoad), upTo(m.Load[2], maxLoad)}
 	}
 	if u := usage(m.MemUsed, m.MemTotal); u != nil {
 		s.Mem = *u
 	}
 	s.Swap = usage(m.SwapUsed, m.SwapTotal)
 	s.Disk = usage(m.DiskUsed, m.DiskTotal)
+	s.Disks = otherDisks(m.Disks)
 	if t := m.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
 		s.Temp = t
 	}
+	s.Sensors, s.Fans, s.GPUs = temperatures(m.Sensors), fanSpeeds(m.Fans), graphics(m.GPUs)
 	s.Uptime = time.Duration(upTo(m.Uptime, maxUptime.Seconds())) * time.Second
 
 	rx, tx := m.NetRxTotal.v, m.NetTxTotal.v
 	if rx != nil && tx != nil && *rx >= 0 && *tx >= 0 {
-		// Counters start again when a machine boots or changes interfaces,
-		// so a heartbeat whose counters went back has no rates.
-		if p := a.net; p != nil && now.After(p.at) && now.Sub(p.at) < maxRateGap && *rx >= p.rx && *tx >= p.tx {
-			secs := now.Sub(p.at).Seconds()
-			rxRate, txRate := (*rx-p.rx)/secs, (*tx-p.tx)/secs
-			s.NetRx, s.NetTx = &rxRate, &txRate
+		cur := counters{at: now, in: *rx, out: *tx}
+		if a.net != nil {
+			if rxRate, txRate, ok := cur.since(*a.net); ok {
+				s.NetRx, s.NetTx = &rxRate, &txRate
+			}
 		}
-		a.net = &counters{at: now, rx: *rx, tx: *tx}
+		a.net = &cur
 	} else {
 		a.net = nil
 	}
+	s.Drives = a.driveRates(m.Drives, now)
 
 	report := Report{
 		ReceivedAt: now,
@@ -378,6 +503,30 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	return report
 }
 
+// driveRates returns the bytes per second read from and written to the drives
+// in a heartbeat that arrived at now, by name, and keeps their counters for the
+// next one.
+func (a *agent) driveRates(list []drive, now time.Time) []hostmetrics.Drive {
+	prev := a.drives
+	a.drives = map[string]counters{}
+	var out []hostmetrics.Drive
+	for _, d := range list {
+		name := clean(d.Name, maxShort)
+		if _, dup := a.drives[name]; dup || name == "" || d.Read.v == nil || d.Write.v == nil || len(a.drives) == hostmetrics.MaxDrives {
+			continue
+		}
+		cur := counters{at: now, in: max(0, *d.Read.v), out: max(0, *d.Write.v)}
+		a.drives[name] = cur
+		if p, ok := prev[name]; ok {
+			if read, write, ok := cur.since(p); ok {
+				out = append(out, hostmetrics.Drive{Name: name, Read: read, Write: write})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Drive) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
 // percent returns n as a percentage from 0 to 100, or nil if it's missing.
 func percent(n number) *float64 {
 	if n.v == nil {
@@ -394,6 +543,79 @@ func usage(used, total number) *hostmetrics.Usage {
 	}
 	t := uint64(upTo(total, maxBytes))
 	return &hostmetrics.Usage{Used: min(t, uint64(upTo(used, maxBytes))), Total: t}
+}
+
+// otherDisks returns the disks of a heartbeat that have a mount point and a
+// size, by mount point, each once.
+func otherDisks(list []disk) []hostmetrics.Disk {
+	var out []hostmetrics.Disk
+	for _, d := range list {
+		mount, u := clean(d.Mount, maxText), usage(d.Used, d.Total)
+		if mount == "" || u == nil || slices.ContainsFunc(out, func(o hostmetrics.Disk) bool { return o.Mount == mount }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Disk{Mount: mount, Usage: *u}); len(out) == hostmetrics.MaxDisks {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Disk) int { return strings.Compare(a.Mount, b.Mount) })
+	return out
+}
+
+// temperatures returns the temperature sensors of a heartbeat that have a name
+// and a value, by name, each once.
+func temperatures(list []sensor) []hostmetrics.Sensor {
+	var out []hostmetrics.Sensor
+	for _, v := range list {
+		name, t := clean(v.Name, maxText), v.Temp.v
+		if name == "" || t == nil || math.Abs(*t) > maxTempAbs || slices.ContainsFunc(out, func(o hostmetrics.Sensor) bool { return o.Name == name }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Sensor{Name: name, Temp: *t}); len(out) == hostmetrics.MaxSensors {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Sensor) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// fanSpeeds returns the fans of a heartbeat as temperatures does its sensors.
+func fanSpeeds(list []fan) []hostmetrics.Fan {
+	var out []hostmetrics.Fan
+	for _, v := range list {
+		name := clean(v.Name, maxText)
+		if name == "" || v.RPM.v == nil || slices.ContainsFunc(out, func(o hostmetrics.Fan) bool { return o.Name == name }) {
+			continue
+		}
+		if out = append(out, hostmetrics.Fan{Name: name, RPM: upTo(v.RPM, maxRPM)}); len(out) == hostmetrics.MaxFans {
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b hostmetrics.Fan) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// graphics returns the GPUs of a heartbeat that have a name, in its order, each
+// once.
+func graphics(list []gpu) []hostmetrics.GPU {
+	var out []hostmetrics.GPU
+	for _, v := range list {
+		name := clean(v.Name, maxText)
+		if name == "" || slices.ContainsFunc(out, func(o hostmetrics.GPU) bool { return o.Name == name }) {
+			continue
+		}
+		g := hostmetrics.GPU{Name: name, Usage: percent(v.Usage), Mem: usage(v.MemUsed, v.MemTotal), Asleep: bool(v.Asleep)}
+		if v.Power.v != nil {
+			g.Power = new(upTo(v.Power, maxWatts))
+		}
+		if t := v.Temp.v; t != nil && math.Abs(*t) <= maxTempAbs {
+			g.Temp = t
+		}
+		if out = append(out, g); len(out) == hostmetrics.MaxGPUs {
+			break
+		}
+	}
+	return out
 }
 
 // upTo returns n between 0 and most, or 0 if it's missing.
@@ -413,8 +635,8 @@ func clean(t text, n int) string {
 	return s
 }
 
-// saved is a Report as the store keeps it. Network rates and sustained CPU
-// aren't kept, since they're out of date by the time anyone reads them.
+// saved is a Report as the store keeps it. The network's and the drives' rates
+// and sustained CPU aren't kept, since they're out of date by the time anyone reads them.
 type saved struct {
 	Version  string        `json:"version"`
 	CPU      *float64      `json:"cpu,omitempty"`
@@ -423,7 +645,11 @@ type saved struct {
 	Mem      *savedUsage   `json:"mem,omitempty"`
 	Swap     *savedUsage   `json:"swap,omitempty"`
 	Disk     *savedUsage   `json:"disk,omitempty"`
+	Disks    []savedDisk   `json:"disks,omitempty"`
 	Temp     *float64      `json:"temp,omitempty"`
+	Sensors  []savedSensor `json:"sensors,omitempty"`
+	Fans     []savedFan    `json:"fans,omitempty"`
+	GPUs     []savedGPU    `json:"gpus,omitempty"`
 	Uptime   int64         `json:"uptime,omitempty"` // seconds
 	Battery  *savedBattery `json:"battery,omitempty"`
 	Hostname string        `json:"hostname,omitempty"`
@@ -437,6 +663,30 @@ type saved struct {
 type savedUsage struct {
 	Used  uint64 `json:"used"`
 	Total uint64 `json:"total"`
+}
+
+type savedDisk struct {
+	Mount string `json:"mount"`
+	savedUsage
+}
+
+type savedSensor struct {
+	Name string  `json:"name"`
+	Temp float64 `json:"temp"`
+}
+
+type savedFan struct {
+	Name string  `json:"name"`
+	RPM  float64 `json:"rpm"`
+}
+
+type savedGPU struct {
+	Name   string      `json:"name"`
+	Usage  *float64    `json:"usage,omitempty"`
+	Mem    *savedUsage `json:"mem,omitempty"`
+	Power  *float64    `json:"power,omitempty"`
+	Temp   *float64    `json:"temp,omitempty"`
+	Asleep bool        `json:"asleep,omitempty"`
 }
 
 type savedBattery struct {
@@ -455,6 +705,18 @@ func newSaved(r Report) saved {
 	}
 	if s.Mem.Total > 0 {
 		out.Mem = saveUsage(&s.Mem)
+	}
+	for _, d := range s.Disks {
+		out.Disks = append(out.Disks, savedDisk{d.Mount, savedUsage(d.Usage)})
+	}
+	for _, v := range s.Sensors {
+		out.Sensors = append(out.Sensors, savedSensor(v))
+	}
+	for _, v := range s.Fans {
+		out.Fans = append(out.Fans, savedFan(v))
+	}
+	for _, v := range s.GPUs {
+		out.GPUs = append(out.GPUs, savedGPU{v.Name, v.Usage, (*savedUsage)(v.Mem), v.Power, v.Temp, v.Asleep})
 	}
 	if b := r.Battery; b != nil {
 		out.Battery = &savedBattery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}
@@ -489,6 +751,18 @@ func (s saved) report(at time.Time) Report {
 	}
 	if m := usage(s.Mem); m != nil {
 		r.Sample.Mem = *m
+	}
+	for _, d := range s.Disks {
+		r.Sample.Disks = append(r.Sample.Disks, hostmetrics.Disk{Mount: d.Mount, Usage: hostmetrics.Usage(d.savedUsage)})
+	}
+	for _, v := range s.Sensors {
+		r.Sample.Sensors = append(r.Sample.Sensors, hostmetrics.Sensor(v))
+	}
+	for _, v := range s.Fans {
+		r.Sample.Fans = append(r.Sample.Fans, hostmetrics.Fan(v))
+	}
+	for _, v := range s.GPUs {
+		r.Sample.GPUs = append(r.Sample.GPUs, hostmetrics.GPU{Name: v.Name, Usage: v.Usage, Mem: (*hostmetrics.Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
 	}
 	if b := s.Battery; b != nil {
 		r.Battery = &Battery{Percent: b.Percent, Charging: b.Charging, OnAC: b.OnAC}

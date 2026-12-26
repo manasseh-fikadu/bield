@@ -72,7 +72,7 @@ var metrics = []metric{
 // out the same on every machine, and leave some room above the goal or what
 // was last measured.
 var limits = map[string]float64{
-	"size.binary":  42,
+	"size.binary":  42.5,
 	"page.home.kb": 250,
 }
 

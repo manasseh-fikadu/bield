@@ -23,6 +23,7 @@
 		linePath,
 		nearest,
 		niceMax,
+		niceMin,
 		runs,
 		timeTickFormat,
 		typicalStep
@@ -95,6 +96,7 @@
 	const top = $derived(
 		yMax !== undefined && yMax > 0 ? yMax : niceMax(Math.max(0, ...all.map((p) => p.v ?? 0)) * 1.1)
 	);
+	const bottom = $derived(niceMin(Math.min(0, ...all.map((p) => p.v ?? 0)) * 1.1));
 	const innerW = $derived(Math.max(0, width - pad.left - pad.right));
 	const innerH = $derived(height - pad.top - pad.bottom);
 	const baseline = $derived(pad.top + innerH);
@@ -106,10 +108,10 @@
 	}
 
 	function y(v: number): number {
-		return pad.top + innerH - (Math.min(v, top) / top) * innerH;
+		return pad.top + innerH - ((Math.min(v, top) - bottom) / (top - bottom)) * innerH;
 	}
 
-	const yTicks = $derived([0, 0.5, 1].map((f) => f * top));
+	const yTicks = $derived([0, 0.5, 1].map((f) => bottom + f * (top - bottom)));
 	const xTicks = $derived.by(() => {
 		if (width <= 0) {
 			return [];

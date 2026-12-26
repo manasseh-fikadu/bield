@@ -40,7 +40,7 @@ This needs agent 1.8.0 or newer. An older one ignores the ports, and the Inferen
 
 ## The Inference page
 
-The page lists each machine's runners and their models: whether each model is loaded or only available, its type, context length, size and quantization. Search, and filter by machine, runner or state. Viewers see the models, but not the ports, processes, services or containers.
+The page lists each machine's runners and their models: whether each model is loaded or only available, its type, context length, size and quantization. Search, and filter by machine, runner or state. Viewers see the models, but not the ports, processes, services or containers. Under a machine's name is how busy its [GPUs](agent.md#gpus) are and how much of their memory is free, if its agent is 1.9.0 or newer.
 
 Each runner says how Bield reaches it, or why it can't:
 

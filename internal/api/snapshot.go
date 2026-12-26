@@ -415,6 +415,21 @@ func newMetrics(s hostmetrics.Sample) *Metrics {
 	if s.Disk != nil {
 		m.Disk = &Usage{Used: s.Disk.Used, Total: s.Disk.Total}
 	}
+	for _, d := range s.Disks {
+		m.Disks = append(m.Disks, MountedDisk{Mount: d.Mount, Used: d.Used, Total: d.Total})
+	}
+	for _, d := range s.Drives {
+		m.Drives = append(m.Drives, DriveIO{Name: d.Name, Read: d.Read, Write: d.Write})
+	}
+	for _, v := range s.Sensors {
+		m.Sensors = append(m.Sensors, SensorTemp{Name: v.Name, Temp: v.Temp})
+	}
+	for _, v := range s.Fans {
+		m.Fans = append(m.Fans, FanSpeed{Name: v.Name, RPM: v.RPM})
+	}
+	for _, v := range s.GPUs {
+		m.GPUs = append(m.GPUs, GPU{Name: v.Name, Usage: v.Usage, Memory: (*Usage)(v.Mem), Power: v.Power, Temp: v.Temp, Asleep: v.Asleep})
+	}
 	return m
 }
 
@@ -446,6 +461,11 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	if m := d.Metrics; m != nil {
 		if pct, ok := percent(m.Disk); ok && rules.Disk && pct >= t.DiskWarn {
 			reasons = append(reasons, fmt.Sprintf("Disk %.0f%% full", pct))
+		}
+		for _, disk := range m.Disks {
+			if pct, ok := percent(disk.usage()); ok && rules.Disk && pct >= t.DiskWarn {
+				reasons = append(reasons, fmt.Sprintf("Disk %s %.0f%% full", disk.Mount, pct))
+			}
 		}
 		if pct, ok := percent(m.Memory); ok && rules.Memory && pct >= t.MemoryWarn {
 			reasons = append(reasons, fmt.Sprintf("Memory %.0f%% used", pct))
@@ -497,6 +517,8 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	}
 	return StatusOnline, "Online"
 }
+
+func (d MountedDisk) usage() *Usage { return &Usage{Used: d.Used, Total: d.Total} }
 
 // percent returns how much of u is used, in percent.
 func percent(u *Usage) (float64, bool) {
