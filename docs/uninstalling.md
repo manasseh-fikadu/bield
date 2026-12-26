@@ -20,6 +20,12 @@ powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [N
 
 Either one stops the agent, tells Bield to forget it, and deletes the agent's files. The Agents page in Bield has an **Uninstall** button for machines it has SSH access to, which does the same. See [The agent](agent.md#uninstalling).
 
+If you had root read the [health of a machine's drives](agent.md#drive-health), remove that too:
+
+```sh
+curl -fsSL https://bield.example.ts.net/api/agent/smart.sh | sudo bash -s -- --remove
+```
+
 If Bield is already gone, the agent still has to go. On Linux:
 
 ```sh

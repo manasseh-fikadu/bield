@@ -8,7 +8,7 @@ The agent is one bash script, [`agent/agent.sh`](../agent/agent.sh), that sends 
 
 ## What you get
 
-With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperatures, fans, GPUs, RAID arrays, ZFS pools, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperatures, fans, GPUs and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, RAID arrays and ZFS pools, memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
+With an agent, a machine's page shows its CPU, memory, swap, disks, disk I/O, network traffic, temperatures, fans, GPUs, RAID arrays, ZFS pools, battery, load, uptime and process count, with history charts of CPU, memory, each disk, disk I/O, network, load, temperatures, fans, GPUs and battery from the last hour to 90 days, and a list of what uses the CPU and memory. Bield can raise [alerts](settings.md#alerts) about disks, RAID arrays and ZFS pools, [failing drives](#drive-health), memory, CPU and a stopped agent. Without one, a machine only shows what Tailscale knows.
 
 Bield doesn't need an agent for the machine it runs on. On Linux it measures that machine itself, and the Agents page lists it as **Built in**. If Bield runs on a Mac, it can't measure that machine, so install the agent on it like any other.
 
@@ -50,6 +50,36 @@ On Linux, from 1.9.0, the agent reports how the machine's software RAID arrays (
 - The agents for macOS and Windows don't report any.
 
 Bield reads those of its own machine the same way.
+
+### Drive health
+
+A drive keeps count of its own problems, which is called S.M.A.R.T.: the sectors it couldn't read, how worn an SSD is, and whether it expects to fail. Only root can ask for it, and the agent isn't root. So on Linux you can have root ask once an hour and leave the answers in a file, which the agent sends along from 1.9.0. Install smartmontools 7.0 or newer, such as with `sudo apt install smartmontools`, and then run this on the machine:
+
+```sh
+curl -fsSL https://bield.example.ts.net/api/agent/smart.sh | sudo bash
+```
+
+The Agents page has the command with your Bield's address, under **How it works**. The machine's page then shows **Drive health**, and Bield raises an [alert](settings.md#alerts) when a drive needs a look.
+
+| | What it means | Alert |
+| --- | --- | --- |
+| Healthy | The drive passes its own check and can read what's on it. | |
+| Failing | The drive says it's about to fail, or an NVMe drive runs out of spare space or can't be relied on. Copy what's on it now. | Critical |
+| Unreadable sectors | It couldn't read some of what's on it. | Warning |
+| Worn out | An SSD has had all the writes it's made for. It can go on for long, but plan to replace it. | Warning |
+| Too hot or cold | An NVMe drive is outside the temperatures it's made for. | Warning |
+| Unknown or Asleep | It hasn't said yet. | |
+
+- Bad sectors that the drive replaced with spare ones show as replaced sectors, and don't raise an alert. Watch whether the number grows.
+- Bield doesn't wake a drive that sleeps. It keeps the drive's last answer, and says how old that is.
+- The command installs `/usr/local/lib/bield-smart/smart.sh` and a systemd timer and service named `bield-smart`. The service has no network, can't see home folders, takes nothing from the agent or from Bield, and changes nothing on the drives. It leaves out their serial numbers.
+- A new Bield can bring a new version of the script. Run the command again to update it.
+- To undo it, run the same command with `sudo bash -s -- --remove` at the end in place of `sudo bash`.
+- A virtual machine's drives don't have it, and neither do many USB adapters. Drives behind a hardware RAID controller don't show. It needs systemd, so it doesn't work on systems without it, such as Alpine and Unraid.
+- A report that's over a day old doesn't count, so the card goes away if the timer stops.
+- The agents for macOS and Windows don't report it.
+
+For the machine Bield runs on, run the command there too. Bield reads the file itself.
 
 ### Temperatures and fans
 
@@ -217,7 +247,7 @@ On the machine:
 curl -fsSL https://bield.example.ts.net/api/agent/uninstall.sh | bash
 ```
 
-It stops the service, tells Bield to forget the agent, and removes the script and its settings. If Bield can't be reached, it says so, and you revoke the agent on the Agents page.
+It stops the service, tells Bield to forget the agent, and removes the script and its settings. If you set up [drive health](#drive-health), remove that on its own. If Bield can't be reached, it says so, and you revoke the agent on the Agents page.
 
 On Windows, in PowerShell as administrator:
 
