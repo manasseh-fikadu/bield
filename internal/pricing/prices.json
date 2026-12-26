@@ -247,6 +247,12 @@
    "cacheRead": 0,
    "cacheWrite": 0
   },
+  "beam-free": {
+   "in": 0,
+   "out": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
   "big-pickle": {
    "in": 0,
    "out": 0,
@@ -3949,6 +3955,12 @@
    "cacheRead": 0.21,
    "cacheWrite": 2.1
   },
+  "glm-5.2-fast-preview": {
+   "in": 2.254,
+   "out": 7.889,
+   "cacheRead": 0.5635,
+   "cacheWrite": 2.254
+  },
   "glm-5.2-fp8": {
    "in": 1.4,
    "out": 4.4,
@@ -7213,6 +7225,12 @@
    "cacheRead": 0.006,
    "cacheWrite": 0
   },
+  "longcat-2.5-preview-free": {
+   "in": 0,
+   "out": 0,
+   "cacheRead": 0,
+   "cacheWrite": 0
+  },
   "lyria-3-clip-preview": {
    "in": 0,
    "out": 0,
@@ -7548,6 +7566,18 @@
    "out": 1.2,
    "cacheRead": 0.03,
    "cacheWrite": 0.375
+  },
+  "minimax-m2-7": {
+   "in": 0.15,
+   "out": 0.6,
+   "cacheRead": 0.03,
+   "cacheWrite": 0.15
+  },
+  "minimax-m2-7-highspeed": {
+   "in": 0.3,
+   "out": 1.2,
+   "cacheRead": 0.03,
+   "cacheWrite": 0.3
   },
   "minimax-m2-maas": {
    "in": 0.3,
@@ -8245,6 +8275,12 @@
    "cacheRead": 0.003,
    "cacheWrite": 0.09
   },
+  "muse-ember-1.0": {
+   "in": 0.1,
+   "out": 0.5,
+   "cacheRead": 0.004,
+   "cacheWrite": 0.1
+  },
   "muse-ember-1.1": {
    "in": 0.07,
    "out": 0.35,
@@ -8370,6 +8406,12 @@
    "out": 1.2,
    "cacheRead": 0.06,
    "cacheWrite": 0.3
+  },
+  "nemotron-3.5-lightning-30b-a3b": {
+   "in": 0.0115,
+   "out": 0.17,
+   "cacheRead": 0.00115,
+   "cacheWrite": 0.0115
   },
   "nemotron-3.5-lightning-free": {
    "in": 0,
@@ -9211,6 +9253,12 @@
    "cacheRead": 0.3,
    "cacheWrite": 0.3
   },
+  "qwen-max": {
+   "in": 1.6,
+   "out": 6.4,
+   "cacheRead": 1.6,
+   "cacheWrite": 1.6
+  },
   "qwen-max-latest": {
    "in": 2,
    "out": 6,
@@ -9228,6 +9276,30 @@
    "out": 0.775,
    "cacheRead": 0.259,
    "cacheWrite": 0.259
+  },
+  "qwen-plus": {
+   "in": 0.4,
+   "out": 1.2,
+   "cacheRead": 0.4,
+   "cacheWrite": 0.4
+  },
+  "qwen-plus-2025-01-25": {
+   "in": 0.4,
+   "out": 1.2,
+   "cacheRead": 0.4,
+   "cacheWrite": 0.4
+  },
+  "qwen-plus-2025-04-28": {
+   "in": 0.4,
+   "out": 1.2,
+   "cacheRead": 0.4,
+   "cacheWrite": 0.4
+  },
+  "qwen-plus-2025-07-14": {
+   "in": 0.4,
+   "out": 1.2,
+   "cacheRead": 0.4,
+   "cacheWrite": 0.4
   },
   "qwen-qwq-32b-preview": {
    "in": 0.9,
@@ -9943,6 +10015,12 @@
    "cacheRead": 0.1268,
    "cacheWrite": 1.585
   },
+  "qwen3.6-plus": {
+   "in": 0.5,
+   "out": 3,
+   "cacheRead": 0.5,
+   "cacheWrite": 0.5
+  },
   "qwen3.6-plus-2026-04-02": {
    "in": 0.5,
    "out": 3,
@@ -9966,6 +10044,12 @@
    "out": 4.951,
    "cacheRead": 0.206,
    "cacheWrite": 1.65
+  },
+  "qwen3.8-omni-flash": {
+   "in": 0.15,
+   "out": 0.47,
+   "cacheRead": 0.016,
+   "cacheWrite": 0.15
   },
   "qwen38-27b": {
    "in": 0.191489,

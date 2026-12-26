@@ -5,7 +5,9 @@
 // names such as "bedrock/eu.anthropic.claude-x" and "openrouter/anthropic/x".
 // The tools Bield reads write the model's own name, so the list that comes
 // out has one entry per bare name, priced by the maker's own API where the
-// maker is known, and left out where resellers disagree.
+// maker is known, and left out where resellers disagree. A model that LiteLLM
+// dropped keeps its last price, since Bield prices stored usage again each time
+// it shows it.
 package main
 
 import (
@@ -55,7 +57,21 @@ func run(in, out string) error {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("read LiteLLM's list: %w", err)
 	}
-	table := pricing.Table{AsOf: time.Now().UTC().Format("2006-01-02"), Models: resolve(doc)}
+	last, err := os.ReadFile(out) //nolint:gosec // G304: a path someone gave to a command they run.
+	if err != nil {
+		return err
+	}
+	held, err := pricing.Parse(last)
+	if err != nil {
+		return err
+	}
+	models := resolve(doc)
+	for name, rates := range held.Models {
+		if _, ok := models[name]; !ok {
+			models[name] = rates
+		}
+	}
+	table := pricing.Table{AsOf: time.Now().UTC().Format("2006-01-02"), Models: models}
 	body, err := json.MarshalIndent(table, "", " ")
 	if err != nil {
 		return err
