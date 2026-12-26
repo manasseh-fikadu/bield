@@ -19,6 +19,10 @@ var (
 	installer string
 	//go:embed uninstall.sh
 	uninstaller string
+	//go:embed smart.sh
+	smart string
+	//go:embed smart-install.sh
+	smartInstaller string
 	//go:embed layout.sh
 	layout string
 
@@ -51,6 +55,12 @@ func Install(serverURL, code string) string {
 // hub to forget it.
 func Uninstall() string {
 	return strings.Replace(uninstaller, "__LAYOUT__", strings.TrimRight(layout, "\n"), 1)
+}
+
+// InstallSMART returns the script that has root read the health of a Linux
+// machine's drives once an hour, for the agent to report.
+func InstallSMART() string {
+	return strings.Replace(smartInstaller, "__SMART_SCRIPT__", strings.TrimRight(smart, "\n"), 1)
 }
 
 // InstallWindows returns the PowerShell script that installs the agent on a
