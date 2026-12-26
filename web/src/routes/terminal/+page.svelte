@@ -100,6 +100,17 @@
 	/** The session an admin is about to end. */
 	let ending = $state<string | null>(null);
 
+	/** How many sessions the page lists while no tab is open. */
+	const firstSessions = 5;
+	/** The sessions to go back to: the ones no one has open first, and then the latest. */
+	const running = $derived(
+		(sessions?.sessions ?? []).toSorted(
+			(a, b) =>
+				Number(a.attached > 0) - Number(b.attached > 0) ||
+				Date.parse(b.createdAt ?? '0') - Date.parse(a.createdAt ?? '0')
+		)
+	);
+
 	/** Lists the selected device's tmux sessions. */
 	async function loadSessions() {
 		const id = deviceId;
@@ -317,7 +328,7 @@
 					<Select
 						value={device.id}
 						onchange={(e) => setDevice(e.currentTarget.value)}
-						class="h-8 w-52 text-[13px]"
+						class="h-7.5! w-52 text-[13px]!"
 						aria-label="Device"
 					>
 						{#each devices as d (d.id)}
@@ -366,15 +377,52 @@
 		<Card>
 			{#if ready}
 				<EmptyState title="No terminal open on {device.name}" icon={SquareTerminal}>
+					{#if running.length}
+						{plural(running.length, 'session is', 'sessions are')} still running there.
+					{/if}
+				</EmptyState>
+				{#if running.length}
+					<ul class="mx-auto -mt-7 mb-2 max-w-lg divide-y divide-line px-4">
+						{#each running.slice(0, firstSessions) as s, i (s.name)}
+							<li class="flex items-center gap-3 py-2.5">
+								<span class="min-w-0 flex-1">
+									<span class="block truncate font-mono text-[13px] text-fg">{s.name}</span>
+									<span class="block truncate text-[12px] text-fg-faint">
+										{[
+											s.command,
+											s.createdAt && `started ${ago(s.createdAt, now)}`,
+											s.attached > 0 && 'open somewhere else'
+										]
+											.filter(Boolean)
+											.join(' · ')}
+									</span>
+								</span>
+								<Button
+									size="xs"
+									variant={i === 0 ? 'primary' : 'secondary'}
+									aria-label="Reattach {s.name}"
+									onclick={() => open(device.id, { session: s.name })}
+								>
+									Reattach
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="flex justify-center gap-2 px-4 pb-12">
 					<Button
-						class="mt-3"
-						variant="primary"
+						variant={running.length ? 'secondary' : 'primary'}
 						icon={plusIcon}
 						onclick={() => open(device.id, { plain: !tmux })}
 					>
-						Open a terminal
+						Open a {running.length ? 'new ' : ''}terminal
 					</Button>
-				</EmptyState>
+					{#if running.length > firstSessions}
+						<Button variant="ghost" onclick={() => (sessionsOpen = true)}>
+							All {running.length} sessions
+						</Button>
+					{/if}
+				</div>
 			{:else}
 				<EmptyState
 					title={device.ssh?.state === 'host-key-changed'
