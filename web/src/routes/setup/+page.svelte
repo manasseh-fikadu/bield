@@ -13,7 +13,8 @@
 	import { changeSettings, getSettings } from '#lib/api/client.js';
 	import type { SettingsView } from '#lib/api/types.js';
 	import { live } from '#lib/live.svelte.js';
-	import { markSetupSent, nextStep, setupSteps, stepOf, type SetupStep } from '#lib/setup.js';
+	import { nextStep, setupSteps, stepOf, type SetupStep } from '#lib/setup.js';
+	import { markSetupSent } from '#lib/setup-sent.js';
 	import ChecksStep from '#lib/setup/ChecksStep.svelte';
 	import ConnectStep from '#lib/setup/ConnectStep.svelte';
 	import NameStep from '#lib/setup/NameStep.svelte';

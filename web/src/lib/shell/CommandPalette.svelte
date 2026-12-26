@@ -1,10 +1,11 @@
 <!--
-	The command palette: ⌘K, Ctrl+K or / anywhere opens it, typing filters the
+	The command palette, which Shell loads and opens: typing filters the
 	pages and devices, and Enter jumps to the chosen one. Once something is
 	typed it also lists actions, such as opening a terminal on a machine or
 	restarting a container, which an admin runs from here.
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Command, Dialog, computeCommandScore } from 'bits-ui';
 	import Bell from '@lucide/svelte/icons/bell';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -39,14 +40,16 @@
 
 	interface Props {
 		open?: boolean;
+		/** What was typed before the palette had loaded. */
+		typed?: string;
 		/** Shows the list of keyboard shortcuts. */
 		onshortcuts?: () => void;
 	}
 
-	let { open = $bindable(false), onshortcuts }: Props = $props();
+	let { open = $bindable(false), typed = '', onshortcuts }: Props = $props();
 
 	/** What's typed in the search box. */
-	let search = $state('');
+	let search = $state(untrack(() => typed));
 	$effect(() => {
 		if (!open) {
 			search = '';
@@ -192,16 +195,7 @@
 			goto(entry.href);
 		}
 	}
-
-	function onkeydown(e: KeyboardEvent) {
-		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-			e.preventDefault();
-			open = !open;
-		}
-	}
 </script>
-
-<svelte:window {onkeydown} />
 
 <Dialog.Root bind:open>
 	<Dialog.Portal>

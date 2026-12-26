@@ -13,7 +13,7 @@
 	import { latency, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import NetworkMap from '#lib/map/NetworkMap.svelte';
-	import { markSetupSent, setupSent, shouldOpenSetup } from '#lib/setup.js';
+	import { markSetupSent, setupSent, shouldOpenSetup } from '#lib/setup-sent.js';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
 

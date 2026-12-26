@@ -1,14 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Collector, Device, Me, Snapshot } from './api/types.js';
-import {
-	dockerDetail,
-	dockerHint,
-	nextStep,
-	setupChecks,
-	shouldOpenSetup,
-	sshCandidate,
-	stepOf
-} from './setup.js';
+import { dockerDetail, dockerHint, nextStep, setupChecks, sshCandidate, stepOf } from './setup.js';
+import { shouldOpenSetup } from './setup-sent.js';
 
 function device(id: string, self = false): Device {
 	return { id, self } as Device;

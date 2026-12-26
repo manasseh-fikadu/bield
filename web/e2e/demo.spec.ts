@@ -45,6 +45,32 @@ test('the overview shows the demo tailnet', async ({ page }) => {
 	expect(problems).toEqual([]);
 });
 
+test('what someone types while the search loads ends up in it', async ({ page }) => {
+	const problems = await visit(page, '/');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/\/_app\/immutable\/.+\.js$/, async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await page.keyboard.press('Control+k');
+	await page.keyboard.type('nass');
+	await page.keyboard.press('Backspace');
+	release();
+	const search = page.getByPlaceholder('Search pages, devices and actions…');
+	await expect(search).toHaveValue('nas');
+	await expect(search).toBeFocused();
+	await page.getByRole('option', { name: 'NAS', exact: false }).first().click();
+	await expect(page).toHaveURL(/\/devices\//);
+
+	await page.getByRole('button', { name: 'Search pages and devices' }).click();
+	await expect(search).toHaveValue('');
+	await page.keyboard.press('Control+k');
+	await expect(search).toBeHidden();
+	expect(problems).toEqual([]);
+});
+
 test("the overview's numbers open what they count", async ({ page }) => {
 	const problems = await visit(page, '/');
 	const main = page.getByRole('main');

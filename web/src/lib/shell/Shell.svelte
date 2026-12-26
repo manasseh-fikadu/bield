@@ -20,7 +20,6 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Toaster from '#lib/ui/Toaster.svelte';
 	import { iconButtonClass } from '#lib/ui/button.js';
-	import CommandPalette from './CommandPalette.svelte';
 	import DemoBanner from './DemoBanner.svelte';
 	import DemoOff from './DemoOff.svelte';
 	import FeatureOff from './FeatureOff.svelte';
@@ -45,6 +44,11 @@
 
 	let drawerOpen = $state(false);
 	let paletteOpen = $state(false);
+	/** Most visits don't search, so the palette loads when someone is about to. */
+	let Palette = $state.raw<typeof import('./CommandPalette.svelte').default>();
+	let loadingPalette = false;
+	/** What's typed while the palette loads. */
+	let typed = $state('');
 	let shortcutsOpen = $state(false);
 
 	const item = $derived(navItemFor(page.route.id ?? ''));
@@ -106,12 +110,62 @@
 		drawerOpen = false;
 	});
 
+	async function loadPalette() {
+		if (Palette || loadingPalette) {
+			return;
+		}
+		loadingPalette = true;
+		try {
+			Palette = (await import('./CommandPalette.svelte')).default;
+		} catch {
+			if (paletteOpen) {
+				paletteOpen = false;
+				toast('Search didn’t load. Reload the page to try again.', 'error');
+			}
+		} finally {
+			loadingPalette = false;
+		}
+	}
+
+	function openPalette(open: boolean) {
+		typed = '';
+		paletteOpen = open;
+		void loadPalette();
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'Meta' || e.key === 'Control') {
+			void loadPalette();
+		} else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			openPalette(!paletteOpen);
+		}
+	}
+
+	/** Keeps what's typed for the palette while it loads, so it isn't taken for shortcuts. */
+	function onkeydowncapture(e: KeyboardEvent) {
+		if (!paletteOpen || Palette || e.metaKey || e.ctrlKey || e.altKey) {
+			return;
+		}
+		if (e.key.length === 1) {
+			typed += e.key;
+		} else if (e.key === 'Backspace') {
+			typed = typed.slice(0, -1);
+		} else if (e.key === 'Escape') {
+			paletteOpen = false;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+	}
+
 	$effect(() => connect({ onDrop: checkRole }));
 </script>
 
 <svelte:head>
 	<title>{tabTitle}</title>
 </svelte:head>
+
+<svelte:window {onkeydown} {onkeydowncapture} />
 
 <div class="min-h-dvh">
 	<aside class="fixed inset-y-0 left-0 z-30 hidden w-55 bg-canvas lg:block">
@@ -168,7 +222,9 @@
 				<LiveIndicator />
 				<button
 					type="button"
-					onclick={() => (paletteOpen = true)}
+					onclick={() => openPalette(true)}
+					onpointerenter={loadPalette}
+					onfocus={loadPalette}
 					class="flex h-7.5 shrink-0 items-center gap-2 rounded-md border border-line-strong pr-1.5 pl-2.5 text-[13px] leading-5 text-fg-faint transition-colors hover:border-line-heavy hover:text-fg-muted max-sm:w-7.5 max-sm:justify-center max-sm:px-0 sm:w-52"
 					aria-label="Search pages and devices"
 					aria-keyshortcuts="Meta+K Control+K"
@@ -215,7 +271,9 @@
 		</main>
 	</div>
 
-	<CommandPalette bind:open={paletteOpen} onshortcuts={() => (shortcutsOpen = true)} />
+	{#if Palette}
+		<Palette bind:open={paletteOpen} {typed} onshortcuts={() => (shortcutsOpen = true)} />
+	{/if}
 	<Shortcuts bind:open={shortcutsOpen} mod={modKey} />
 	<Toaster />
 </div>
