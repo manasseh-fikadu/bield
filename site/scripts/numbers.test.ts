@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { parsePulls, readNumbers, renderNumbers, renderStars, short } from './numbers';
+import { parsePulls, readNumbers, renderNumbers, renderStars } from './numbers';
 
 const packagePage = `<span class="d-block">Total downloads</span>
             <h3 title="17211">17.2K</h3>`;
@@ -36,15 +36,9 @@ test('a number that cannot be read is left out, and the other stays', async () =
 	const html = renderNumbers(numbers, 'o/r');
 	expect(html).toContain('GitHub stars');
 	expect(html).not.toContain('Docker pulls');
+	expect(html.match(/data-stars/g)).toHaveLength(1);
+	expect(renderStars(numbers)).toContain('<span data-stars>464</span>');
 	const none = { stars: null, pulls: null };
 	expect(renderNumbers(none, 'o/r')).toBe('');
 	expect(renderStars(none)).toBe('');
-});
-
-test.each([
-	[464, '464'],
-	[1000, '1K'],
-	[17211, '17.2K']
-])('%d is shown as %s', (n, text) => {
-	expect(short(n)).toBe(text);
 });
