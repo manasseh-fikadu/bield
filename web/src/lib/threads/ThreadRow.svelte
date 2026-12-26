@@ -3,7 +3,8 @@
 	title, tool and state, with "waiting on you" standing out, and when it
 	started and last did anything. The project and the tmux pane are only
 	there for admins, since the hub sends them to no one else, and so is Open,
-	which opens the browser terminal at the thread's pane. A stale thread,
+	which opens the browser terminal at the thread's pane, and is off for a
+	thread that isn't in tmux. A stale thread,
 	whose machine stopped reporting, is greyed and says when it was last seen.
 	Admins get Stop on a thread whose process the hub can signal.
 -->
@@ -18,6 +19,7 @@
 	import { ago } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
+	import Tooltip from '#lib/ui/Tooltip.svelte';
 	import { buttonClass } from '#lib/ui/button.js';
 	import type { Tone } from '#lib/status.js';
 	import StopThread from './StopThread.svelte';
@@ -45,9 +47,8 @@
 	const label = $derived(stateLabels[t.state as ThreadState] ?? t.state);
 	const quiet = $derived(quietMinutes(t, now));
 	// With Terminal hidden, there's no pane to open.
-	const at = $derived(
-		isAdmin(page.data.me) && featuresOf(live.snapshot).terminal ? tmuxPane(t) : null
-	);
+	const canOpen = $derived(isAdmin(page.data.me) && featuresOf(live.snapshot).terminal);
+	const at = $derived(canOpen ? tmuxPane(t) : null);
 	const openHref = $derived(
 		at && `${resolve('/terminal')}?${new URLSearchParams({ device: t.deviceId, ...at })}`
 	);
@@ -78,18 +79,35 @@
 			{/if}
 		</span>
 	</span>
-	<span class="flex shrink-0 items-center gap-3 pl-4 sm:pl-0">
+	<span
+		class="flex items-center gap-2 pl-4 max-sm:w-full max-sm:flex-wrap sm:shrink-0 sm:gap-3 sm:pl-0"
+	>
 		{#if quiet}
 			<span class="text-[12px] text-fg-subtle">quiet {quiet} min</span>
 		{/if}
 		{#if openHref}
 			<a href={openHref} class={buttonClass('secondary', 'xs')}>Open</a>
+		{:else if canOpen}
+			<Tooltip content="It isn't running in tmux, so there's no terminal to open.">
+				{#snippet trigger({ props })}
+					<button
+						{...props}
+						type="button"
+						aria-disabled="true"
+						class={[buttonClass('secondary', 'xs'), 'cursor-default opacity-50']}
+					>
+						Open
+					</button>
+				{/snippet}
+			</Tooltip>
 		{/if}
 		{#if machine && isAdmin(page.data.me) && canStopThread(t, machine)}
 			<StopThread thread={t} machine={machine.name} />
 		{/if}
-		<Badge {tone} class={t.state === 'waiting' ? 'font-semibold' : undefined}>{label}</Badge>
-		<span class="w-28 text-right text-[12px] text-fg-faint">
+		<span class="flex justify-end sm:w-25">
+			<Badge {tone} class={t.state === 'waiting' ? 'font-semibold' : undefined}>{label}</Badge>
+		</span>
+		<span class="ml-auto text-right text-[12px] whitespace-nowrap text-fg-faint sm:w-28">
 			{#if t.stale}
 				last seen {ago(seenAt ?? t.lastActivityAt, now)}
 			{:else}

@@ -195,10 +195,13 @@
 	{#if list.runners.length === 0}
 		<Card>
 			<EmptyState title="No runners found" icon={Cpu}>
-				Bield looks for {runnerNames.join(', ')} and other OpenAI-compatible servers on the machines with
-				agent 1.7.0 or newer.
+				Bield looks for {runnerNames.join(', ')} and other OpenAI-compatible servers on machines with
+				agent 1.7.0 or newer. Start one, and it shows up here.
 				{#if isAdmin(page.data.me)}
-					If yours listens on another port, add the port in its machine's settings.
+					If it listens on a port of its own, add the port under Edit on the machine's page.
+					<div class="mt-3">
+						<a href={resolve('/devices')} class={buttonClass('secondary', 'xs')}>Open Devices</a>
+					</div>
 				{/if}
 			</EmptyState>
 		</Card>

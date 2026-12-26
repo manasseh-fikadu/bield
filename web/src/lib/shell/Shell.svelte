@@ -62,6 +62,8 @@
 	);
 	/** What the breadcrumb says after the page's name, such as the device a page is about. */
 	const detail = $derived(header.detail ?? (title !== item?.label ? title : undefined));
+	/** The browser tab's title, with the narrowest name first: tabs cut off the end. */
+	const tabTitle = $derived([...new Set([detail, title, live.name])].filter(Boolean).join(' · '));
 
 	/**
 	 * The pages drawn edge to edge on the sheet, in sections split by lines,
@@ -108,7 +110,7 @@
 </script>
 
 <svelte:head>
-	<title>{title === live.name ? title : `${title} · ${live.name}`}</title>
+	<title>{tabTitle}</title>
 </svelte:head>
 
 <div class="min-h-dvh">

@@ -893,21 +893,23 @@
 					{#if show.terminal}
 						<a
 							href={terminalHref(terminalPath, deviceId, dir)}
-							title="Open a terminal here"
-							aria-label="Open a terminal here"
-							class="hidden size-8 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
+							title="Open a terminal in this folder"
+							class="hidden h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg-subtle transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
 						>
 							<SquareTerminal class="size-4" />
+							<span class="max-xl:sr-only">Terminal</span>
 						</a>
 					{/if}
 					{#if hasEditor && show.vsCode}
-						<IconButton
-							label="Open in VS Code"
+						<button
+							type="button"
+							title="Open this folder in VS Code"
 							onclick={() => void openEditor(deviceId, dir)}
-							class="max-sm:hidden"
+							class="hidden h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg-subtle transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
 						>
 							<SquareCode class="size-4" />
-						</IconButton>
+							<span class="max-xl:sr-only">VS Code</span>
+						</button>
 					{/if}
 				{/if}
 				<Button
@@ -1044,7 +1046,7 @@
 							? 'This folder doesn’t exist'
 							: 'Couldn’t open this folder'}
 				>
-					<p class="font-mono text-[12px] break-all text-fg-subtle">{error.message}</p>
+					<p class="font-mono text-[12px] wrap-anywhere text-fg-subtle">{error.message}</p>
 					<div class="mt-3 flex justify-center gap-2">
 						{#if parent}
 							<Button size="sm" onclick={() => go(parent)}>
