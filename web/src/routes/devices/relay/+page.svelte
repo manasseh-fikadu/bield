@@ -13,6 +13,7 @@
 	import { live } from '#lib/live.svelte.js';
 	import { defaultRelayPort, relayCommand, relayGrant, validPort } from '#lib/relay.js';
 	import NumberInput from '#lib/settings/NumberInput.svelte';
+	import { crumb } from '#lib/shell/header.svelte.js';
 	import { routeName, tailnetIP } from '#lib/tailnet.js';
 	import Card from '#lib/ui/Card.svelte';
 	import CodeLine from '#lib/ui/CodeLine.svelte';
@@ -27,6 +28,8 @@
 		device: Device;
 		publicAddress: boolean;
 	}
+
+	crumb(() => 'Peer relay');
 
 	const relay = $derived(live.snapshot?.relay);
 	const byId = $derived(new Map((live.snapshot?.devices ?? []).map((d) => [d.id, d])));

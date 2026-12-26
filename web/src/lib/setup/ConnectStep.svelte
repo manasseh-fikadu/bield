@@ -10,6 +10,7 @@
 	import SquareTerminal from '@lucide/svelte/icons/square-terminal';
 	import { resolve } from '$app/paths';
 	import { agentRuns } from '#lib/agent.js';
+	import { machinesOf } from '#lib/alerts.js';
 	import type { Snapshot } from '#lib/api/types.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import { plural } from '#lib/format.js';
@@ -23,7 +24,7 @@
 
 	let { snapshot }: Props = $props();
 
-	const devices = $derived(snapshot?.devices ?? []);
+	const devices = $derived(machinesOf(snapshot?.devices ?? []));
 	/** The machines the agent runs on, and the ones that report. */
 	const agentable = $derived(devices.filter((d) => agentRuns(d.os)));
 	const measured = $derived(agentable.filter((d) => d.measuredBy));

@@ -6,7 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
-	import { openAlerts } from '#lib/alerts.js';
+	import { machinesOf, openAlerts } from '#lib/alerts.js';
 	import { featuresOf } from '#lib/features.js';
 	import { live } from '#lib/live.svelte.js';
 	import Logo from './Logo.svelte';
@@ -30,7 +30,7 @@
 	/** The count after an item, and whether it needs someone. */
 	function count(item: NavItem): { n: number; warn: boolean } | null {
 		if (item.href === '/devices' && live.snapshot) {
-			return { n: live.snapshot.devices.length, warn: false };
+			return { n: machinesOf(live.snapshot.devices).length, warn: false };
 		}
 		if (item.href === '/alerts' && alerts > 0) {
 			return { n: alerts, warn: true };

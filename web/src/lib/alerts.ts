@@ -61,9 +61,64 @@ export function openAlerts(alerts: Alert[]): Alert[] {
 	return alerts.filter((a) => a.state === 'open');
 }
 
-/** The IDs of the devices with an alert that hasn't resolved. */
-export function alertedDevices(alerts: Alert[]): Set<string> {
-	return new Set(alerts.flatMap((a) => (a.deviceId && a.state !== 'resolved' ? [a.deviceId] : [])));
+/** Several open alerts that say the same of different things, such as Tailscale keys that expire soon. */
+export interface AlertGroup {
+	/** What they are, such as "4 machines are offline", or null for one alert on its own. */
+	title: string | null;
+	alerts: Alert[];
+}
+
+/** The alerts that come in numbers, by how the hub titles them. */
+const groupedTitles: { title: RegExp; as: (n: number) => string }[] = [
+	{
+		title: /^Tailscale key of .+ expire[sd]/,
+		as: (n) => `${n} Tailscale keys expired or soon will`
+	},
+	{ title: / is offline$/, as: (n) => `${n} machines are offline` },
+	{ title: /^Agent on .+ stopped reporting$/, as: (n) => `${n} agents stopped reporting` },
+	{ title: / doesn't answer pings$/, as: (n) => `${n} machines don't answer pings` },
+	{ title: / is relayed through /, as: (n) => `${n} machines are relayed` },
+	{ title: / \d+% full on /, as: (n) => `${n} disks are filling up` },
+	{ title: /^Container /, as: (n) => `${n} containers need a look` }
+];
+
+/** How many alerts of a kind there have to be to go under one heading. */
+const groupFrom = 3;
+
+/**
+ * Alerts as the page lists them: the ones nobody has acknowledged first, with
+ * three or more of a kind in a group, where the first of them would be.
+ */
+export function groupAlerts(alerts: Alert[]): AlertGroup[] {
+	const kindOf = (a: Alert) => groupedTitles.findIndex((g) => g.title.test(a.title));
+	const out: AlertGroup[] = [];
+	for (const some of [alerts.filter((a) => !a.ackedAt), alerts.filter((a) => a.ackedAt)]) {
+		const byKind = Map.groupBy(some, kindOf);
+		for (const a of some) {
+			const same = byKind.get(kindOf(a)) ?? [];
+			if (kindOf(a) < 0 || same.length < groupFrom) {
+				out.push({ title: null, alerts: [a] });
+			} else if (same[0] === a) {
+				out.push({ title: groupedTitles[kindOf(a)].as(same.length), alerts: same });
+			}
+		}
+	}
+	return out;
+}
+
+/**
+ * The IDs of the devices with an alert that hasn't resolved. An alert on
+ * either node of the machine Bield runs on is on both.
+ */
+export function alertedDevices(alerts: Alert[], devices: Device[]): Set<string> {
+	const ids = new Set(
+		alerts.flatMap((a) => (a.deviceId && a.state !== 'resolved' ? [a.deviceId] : []))
+	);
+	const hubs = devices.filter(onHub);
+	if (hubs.some((d) => ids.has(d.id))) {
+		hubs.forEach((d) => ids.add(d.id));
+	}
+	return ids;
 }
 
 /**
@@ -103,6 +158,16 @@ export function parseAlertTab(s: string | null): AlertTab {
  */
 export function onHub(d: Device): boolean {
 	return d.measuredBy === 'hub';
+}
+
+/**
+ * The devices with each machine once. The machine Bield runs on can be two
+ * nodes (see onHub), and then it's the machine's own, which has the
+ * machine's name and its Docker. What lists or counts machines uses this.
+ */
+export function machinesOf(devices: Device[]): Device[] {
+	const two = devices.filter(onHub).length > 1;
+	return two ? devices.filter((d) => !(d.self && onHub(d))) : devices;
 }
 
 /**

@@ -2,6 +2,7 @@
 // with a hint for each thing it can't, and when to send an admin there.
 
 import { roleLabel } from './access.js';
+import { onHub } from './alerts.js';
 import {
 	NetworkNetBird,
 	type Collector,
@@ -69,7 +70,7 @@ function tailscaleCheck(s: Snapshot | null, mode: TailscaleMode | undefined): Se
 					: 'Restart Bield. If its node was logged out of the tailnet, open the setup page on its machine to log it in again.'
 		};
 	}
-	const others = s.devices.filter((d) => !d.self).length;
+	const others = s.devices.filter((d) => !d.self && !onHub(d)).length;
 	const how =
 		mode === 'embedded'
 			? 'Bield is its own machine on the tailnet'
@@ -112,7 +113,7 @@ function netbirdCheck(s: Snapshot): SetupCheck {
 			hint: 'Make sure NetBird is connected on this machine (netbird status), and that BIELD_NETBIRD_URL and BIELD_NETBIRD_TOKEN are right. Bield keeps trying, and needs a restart only if you change them.'
 		};
 	}
-	const others = s.devices.filter((d) => !d.self).length;
+	const others = s.devices.filter((d) => !d.self && !onHub(d)).length;
 	const parts = ["Using this machine's NetBird"];
 	if (s.hub.controlUrl) {
 		parts.push(`management server ${controlHost(s.hub.controlUrl)}`);

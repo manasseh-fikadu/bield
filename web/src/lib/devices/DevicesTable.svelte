@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { alertedDevices, quietlyOffline } from '#lib/alerts.js';
+	import { alertedDevices, onHub, quietlyOffline } from '#lib/alerts.js';
 	import {
 		NetworkNetBird,
 		type Alert,
@@ -33,6 +33,8 @@
 		network?: Network;
 		/** The open alerts, which say whose lamp is red and whose is a quiet ring. */
 		alerts: Alert[];
+		/** Every device, to find the alerts on the other node of the machine Bield runs on. */
+		nodes: Device[];
 		/** How many containers run on each machine, if the table has a column for them. */
 		containers?: Map<string, ContainerCount>;
 		/** Adds each device's tailnet IP. */
@@ -47,13 +49,19 @@
 		thresholds,
 		network,
 		alerts,
+		nodes,
 		containers,
 		detailed = false,
 		tags = false
 	}: Props = $props();
 
-	const alerted = $derived(alertedDevices(alerts));
-	const unseen = $derived(alertedDevices(alerts.filter((a) => a.state === 'open')));
+	const alerted = $derived(alertedDevices(alerts, nodes));
+	const unseen = $derived(
+		alertedDevices(
+			alerts.filter((a) => a.state === 'open'),
+			nodes
+		)
+	);
 
 	function href(d: Device) {
 		return resolve('/devices/[id]', { id: d.id });
@@ -118,7 +126,7 @@
 		<thead>
 			<tr>
 				<th class={[th, 'pr-3 pl-11']}>Name</th>
-				<th class={[th, 'w-30']}>Route</th>
+				<th class={[th, 'w-27']}>Route</th>
 				{#if detailed}
 					<th class={[th, 'w-32 max-xl:hidden']}>
 						{network === NetworkNetBird ? 'NetBird IP' : 'Tailnet IP'}
@@ -130,9 +138,9 @@
 					</th>
 				{/if}
 				<th class={[th, 'w-20 text-right max-xl:hidden']}>RTT</th>
-				<th class={[th, 'w-39 text-right']}>CPU</th>
-				<th class={[th, 'w-20 text-right xl:w-30']}>Memory</th>
-				<th class={[th, 'w-20 text-right xl:w-30']}>Disk</th>
+				<th class={[th, 'w-36 text-right']}>CPU</th>
+				<th class={[th, 'w-18 text-right xl:w-22']}>Memory</th>
+				<th class={[th, 'w-18 text-right xl:w-22']}>Disk</th>
 				{#if containers}
 					<th class={[th, 'w-22.5 text-right max-xl:hidden']}>Containers</th>
 				{/if}
@@ -154,11 +162,11 @@
 							<span class="flex min-w-0 items-baseline gap-2.5">
 								<a
 									href={href(d)}
-									class="truncate text-[13px] leading-5 font-medium text-fg after:absolute after:inset-0 focus-visible:rounded-sm"
+									class="max-w-full shrink-0 truncate text-[13px] leading-5 font-medium text-fg after:absolute after:inset-0 focus-visible:rounded-sm"
 								>
 									{d.name}
 								</a>
-								<span class="truncate text-[12px] leading-5 text-fg-faint">
+								<span class="min-w-0 truncate text-[12px] leading-5 text-fg-faint">
 									{d.info?.model || osLabel(d.os)}
 								</span>
 							</span>
@@ -188,12 +196,12 @@
 							'whitespace-nowrap max-xl:hidden',
 							slowLink(d)
 								? 'text-amber'
-								: d.path.rttMs === undefined
+								: d.path.rttMs === undefined || onHub(d)
 									? 'text-fg-faint'
 									: 'text-fg-muted'
 						]}
 					>
-						{d.path.rttMs === undefined ? '—' : latency(d.path.rttMs)}
+						{d.path.rttMs === undefined || onHub(d) ? '—' : latency(d.path.rttMs)}
 					</td>
 					<td class={[num, !d.online || m?.cpu === undefined ? 'text-fg-faint' : 'text-fg']}>
 						{#if d.online && m?.cpu !== undefined}

@@ -8,6 +8,7 @@ import {
 	type Status,
 	type Uplink
 } from './api/types.js';
+import { onHub } from './alerts.js';
 import { latency } from './format.js';
 
 /** What the software that connects the machines is called. Without one, it's Tailscale. */
@@ -26,6 +27,9 @@ export const slowRTT = 400;
 /** The path to a device on the network map, such as "direct · 5.2 ms" or "via fra · 41 ms". */
 export function routeLabel(d: Device): string {
 	const p = d.path;
+	if (onHub(d)) {
+		return 'this hub';
+	}
 	const rtt = p.rttMs === undefined ? '' : ` · ${latency(p.rttMs)}`;
 	switch (p.kind) {
 		case 'self':
@@ -48,6 +52,9 @@ export function routeLabel(d: Device): string {
 /** The path to a device in a table, such as "Direct" or "Relay fra". */
 export function routeName(d: Device): string {
 	const p = d.path;
+	if (onHub(d)) {
+		return 'This hub';
+	}
 	switch (p.kind) {
 		case 'self':
 			return 'This hub';

@@ -3,7 +3,8 @@
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import { resolve } from '$app/paths';
-	import { NetworkNetBird, type PathKind, type Status } from '#lib/api/types.js';
+	import { NetworkNetBird, type Device, type PathKind, type Status } from '#lib/api/types.js';
+	import { machinesOf, onHub } from '#lib/alerts.js';
 	import { tagCounts, tagName } from '#lib/device.js';
 	import DevicesTable from '#lib/devices/DevicesTable.svelte';
 	import { featuresOf } from '#lib/features.js';
@@ -44,26 +45,29 @@
 	/** The route to show, or '' for every device. */
 	let routeChoice: PathKind | '' = $state('');
 
-	const all = $derived(live.snapshot?.devices ?? []);
+	const all = $derived(machinesOf(live.snapshot?.devices ?? []));
 	const tags = $derived(tagCounts(all));
 	// A tag that no device has any more shows every device again.
 	const tag = $derived(tags.some((t) => t.tag === tagChoice) ? tagChoice : '');
 	const tagged = $derived(tag ? all.filter((d) => d.tags.includes(tag)) : all);
 	/** The devices with the chosen tag and route, which the status counts are of. */
-	const devices = $derived(
-		routeChoice ? tagged.filter((d) => d.path.kind === routeChoice) : tagged
-	);
+	const devices = $derived(routeChoice ? tagged.filter((d) => onRoute(d, routeChoice)) : tagged);
 	const shown = $derived(filter === 'all' ? devices : devices.filter((d) => d.status === filter));
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
 	/** How many devices Bield reaches through DERP, where Bield can suggest a peer relay. */
 	const onDERP = $derived(live.snapshot?.relay.supported ? live.snapshot.relay.derp.length : 0);
+
+	/** Whether Bield reaches a device by a route. It doesn't reach the machine it runs on by any. */
+	function onRoute(d: Device, kind: PathKind | '') {
+		return d.path.kind === kind && !onHub(d);
+	}
 
 	function count(s: Status) {
 		return devices.filter((d) => d.status === s).length;
 	}
 
 	function routeCount(kind: PathKind) {
-		return tagged.filter((d) => d.path.kind === kind).length;
+		return tagged.filter((d) => onRoute(d, kind)).length;
 	}
 
 	const options = $derived([
@@ -120,6 +124,7 @@
 					{:else}
 						<span class="flex items-center gap-1.5">
 							<StatusDot status={o.value} />
+							<span class="max-sm:hidden">{statusMeta[o.value].label}</span>
 							<span class="num">{count(o.value)}</span>
 						</span>
 					{/if}
@@ -147,6 +152,7 @@
 			thresholds={live.snapshot.hub.thresholds}
 			{network}
 			alerts={live.snapshot.alerts}
+			nodes={live.snapshot.devices}
 			detailed
 			tags={tags.length > 0}
 		/>

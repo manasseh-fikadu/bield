@@ -5,7 +5,9 @@ import {
 	containerStatus,
 	deviceIds,
 	eventActor,
+	groupAlerts,
 	groupContainers,
+	machinesOf,
 	mergeById,
 	onDevice,
 	openAlerts,
@@ -195,13 +197,30 @@ test('openAlerts leaves out what someone has seen', () => {
 });
 
 test('alertedDevices has the devices with an alert that has not resolved', () => {
-	const got = alertedDevices([
-		alert(1, 'open', 'a'),
-		alert(2, 'snoozed', 'b'),
-		alert(3, 'resolved', 'c'),
-		alert(4, 'open')
-	]);
+	const got = alertedDevices(
+		[alert(1, 'open', 'a'), alert(2, 'snoozed', 'b'), alert(3, 'resolved', 'c'), alert(4, 'open')],
+		[]
+	);
 	expect([...got].sort()).toEqual(['a', 'b']);
+});
+
+describe('the machine Bield runs on, as two nodes', () => {
+	const hub = (id: string, self: boolean): Device => ({ ...device(id), self, measuredBy: 'hub' });
+	const two = [hub('bield', true), hub('vps', false), device('nas')];
+
+	test('machinesOf has it once, as the machine', () => {
+		expect(machinesOf(two).map((d) => d.id)).toEqual(['vps', 'nas']);
+	});
+
+	test('machinesOf keeps a hub that is one node', () => {
+		const one = [hub('vps', true), device('nas')];
+		expect(machinesOf(one)).toBe(one);
+	});
+
+	test('an alert on one of its nodes is on both', () => {
+		expect([...alertedDevices([alert(1, 'open', 'bield')], two)].sort()).toEqual(['bield', 'vps']);
+		expect([...alertedDevices([alert(1, 'open', 'nas')], two)]).toEqual(['nas']);
+	});
 });
 
 describe('troubleFirst', () => {
@@ -243,4 +262,49 @@ describe('eventActor', () => {
 	for (const c of cases) {
 		test(c.want || 'nobody', () => expect(eventActor(c.e)).toBe(c.want));
 	}
+});
+
+describe('groupAlerts', () => {
+	const titled = (id: number, title: string, ackedAt?: string): Alert => ({
+		...alert(id, ackedAt ? 'acknowledged' : 'open'),
+		title,
+		ackedAt
+	});
+	const key = (id: number, name: string, ackedAt?: string) =>
+		titled(id, `Tailscale key of ${name} expires in ${id} days`, ackedAt);
+	const read = (alerts: Alert[]) =>
+		groupAlerts(alerts).map((g) => [g.title, g.alerts.map((a) => a.id)]);
+
+	test('three of a kind go under one heading, where the first was', () => {
+		expect(
+			read([
+				titled(1, 'web is failing'),
+				key(2, 'a'),
+				titled(3, 'NAS is offline'),
+				key(4, 'b'),
+				key(5, 'c')
+			])
+		).toEqual([
+			[null, [1]],
+			['3 Tailscale keys expired or soon will', [2, 4, 5]],
+			[null, [3]]
+		]);
+	});
+
+	test('two of a kind stay as they are', () => {
+		expect(read([key(1, 'a'), key(2, 'b')])).toEqual([
+			[null, [1]],
+			[null, [2]]
+		]);
+	});
+
+	test('acknowledged ones come last, and apart', () => {
+		const at = '2026-10-24T13:00:00Z';
+		expect(read([key(1, 'a', at), key(2, 'b'), key(3, 'c'), key(4, 'd', at)])).toEqual([
+			[null, [2]],
+			[null, [3]],
+			[null, [1]],
+			[null, [4]]
+		]);
+	});
 });

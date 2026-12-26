@@ -23,6 +23,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { isAdmin } from '#lib/access.js';
+	import { machinesOf } from '#lib/alerts.js';
 	import { ackAlert } from '#lib/api/client.js';
 	import { runCheckNow } from '#lib/checks/run.js';
 	import { deviceIcon, shortName } from '#lib/device.js';
@@ -159,7 +160,7 @@
 				keywords: [item.label]
 			}))
 		);
-		const devices: Entry[] = (live.snapshot?.devices ?? []).map((d) => ({
+		const devices: Entry[] = machinesOf(live.snapshot?.devices ?? []).map((d) => ({
 			id: `device:${d.id}`,
 			label: d.name,
 			hint: [shortName(d), d.ips[0]].filter(Boolean).join(' · '),
