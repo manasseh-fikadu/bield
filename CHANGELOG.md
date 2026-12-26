@@ -6,6 +6,15 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Bield watches every disk of a machine, such as `/data`, `/mnt/backup` or `D:`. Before, it only watched the one that holds `/`, or the Windows system drive. Each has a chart in the machine's history and the same alerts, and the machine's **Disks** list shows them without SSH too, on Windows as well. Read-only disks and network shares are left out. On other machines than Bield's own, this needs agent 1.9.0, so update the agents from the Agents page. A disk that's already over your limits alerts once its machine reports it ([#335](https://github.com/manasseh-fikadu/bield/issues/335)).
+- A machine's page shows what it reads from and writes to its disks, now and over time, with a chart for each physical drive. `bield devices show` and `bield devices history` have it too. This also needs agent 1.9.0 ([#336](https://github.com/manasseh-fikadu/bield/issues/336)).
+
+## 0.13.0 - 2026-12-26
+
+This release runs Bield on a NetBird network, starts and stops model runners, and lets Codex and Claude Code use the models on your machines. It also charts a machine's disk, load, temperature and battery, lets admins hide the features they don't use, and has guides for Cloudflare Tunnel, Pangolin and Tinyauth. Update the agents to 1.8.1 from the Agents page. Bield adds a column to its database when it starts, which needs no action from you.
+
+### Added
+
 - Bield works on a [NetBird](https://manasseh-fikadu.github.io/bield/docs/netbird/) network, on NetBird Cloud or your own server, through the NetBird on its machine. It shows the devices with their groups and whether NetBird reaches them directly or through a relay, and people sign in as who they are in NetBird. Set `BIELD_NETWORK=netbird` and give it an access token that can only read ([#286](https://github.com/manasseh-fikadu/bield/issues/286)).
 - Codex and Claude Code can use the models on your machines through Bield. Its `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. [The guide](https://manasseh-fikadu.github.io/bield/docs/inference/#codex-and-claude-code) has the settings for both.
 - Admins can start and stop a model runner on the Inference page, if it's a systemd service or a Docker container. For any other runner, the page says why it can't. On Linux, update the agent to 1.8.0, which can tell which service or container a runner is without root ([#225](https://github.com/manasseh-fikadu/bield/issues/225)).
@@ -13,8 +22,6 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Admins can hide the features they don't use, such as Docker, Terminal, VS Code or the stats on a device's page, in Settings under [Features](https://manasseh-fikadu.github.io/bield/docs/settings/#features). A hidden feature leaves the sidebar, the search and the device pages for everyone. Everything stays on until you turn it off ([#305](https://github.com/manasseh-fikadu/bield/issues/305)).
 - If Bield misses a model runner because it listens on an unusual port, an admin can add the port in the machine's settings, or with `bield devices set <device> --runner-ports 9000`. This needs agent 1.8.0, so update the agent on that machine ([#226](https://github.com/manasseh-fikadu/bield/issues/226)).
 - A machine's history has charts of its disk, load, temperature and battery, next to CPU, memory and network. They go back as far as Bield has kept device history, and `bield devices history` sums them up too ([#332](https://github.com/manasseh-fikadu/bield/issues/332)).
-- Bield watches every disk of a machine, such as `/data`, `/mnt/backup` or `D:`. Before, it only watched the one that holds `/`, or the Windows system drive. Each has a chart in the machine's history and the same alerts, and the machine's **Disks** list shows them without SSH too, on Windows as well. Read-only disks and network shares are left out. On other machines than Bield's own, this needs agent 1.9.0, so update the agents from the Agents page. A disk that's already over your limits alerts once its machine reports it ([#335](https://github.com/manasseh-fikadu/bield/issues/335)).
-- A machine's page shows what it reads from and writes to its disks, now and over time, with a chart for each physical drive. `bield devices show` and `bield devices history` have it too. This also needs agent 1.9.0 ([#336](https://github.com/manasseh-fikadu/bield/issues/336)).
 
 ### Fixed
 

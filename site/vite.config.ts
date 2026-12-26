@@ -3,6 +3,7 @@ import { extname, resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { latestReleases, renderIndex, renderReleases } from './scripts/changelog';
+import { readNumbers, renderNumbers, renderStars, type Numbers } from './scripts/numbers';
 
 /**
  * Puts the mockups into the page, where it says <!-- @mock name -->. They're long and generated
@@ -60,6 +61,26 @@ function changelog(): Plugin {
 					server.ws.send({ type: 'full-reload' });
 				}
 			});
+		}
+	};
+}
+
+/** Puts what GitHub counts into the page, at <!-- @numbers --> and <!-- @stars -->. */
+function numbers(): Plugin {
+	let read: Promise<Numbers> | undefined;
+	return {
+		name: 'bield-numbers',
+		transformIndexHtml: {
+			order: 'pre',
+			handler: async (html) => {
+				if (!/<!-- @(numbers|stars) -->/.test(html)) {
+					return html;
+				}
+				const found = await (read ??= readNumbers(repo, process.env.GITHUB_TOKEN));
+				return html
+					.replace('<!-- @numbers -->', () => renderNumbers(found, repo))
+					.replace('<!-- @stars -->', () => renderStars(found));
+			}
 		}
 	};
 }
@@ -124,7 +145,7 @@ function site(): Plugin {
 // A static page, with relative links so it works from any path, such as on GitHub Pages.
 export default defineConfig({
 	base: './',
-	plugins: [tailwindcss(), mockups(), changelog(), demoPages(), site()],
+	plugins: [tailwindcss(), mockups(), changelog(), numbers(), demoPages(), site()],
 	build: {
 		outDir: 'build',
 		rollupOptions: {
