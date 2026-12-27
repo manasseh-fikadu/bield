@@ -12,7 +12,7 @@ To look right away, an admin clicks **Check for updates** under that switch, in 
 
 On a machine set up with the install script, the banner has an **Install** button, and `bield upgrade --yes` does the same. Bield can't replace itself: it runs as the `bield` user, which can't write to `/usr/local/bin` or restart services. So the install script also sets up `bield-upgrade`, a service that runs as root. When an admin asks, Bield creates an empty file, `upgrade-requested`, in its data directory. `bield-upgrade.path` sees it and starts `bield-upgrade.service`, which deletes it and runs the copy of the install script that came with the installed release, in `/usr/local/lib/bield`. That saves a backup, installs the latest release after checking it against its checksum, and restarts Bield, which takes about a minute. The request carries nothing, so all Bield can ask for is the latest release, the same one the install command would pick.
 
-The page shows each step: the download, the backup, the install and the restart. Some releases change how Bield stores its history, and then the first start converts what you have. That takes seconds for most people, and a few minutes with hundreds of machines and months of history. Meanwhile, Bield's address says how far it is, and the page goes back to normal when it's done. Agents try again until then, so their machines have a short gap in their history.
+The page says that it's installing, and reconnects by itself. Some releases change how Bield stores its history, and then the first start converts what you have. That takes seconds for most people, and a few minutes with hundreds of machines and months of history. If it takes more than a few seconds, the page shows each step and how far it is, and so does Bield's address. Agents try again until then, so their machines have a short gap in their history.
 
 If the new version doesn't start, or doesn't answer within five minutes, the install script puts the old one back by itself, with the database it had, and the banner says why. If something else goes wrong, or you don't like the new version, see [Going back](#going-back). The service's log has the details:
 
@@ -20,7 +20,7 @@ If the new version doesn't start, or doesn't answer within five minutes, the ins
 journalctl -u bield-upgrade -n 50
 ```
 
-The install script sets this up from v0.9.1, so a machine on an older version needs the install command once more. An upgrade runs the script of the version it starts from, so the steps, and the way back, are there from the first upgrade after the release that added them. Bield in Docker or from the release archive shows the banner, with the steps below instead of the button.
+The install script sets this up from v0.9.1, so a machine on an older version needs the install command once more. An upgrade runs the script of the version it starts from, so what the page shows, and the way back, are there from the first upgrade after the release that added them. Bield in Docker or from the release archive shows the banner, with the steps below instead of the button.
 
 ### By hand
 
@@ -95,7 +95,7 @@ Bield offers the full release as an update once it's out. To go back to the vers
 
 ## Going back
 
-On a machine set up with the install script, the version from before the last upgrade stays there, so you can go back to it. After an upgrade, admins see a banner with **Go back to** that version for a week, and it stays in [Settings](settings.md#general), General, until the next upgrade. `bield rollback --yes` does the same, and so does this on Bield's machine, if its page doesn't open:
+On a machine set up with the install script, the version from before the last upgrade stays there, so you can go back to it. **Go back to** that version is in [Settings](settings.md#general), General, until the next upgrade. After an upgrade that changed the database, it's in the banner too. `bield rollback --yes` does the same, and so does this on Bield's machine, if its page doesn't open:
 
 ```sh
 sudo bash /usr/local/lib/bield/install.sh --rollback

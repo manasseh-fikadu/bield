@@ -974,6 +974,9 @@ type Agent struct {
 	// Outdated reports whether the agent is older than the one Bield serves.
 	// A new install command updates it.
 	Outdated bool `json:"outdated,omitempty"`
+	// Previous is the version from before its last update, which the machine
+	// kept to go back to. It's missing if there's none.
+	Previous string `json:"previous,omitempty"`
 	// EnrolledAt is when the agent enrolled. It's missing if it isn't
 	// enrolled, such as an agent from before enrollment, whose heartbeats
 	// Bield refuses.
@@ -1482,6 +1485,72 @@ type AgentRun struct {
 	// Output is the end of what the script printed, errors included.
 	Output string `json:"output"`
 }
+
+// AgentRolloutAction is what an AgentRollout does.
+type AgentRolloutAction string
+
+// What a rollout does with each agent.
+const (
+	// AgentRolloutUpdate installs the agent that Bield has.
+	AgentRolloutUpdate AgentRolloutAction = "update"
+	// AgentRolloutRollback puts back the version from before the last update.
+	AgentRolloutRollback AgentRolloutAction = "rollback"
+)
+
+// SetAgentRollout is the body of POST /api/agents/rollout, which updates the
+// agents of many machines, or takes them back.
+type SetAgentRollout struct {
+	Action AgentRolloutAction `json:"action"`
+	// Devices are the IDs of the machines. With none, it's every machine that
+	// Bield has SSH access to and whose agent can be updated or taken back.
+	Devices []string `json:"devices,omitempty"`
+}
+
+// AgentRollout is the response to GET and POST /api/agents/rollout: the latest
+// update of the agents of many machines, or taking them back. Bield does it
+// over SSH: one machine first, and if that works, the others a few at a time.
+// A machine that's offline gets its turn when it's back.
+type AgentRollout struct {
+	Action AgentRolloutAction `json:"action"`
+	// By is the login of the admin who asked for it.
+	By        string    `json:"by"`
+	StartedAt time.Time `json:"startedAt"`
+	// Running reports whether Bield is still at it. While it only waits for
+	// machines that are offline, it's false.
+	Running bool `json:"running"`
+	// Halted reports whether Bield left out the other machines because the
+	// first one failed.
+	Halted   bool                  `json:"halted,omitempty"`
+	Machines []AgentRolloutMachine `json:"machines"`
+}
+
+// AgentRolloutMachine is how far an AgentRollout is on one machine.
+type AgentRolloutMachine struct {
+	ID    string            `json:"id"`
+	Name  string            `json:"name"`
+	State AgentRolloutState `json:"state"`
+	// From and To are the agent's versions before and after.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Error is why it failed, with the end of what the script printed.
+	Error string `json:"error,omitempty"`
+}
+
+// AgentRolloutState is where a machine is in an AgentRollout.
+type AgentRolloutState string
+
+// The states of an AgentRolloutMachine.
+const (
+	AgentRolloutWaiting AgentRolloutState = "waiting"
+	// AgentRolloutOffline means it gets its turn when it's back online.
+	AgentRolloutOffline AgentRolloutState = "offline"
+	AgentRolloutRunning AgentRolloutState = "running"
+	AgentRolloutDone    AgentRolloutState = "done"
+	AgentRolloutFailed  AgentRolloutState = "failed"
+	// AgentRolloutSkipped means its turn never came: the first machine failed,
+	// an admin stopped the rollout, or its agent changed in the meantime.
+	AgentRolloutSkipped AgentRolloutState = "skipped"
+)
 
 // AgentSecret is the response to POST /api/agent/enroll: the secret the
 // agent sends with each heartbeat from then on. It's not tagged

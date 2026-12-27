@@ -14,8 +14,8 @@
 	<Skeleton class="h-10" />
 {:then s}
 	<p>
-		To update an agent to version {s.version}, enroll it again: run a new install command on its
-		machine.
+		Bield updates agents to version {s.version} over SSH. On a machine it can't log in to, run a new install
+		command, from Update in its row.
 	</p>
 	<div class="mt-4 mb-2 font-medium text-fg-muted">Drive health on Linux</div>
 	<p class="mb-1.5 text-[12px] text-fg-subtle">

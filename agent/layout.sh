@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034
 # SPDX-License-Identifier: MIT
 # Where the agent lives on a machine and what runs it. The hub puts this at the
-# top of install.sh and uninstall.sh, so they agree.
+# top of install.sh, rollback.sh and uninstall.sh, so they agree.
 NAME="bield-agent"
 LABEL="dev.bield.agent"
 CONF_DIR="$HOME/.config/$NAME"
@@ -42,6 +42,22 @@ case "$(uname -s)" in
     exit 1
     ;;
 esac
+
+AGENT="$BIN_DIR/agent.sh"
+# The version before, which rollback.sh puts back.
+PREVIOUS="$BIN_DIR/agent.previous.sh"
+
+# version_of prints the version of an agent script, or nothing if it isn't there.
+version_of() { sed -n 's/^AGENT_VERSION="\([0-9.]*\)"$/\1/p' "$1" 2>/dev/null || true; }
+
+# restart_agent has what runs the agent start it again.
+restart_agent() {
+  if [ "$(uname -s)" = "Darwin" ]; then
+    launchctl kickstart -k "gui/$(id -u)/$LABEL"
+  else
+    systemctl "$SCOPE" restart "$NAME.service"
+  fi
+}
 
 # remove_service stops the agent's service in a scope (--user or --system) and
 # deletes its unit. It's fine if there's no such service.

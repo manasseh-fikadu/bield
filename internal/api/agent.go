@@ -186,11 +186,16 @@ func (h *handler) installAgent(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "make an enrollment code", err)
 		return
 	}
-	path := "/api/agent/install/"
-	if h.onWindows(d) {
-		path = "/api/agent/windows/install/"
+	h.runOnDevice(w, r, d, "install", installPath(h.onWindows(d))+code)
+}
+
+// installPath is where the script that installs the agent is, before the
+// enrollment code.
+func installPath(windows bool) string {
+	if windows {
+		return "/api/agent/windows/install/"
 	}
-	h.runOnDevice(w, r, d, "install", path+code)
+	return "/api/agent/install/"
 }
 
 // uninstallAgent answers POST /api/devices/{id}/agent/uninstall, which
@@ -218,36 +223,41 @@ func (h *handler) onWindows(d tailnet.Device) bool {
 // over SSH, in PowerShell on Windows. what is "install" or "uninstall".
 func (h *handler) runOnDevice(w http.ResponseWriter, r *http.Request, d tailnet.Device, what, path string) {
 	base := h.agentURL(r)
-	ctx, cancel := context.WithTimeout(r.Context(), remoteTimeout)
-	defer cancel()
-	var (
-		res ssh.Result
-		err error
-	)
-	if h.onWindows(d) {
-		res, err = h.opts.SSH.ExecPowerShell(ctx, d.ID, runRemoteWindows, base+path, base)
-	} else {
-		res, err = h.opts.SSH.Exec(ctx, d.ID, runRemote, base+path, base)
-	}
-	if errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil {
-		err = fmt.Errorf("the %s didn't finish in %v: %w", what, remoteTimeout, err)
-	}
+	res, err := h.execOnDevice(r.Context(), d, what, base+path, base)
 	if h.sshError(w, r, err) {
 		return
 	}
-	name := h.deviceName(r, d.ID)
 	out := AgentRun{OK: res.Code == 0, Output: tail(strings.TrimSpace(string(res.Stdout)))}
-	switch {
-	case out.OK:
-		h.logAction(r, EventKindAgent, d.ID, "Ran the agent "+what+" on "+name+" over SSH")
-		h.opts.Feed.Poke()
-	default:
-		h.logEvent(r, store.Event{
-			Level: string(EventLevelError), Kind: string(EventKindAgent), DeviceID: d.ID, Actor: callerOf(r).login(),
-			Message: "The agent " + what + " on " + name + " over SSH failed",
-		})
-	}
+	h.logRun(r.Context(), d.ID, h.deviceName(r, d.ID), callerOf(r).login(), what, out.OK)
 	h.writeJSON(w, r, http.StatusOK, out)
+}
+
+// execOnDevice is what runOnDevice does on d, with the script at url and
+// Bield's address in base.
+func (h *handler) execOnDevice(ctx context.Context, d tailnet.Device, what, url, base string) (res ssh.Result, err error) {
+	limited, cancel := context.WithTimeout(ctx, remoteTimeout)
+	defer cancel()
+	if h.onWindows(d) {
+		res, err = h.opts.SSH.ExecPowerShell(limited, d.ID, runRemoteWindows, url, base)
+	} else {
+		res, err = h.opts.SSH.Exec(limited, d.ID, runRemote, url, base)
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		err = fmt.Errorf("the %s didn't finish in %v: %w", what, remoteTimeout, err)
+	}
+	return res, err
+}
+
+// logRun adds how a script on a device went to the activity log.
+func (h *handler) logRun(ctx context.Context, id, name, by, what string, ok bool) {
+	e := store.Event{
+		Kind: string(EventKindAgent), DeviceID: id, Actor: by,
+		Message: "Ran the agent " + what + " on " + name + " over SSH",
+	}
+	if !ok {
+		e.Level, e.Message = string(EventLevelError), "The agent "+what+" on "+name+" over SSH failed"
+	}
+	h.addEvent(ctx, e)
 }
 
 // tail returns the last maxRunOutput bytes of s, a script's output, from the
@@ -311,6 +321,18 @@ func (h *handler) installRefusal(r *http.Request) (refusal, code string) {
 // removes the agent.
 func (h *handler) uninstallScript(w http.ResponseWriter, _ *http.Request) {
 	writeScript(w, agent.Uninstall())
+}
+
+// rollbackScript answers GET /api/agent/rollback.sh with the script that puts
+// back the version of the agent from before its last update.
+func (h *handler) rollbackScript(w http.ResponseWriter, _ *http.Request) {
+	writeScript(w, agent.Rollback())
+}
+
+// windowsRollbackScript answers GET /api/agent/windows/rollback with the
+// PowerShell script that does the same on Windows.
+func (h *handler) windowsRollbackScript(w http.ResponseWriter, _ *http.Request) {
+	writePowerShell(w, agent.RollbackWindows())
 }
 
 // smartScript answers GET /api/agent/smart.sh with the script that has root

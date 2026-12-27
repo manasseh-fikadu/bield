@@ -10,7 +10,7 @@ This guide was followed with cloudflared 2026.12.2 and Bield 0.13.0-rc.2 on Clou
 ## What you need
 
 - **A domain on Cloudflare**, with Cloudflare as its DNS. Give Bield a name one level below it, such as `bield.example.org`. Cloudflare's free certificate doesn't cover deeper ones, such as `bield.home.example.org`.
-- **An OpenID Connect provider** for signing in to Bield, such as [Tinyauth](tinyauth.md), Keycloak or Pocket ID.
+- **An OpenID Connect provider** for signing in to Bield, such as [Tinyauth](tinyauth.md), or [Authelia, authentik or another](openid-providers.md).
 
 ## 1. Set up Bield
 

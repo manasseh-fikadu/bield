@@ -24,7 +24,8 @@ const (
 	// StaleAfter is how long an agent can go without a heartbeat before it
 	// counts as stopped, six times the interval it sends them at.
 	StaleAfter = 90 * time.Second
-	// saveEvery is how often a device's latest report is stored.
+	// saveEvery is how often a device's latest report is stored, besides
+	// when its agent's version changes.
 	saveEvery = time.Minute
 	// maxRateGap is the longest time between two heartbeats that network
 	// rates are worked out over.
@@ -56,14 +57,17 @@ var ErrVersion = errors.New("this heartbeat's format isn't one Bield knows; rein
 // value of the wrong type counts as missing.
 type Heartbeat struct {
 	// V is the heartbeat's format, which must be 1.
-	V            int     `json:"v"`
-	AgentVersion text    `json:"agentVersion"`
-	Hostname     text    `json:"hostname"`
-	OSVersion    text    `json:"osVersion"`
-	Kernel       text    `json:"kernel"`
-	Model        text    `json:"model"`
-	Arch         text    `json:"arch"`
-	Metrics      metrics `json:"metrics"`
+	V            int  `json:"v"`
+	AgentVersion text `json:"agentVersion"`
+	// PreviousVersion is the version from before the agent's last update, if
+	// the machine still has it. Agents older than 1.9.1 leave it out.
+	PreviousVersion text    `json:"previousVersion"`
+	Hostname        text    `json:"hostname"`
+	OSVersion       text    `json:"osVersion"`
+	Kernel          text    `json:"kernel"`
+	Model           text    `json:"model"`
+	Arch            text    `json:"arch"`
+	Metrics         metrics `json:"metrics"`
 	// Usage is the machine's processes, which package usage reads.
 	Usage json.RawMessage `json:"usage"`
 	// Threads is the states of the coding tools' live threads, which package
@@ -269,6 +273,8 @@ type Report struct {
 	ReceivedAt time.Time
 	// Version is the agent's version, such as 1.2.0.
 	Version string
+	// Previous is the version it can go back to, or "".
+	Previous string
 	// Sample is the machine's metrics. Its At is ReceivedAt.
 	Sample hostmetrics.Sample
 	Info   hostmetrics.Info
@@ -307,6 +313,8 @@ type Registry struct {
 type Hub struct {
 	ReceivedAt time.Time
 	Version    string
+	// Previous is the version it can go back to, or "".
+	Previous string
 }
 
 type agent struct {
@@ -405,9 +413,18 @@ func (r *Registry) Hub() Hub {
 // which arrived at now.
 func (r *Registry) RecordHub(hb Heartbeat, now time.Time) {
 	r.mu.Lock()
-	r.hub = Hub{ReceivedAt: now, Version: clean(hb.AgentVersion, maxShort)}
+	r.hub = Hub{ReceivedAt: now, Version: clean(hb.AgentVersion, maxShort), Previous: hb.previous()}
 	r.mu.Unlock()
 	r.changed()
+}
+
+// previous returns the version the agent can go back to, or "". While it goes
+// back, that's the one it has already.
+func (hb Heartbeat) previous() string {
+	if hb.PreviousVersion == hb.AgentVersion {
+		return ""
+	}
+	return clean(hb.PreviousVersion, maxShort)
 }
 
 // Record takes a heartbeat that a device's agent sent at now, and returns
@@ -429,12 +446,13 @@ func (r *Registry) Record(ctx context.Context, deviceID string, hb Heartbeat, no
 	case a.report.Stale(now):
 		r.log.Info("an agent is reporting again", "device", deviceID, "after", now.Sub(a.report.ReceivedAt).Round(time.Second))
 	}
+	was := a.report
 	a.report = a.parse(hb, now, window)
 	var (
 		save    []byte
 		saveErr error
 	)
-	if now.Sub(a.savedAt) >= saveEvery {
+	if now.Sub(a.savedAt) >= saveEvery || a.report.Version != was.Version || a.report.Previous != was.Previous {
 		a.savedAt = now
 		save, saveErr = json.Marshal(newSaved(a.report))
 	}
@@ -529,6 +547,7 @@ func (a *agent) parse(hb Heartbeat, now time.Time, window time.Duration) Report 
 	report := Report{
 		ReceivedAt: now,
 		Version:    clean(hb.AgentVersion, maxShort),
+		Previous:   hb.previous(),
 		Sample:     s,
 		Info: hostmetrics.Info{
 			Hostname:  clean(hb.Hostname, maxText),
@@ -713,6 +732,7 @@ func clean(t text, n int) string {
 // and sustained CPU aren't kept, since they're out of date by the time anyone reads them.
 type saved struct {
 	Version  string        `json:"version"`
+	Previous string        `json:"previous,omitempty"`
 	CPU      *float64      `json:"cpu,omitempty"`
 	Load     *[3]float64   `json:"load,omitempty"`
 	Procs    int           `json:"procs,omitempty"`
@@ -804,7 +824,7 @@ type savedBattery struct {
 func newSaved(r Report) saved {
 	s := r.Sample
 	out := saved{
-		Version: r.Version, CPU: s.CPU, Load: s.Load, Procs: s.Procs, Temp: s.Temp,
+		Version: r.Version, Previous: r.Previous, CPU: s.CPU, Load: s.Load, Procs: s.Procs, Temp: s.Temp,
 		Swap: saveUsage(s.Swap), Disk: saveUsage(s.Disk), Uptime: int64(s.Uptime / time.Second),
 		Hostname: r.Info.Hostname, OS: r.Info.OSVersion, Kernel: r.Info.Kernel, Model: r.Info.Model,
 		Arch: r.Info.Arch, Cores: r.Info.Cores,
@@ -853,6 +873,7 @@ func (s saved) report(at time.Time) Report {
 	r := Report{
 		ReceivedAt: at,
 		Version:    s.Version,
+		Previous:   s.Previous,
 		Sample: hostmetrics.Sample{
 			At: at, CPU: s.CPU, Load: s.Load, Procs: s.Procs, Temp: s.Temp,
 			Swap: usage(s.Swap), Disk: usage(s.Disk), Uptime: time.Duration(s.Uptime) * time.Second,

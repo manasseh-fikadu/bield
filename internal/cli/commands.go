@@ -6,6 +6,7 @@ func init() {
 	commands = slices.Concat(
 		basicCommands(),
 		deviceCommands(),
+		agentCommands(),
 		relayCommands(),
 		alertCommands(),
 		eventCommands(),

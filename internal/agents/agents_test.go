@@ -358,7 +358,7 @@ func TestRegistry_storesReports(t *testing.T) {
 	for i, body := range []string{
 		`{"v":1,"agentVersion":"1.0.0","metrics":{"cpu":10}}`,
 		// Too soon after the first to be stored.
-		`{"v":1,"agentVersion":"1.1.0","metrics":{"cpu":20}}`,
+		`{"v":1,"agentVersion":"1.0.0","metrics":{"cpu":20}}`,
 	} {
 		if _, err := reg.Record(t.Context(), "laptop", heartbeat(t, body), start.Add(time.Duration(i)*15*time.Second)); err != nil {
 			t.Fatal(err)
@@ -376,8 +376,8 @@ func TestRegistry_storesReports(t *testing.T) {
 		t.Fatalf("Load() error = %v", err)
 	}
 	got := again.Reports()
-	if v := got["laptop"].Version; v != "1.0.0" {
-		t.Errorf("stored laptop version = %q, want the first heartbeat's, 1.0.0", v)
+	if v := got["laptop"].Sample.CPU; v == nil || *v != 10 {
+		t.Errorf("stored laptop CPU = %v, want the first heartbeat's, 10", v)
 	}
 	want := phone
 	// Rates and sustained CPU aren't stored.
@@ -399,6 +399,32 @@ func TestRegistry_storesReports(t *testing.T) {
 	}
 	if _, ok := again.Reports()["phone"]; ok {
 		t.Error("Reports() still has the phone after Forget()")
+	}
+}
+
+// A new version is stored at once, so that a restart of Bield doesn't bring back the one before.
+func TestRegistry_storesVersions(t *testing.T) {
+	t.Parallel()
+	st := openStore(t)
+	r := agents.NewRegistry(st, nil)
+	now := time.Now()
+	for i, tt := range []struct{ version, previous, want string }{
+		{"1.9.1", "", ""},
+		{"1.9.2", "1.9.1", "1.9.1"},
+		// The script that goes back sends a heartbeat before it's done.
+		{"1.9.1", "1.9.1", ""},
+	} {
+		hb := heartbeat(t, `{"v":1,"agentVersion":"`+tt.version+`","previousVersion":"`+tt.previous+`"}`)
+		if _, err := r.Record(t.Context(), "nas", hb, now.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		again := agents.NewRegistry(st, nil)
+		if err := again.Load(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := again.Reports()["nas"]; got.Version != tt.version || got.Previous != tt.want {
+			t.Errorf("after %s, a restart knows %q with %q to go back to, want %q", tt.version, got.Version, got.Previous, tt.want)
+		}
 	}
 }
 

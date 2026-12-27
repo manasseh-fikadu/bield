@@ -6,12 +6,13 @@
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { mutate } from '#lib/api/client.js';
-	import type { HubPrevious, HubUpdate, HubUpgrade, Thread } from '#lib/api/types.js';
+	import type { AgentRollout, HubPrevious, HubUpdate, HubUpgrade, Thread } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import Sparkline from '#lib/charts/Sparkline.svelte';
 	import UptimeBars from '#lib/charts/UptimeBars.svelte';
 	import type { Point } from '#lib/charts/path.js';
 	import { uptimeBars } from '#lib/checks.js';
+	import AgentRollouts from '#lib/devices/AgentRollouts.svelte';
 	import GoBack from '#lib/shell/GoBack.svelte';
 	import UpdateBanner from '#lib/shell/UpdateBanner.svelte';
 	import UpgradeProgress from '#lib/shell/UpgradeProgress.svelte';
@@ -127,6 +128,43 @@
 				step: 'done',
 				startedAt: minutesAgo(40)
 			}
+		}
+	];
+
+	const machine = (name: string, more: Partial<AgentRollout['machines'][number]>) => ({
+		id: name,
+		name,
+		state: 'waiting' as const,
+		from: '1.8.1',
+		to: '1.9.1',
+		...more
+	});
+	const rollouts: AgentRollout[] = [
+		{
+			action: 'update',
+			by: 'alex@example.com',
+			startedAt: minutesAgo(1),
+			running: true,
+			machines: [
+				machine('NAS', { state: 'done' }),
+				machine('Raspberry Pi', { state: 'running' }),
+				machine('Desktop', {}),
+				machine('Work laptop', { state: 'offline' })
+			]
+		},
+		{
+			action: 'update',
+			by: 'alex@example.com',
+			startedAt: minutesAgo(20),
+			running: false,
+			halted: true,
+			machines: [
+				machine('NAS', {
+					state: 'failed',
+					error: "The heartbeat failed, so version 1.8.1 is back.\ncurl: (7) Couldn't connect"
+				}),
+				machine('Raspberry Pi', { state: 'skipped' })
+			]
 		}
 	];
 
@@ -466,6 +504,16 @@
 			<GoBack {previous} current="v0.10.0" />
 			<GoBack previous={{ ...previous, losesData: false }} current="v0.10.0" />
 		</div>
+	</Card>
+
+	<Card
+		title="Updating many agents"
+		description="How far Bield is with the machines an admin picked, and one that stopped at the first."
+		class="xl:col-span-2"
+	>
+		{#each rollouts as rollout (rollout.startedAt)}
+			<AgentRollouts devices={[]} {rollout} />
+		{/each}
 	</Card>
 
 	<Card title="Threads" description="Live sessions of coding tools, as rows in a machine's card.">

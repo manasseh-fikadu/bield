@@ -580,3 +580,14 @@ func (c *Client) StopDesktop(ctx context.Context, device string) (s api.DesktopS
 func (c *Client) RemoveVirtualDesktop(ctx context.Context, device string) (r api.DesktopRemove, err error) {
 	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/virtual"), nil, nil, &r)
 }
+
+// AgentRollout returns the latest update of the agents of many machines, or
+// taking them back, or nil if there's none.
+func (c *Client) AgentRollout(ctx context.Context) (r *api.AgentRollout, err error) {
+	return r, c.do(ctx, http.MethodGet, "/api/agents/rollout", nil, nil, &r)
+}
+
+// StartAgentRollout updates the agents of many machines, or takes them back.
+func (c *Client) StartAgentRollout(ctx context.Context, set api.SetAgentRollout) (r *api.AgentRollout, err error) {
+	return r, c.do(ctx, http.MethodPost, "/api/agents/rollout", nil, set, &r)
+}

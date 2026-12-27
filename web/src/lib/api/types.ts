@@ -1430,6 +1430,11 @@ export interface Agent {
    */
   outdated?: boolean;
   /**
+   * Previous is the version from before its last update, which the machine
+   * kept to go back to. It's missing if there's none.
+   */
+  previous?: string;
+  /**
    * EnrolledAt is when the agent enrolled. It's missing if it isn't
    * enrolled, such as an agent from before enrollment, whose heartbeats
    * Bield refuses.
@@ -2182,6 +2187,101 @@ export interface AgentRun {
    */
   output: string;
 }
+/**
+ * AgentRolloutAction is what an AgentRollout does.
+ */
+export type AgentRolloutAction = string;
+/**
+ * AgentRolloutUpdate installs the agent that Bield has.
+ */
+export const AgentRolloutUpdate: AgentRolloutAction = "update";
+/**
+ * AgentRolloutRollback puts back the version from before the last update.
+ */
+export const AgentRolloutRollback: AgentRolloutAction = "rollback";
+/**
+ * SetAgentRollout is the body of POST /api/agents/rollout, which updates the
+ * agents of many machines, or takes them back.
+ */
+export interface SetAgentRollout {
+  action: AgentRolloutAction;
+  /**
+   * Devices are the IDs of the machines. With none, it's every machine that
+   * Bield has SSH access to and whose agent can be updated or taken back.
+   */
+  devices?: string[];
+}
+/**
+ * AgentRollout is the response to GET and POST /api/agents/rollout: the latest
+ * update of the agents of many machines, or taking them back. Bield does it
+ * over SSH: one machine first, and if that works, the others a few at a time.
+ * A machine that's offline gets its turn when it's back.
+ */
+export interface AgentRollout {
+  action: AgentRolloutAction;
+  /**
+   * By is the login of the admin who asked for it.
+   */
+  by: string;
+  startedAt: string /* RFC 3339 */;
+  /**
+   * Running reports whether Bield is still at it. While it only waits for
+   * machines that are offline, it's false.
+   */
+  running: boolean;
+  /**
+   * Halted reports whether Bield left out the other machines because the
+   * first one failed.
+   */
+  halted?: boolean;
+  machines: AgentRolloutMachine[];
+}
+/**
+ * AgentRolloutMachine is how far an AgentRollout is on one machine.
+ */
+export interface AgentRolloutMachine {
+  id: string;
+  name: string;
+  state: AgentRolloutState;
+  /**
+   * From and To are the agent's versions before and after.
+   */
+  from: string;
+  to: string;
+  /**
+   * Error is why it failed, with the end of what the script printed.
+   */
+  error?: string;
+}
+/**
+ * AgentRolloutState is where a machine is in an AgentRollout.
+ */
+export type AgentRolloutState = string;
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutWaiting: AgentRolloutState = "waiting";
+/**
+ * AgentRolloutOffline means it gets its turn when it's back online.
+ */
+export const AgentRolloutOffline: AgentRolloutState = "offline";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutRunning: AgentRolloutState = "running";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutDone: AgentRolloutState = "done";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutFailed: AgentRolloutState = "failed";
+/**
+ * AgentRolloutSkipped means its turn never came: the first machine failed,
+ * an admin stopped the rollout, or its agent changed in the meantime.
+ */
+export const AgentRolloutSkipped: AgentRolloutState = "skipped";
 /**
  * AgentSecret is the response to POST /api/agent/enroll: the secret the
  * agent sends with each heartbeat from then on. It's not tagged

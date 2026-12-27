@@ -371,6 +371,15 @@ echo 'eDP-1 connected primary 3000x2000+0+0 (normal left inverted right x axis y
 [ "$DISPLAY" = :7 ] || exit 1
 printf 'xwininfo: Window id: 0x5a5 (the root window) (has no name)\n\n  Width: 3000\n  Height: 2000\n'
 `
+	awk, err := exec.LookPath("awk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Prints numbers as in a locale with a decimal comma.
+	commaAwk := `#!/bin/sh
+[ "$LC_ALL" = C ] && exec ` + awk + ` "$@"
+` + awk + ` "$@" | tr . ,
+`
 	tests := []struct {
 		name  string
 		tools map[string]string
@@ -379,6 +388,7 @@ printf 'xwininfo: Window id: 0x5a5 (the root window) (has no name)\n\n  Width: 3
 	}{
 		{"half", map[string]string{"xdpyinfo": xdpyinfo}, []string{"1500", "1200"}, "0.500"},
 		{"the height decides", map[string]string{"xdpyinfo": xdpyinfo}, []string{"2400", "1000"}, "0.500"},
+		{"a decimal comma", map[string]string{"xdpyinfo": xdpyinfo, "awk": commaAwk}, []string{"1920", "1280"}, "0.640"},
 		{"xrandr", map[string]string{"xrandr": xrandr}, []string{"1200", "800"}, "0.400"},
 		{"xwininfo", map[string]string{"xwininfo": xwininfo}, []string{"1200", "800"}, "0.400"},
 		{"not below a quarter", map[string]string{"xdpyinfo": xdpyinfo}, []string{"390", "260"}, "0.250"},

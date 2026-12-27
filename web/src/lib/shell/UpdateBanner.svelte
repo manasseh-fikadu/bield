@@ -110,7 +110,7 @@
 				{#if good && outcome.rollback}
 					Bield is back on {outcome.to}.
 				{:else if good}
-					Bield was upgraded from {outcome.from} to {outcome.to}.
+					Upgraded to Bield {outcome.to}.
 				{:else if outcome.phase === 'reverted'}
 					Bield {outcome.to} didn't start, so {outcome.from} is back.
 				{:else if outcome.rollback}
@@ -132,7 +132,7 @@
 		{/if}
 		{#if good && !outcome.rollback}
 			<a href={releasePage(outcome.to)} class={link} target="_blank" rel="noreferrer">What's new</a>
-			{#if hub.previous}
+			{#if hub.previous?.losesData}
 				<GoBack previous={hub.previous} {current} onasked={(u) => (asked = u)} />
 			{/if}
 		{:else if !good && !outcome.rollback && hub.update?.install === 'service'}
@@ -185,13 +185,8 @@
 	<Dialog bind:open={confirming} title="Install Bield {version}?">
 		<div class="space-y-3 text-[13px] text-fg-muted">
 			<p>
-				Bield saves a backup, installs the release and restarts, usually within a minute. If the
-				release changes the database, that can take a few minutes more with a lot of history. You
-				see how far it is here.
-			</p>
-			<p>
-				If {version} doesn't start, {current} comes back by itself. If you don't like it, you can go back
-				from here or from Settings.
+				Bield saves a backup, installs the release and restarts, usually within a minute. If
+				{version} doesn't start, {current} comes back by itself.
 			</p>
 		</div>
 		{#snippet footer()}

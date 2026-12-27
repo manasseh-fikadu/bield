@@ -51,6 +51,11 @@ $ascii = New-Object Text.ASCIIEncoding
 $agentScript = @'
 __AGENT_SCRIPT__
 '@
+# What an update replaces stays, to go back to.
+$was = $null
+if (Test-Path -LiteralPath $AgentFile -PathType Leaf) { $was = Get-AgentVersion ([IO.File]::ReadAllText($AgentFile)) }
+if ($was -eq (Get-AgentVersion $agentScript)) { $was = $null }
+if ($was) { Copy-Item -LiteralPath $AgentFile -Destination $PreviousFile -Force }
 [IO.File]::WriteAllText($AgentFile, $agentScript, $ascii)
 # The rename replaces an older env in one step.
 $settings = "SERVER_URL=$ServerUrl`r`nSECRET=$Secret`r`nINTERVAL=15`r`n"
@@ -63,14 +68,9 @@ foreach ($key in 'BIELD_SESSION_HOMES', 'SESSIONS_INTERVAL', 'THREADS_INTERVAL',
 Move-Item -LiteralPath "$Conf.new" -Destination $Conf -Force
 
 [Console]::Out.WriteLine('Sending the first heartbeat ...')
-$env:BIELD_AGENT_CONF = $Conf
-# What the agent writes to stderr would stop this script, as an error, while stderr goes elsewhere,
-# as over SSH.
-$ErrorActionPreference = 'Continue'
-& $PowerShellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $AgentFile -Once 2>&1 | ForEach-Object { [Console]::Out.WriteLine([string]$_) }
-$sent = $LASTEXITCODE -eq 0
-$ErrorActionPreference = 'Stop'
-if (-not $sent) {
+$sent = Send-Heartbeat
+if (-not $sent -and $was) { Move-Item -LiteralPath $PreviousFile -Destination $AgentFile -Force }
+if (-not $sent -and -not $was) {
   Fail 'The first heartbeat failed, so the agent isn''t running. Fix what it says above, and run the install command again: it works on this machine until an hour after Bield made it.'
 }
 
@@ -87,6 +87,9 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName $Name -Description "Bield agent (heartbeats to $ServerUrl)" -Action $action -Trigger $trigger `
   -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $Name
+if (-not $sent) {
+  Fail "The new agent's first heartbeat failed, so version $was is back. Fix what it says above, and update the agent again."
+}
 [Console]::Out.WriteLine("Installed the scheduled task $Name, which runs the agent as SYSTEM from boot.")
 if (-not $old.BIELD_SESSION_HOMES) {
   [Console]::Out.WriteLine("To watch Claude Code or Codex, set BIELD_SESSION_HOMES in $Conf to the profiles to read and restart the task.")

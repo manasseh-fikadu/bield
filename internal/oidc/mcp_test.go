@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,14 +139,18 @@ func TestMCPAccess(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, sub, scope  string
+		name, sub, claim  string
+		scope             any
 		enabled, canWrite bool
 	}{
-		{"disabled", "ada", "bield:read bield:write", false, false},
-		{"viewer", "bob", "bield:read bield:write", true, false},
-		{"admin read", "ada", "bield:read", true, false},
-		{"admin unrelated", "ada", "bield:read bield:write-other", true, false},
-		{"admin write", "ada", "bield:read bield:write", true, true},
+		{"disabled", "ada", "scope", "bield:read bield:write", false, false},
+		{"viewer", "bob", "scope", "bield:read bield:write", true, false},
+		{"admin read", "ada", "scope", "bield:read", true, false},
+		{"admin unrelated", "ada", "scope", "bield:read bield:write-other", true, false},
+		{"admin write", "ada", "scope", "bield:read bield:write", true, true},
+		{"Authelia viewer", "bob", "scp", []string{"bield:read", "bield:write"}, true, false},
+		{"Authelia admin read", "ada", "scp", []string{"bield:read"}, true, false},
+		{"Authelia admin write", "ada", "scp", []string{"bield:read", "bield:write"}, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dispatch := func(write bool) http.Handler {
@@ -165,7 +170,7 @@ func TestMCPAccess(t *testing.T) {
 				admin = dispatch(true)
 			}
 			h := s.ProtectMCP(dispatch(false), admin)
-			token, err := jwt.Signed(signer).Claims(map[string]any{"iss": issuer, "aud": origin + MCPPath, "sub": tc.sub, "exp": time.Now().Add(time.Hour).Unix(), "typ": "Bearer", "scope": tc.scope}).Serialize()
+			token, err := jwt.Signed(signer).Claims(map[string]any{"iss": issuer, "aud": origin + MCPPath, "sub": tc.sub, "exp": time.Now().Add(time.Hour).Unix(), "typ": "Bearer", tc.claim: tc.scope}).Serialize()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,6 +185,31 @@ func TestMCPAccess(t *testing.T) {
 			h.ServeHTTP(meta, httptest.NewRequestWithContext(t.Context(), http.MethodGet, origin+MCPMetadata, nil))
 			if strings.Contains(meta.Body.String(), "bield:write") != tc.enabled {
 				t.Error("wrong advertised scopes")
+			}
+		})
+	}
+}
+
+func TestTokenScopes(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		claims map[string]any
+		want   []string
+	}{
+		"none":                  {map[string]any{}, nil},
+		"scope":                 {map[string]any{"scope": "openid bield:read"}, []string{"openid", "bield:read"}},
+		"Authelia":              {map[string]any{"scp": []any{"bield:read", "bield:write"}}, []string{"bield:read", "bield:write"}},
+		"scope wins":            {map[string]any{"scope": "bield:read", "scp": []any{"bield:write"}}, []string{"bield:read"}},
+		"empty scope wins":      {map[string]any{"scope": "", "scp": []any{"bield:read"}}, nil},
+		"malformed scope wins":  {map[string]any{"scope": 1, "scp": []any{"bield:read"}}, nil},
+		"scp that isn't a list": {map[string]any{"scp": "bield:read"}, nil},
+		"scp isn't split":       {map[string]any{"scp": []any{"openid bield:read"}}, []string{"openid bield:read"}},
+		"scp with other types":  {map[string]any{"scp": []any{1, "bield:read", nil}}, []string{"bield:read"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := tokenScopes(tc.claims); !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

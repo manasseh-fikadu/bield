@@ -1,8 +1,10 @@
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Monitor from '@lucide/svelte/icons/monitor';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import { resolve } from '$app/paths';
 	import AdminOnly from '#lib/AdminOnly.svelte';
 	import { agentRuns, agentState } from '#lib/agent.js';
@@ -12,8 +14,9 @@
 	import { machinesOf } from '#lib/alerts.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import AgentActions from '#lib/devices/AgentActions.svelte';
+	import AgentRollouts from '#lib/devices/AgentRollouts.svelte';
 	import AgentUninstall from '#lib/devices/AgentUninstall.svelte';
-	import UpdateAgents from '#lib/devices/UpdateAgents.svelte';
+	import { rolloutPicks } from '#lib/devices/rollout.js';
 	import { dateTime, osLabel, plural } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import { crumb } from '#lib/shell/header.svelte.js';
@@ -23,6 +26,9 @@
 	import Card from '#lib/ui/Card.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
+	import Menu from '#lib/ui/Menu.svelte';
+	import MenuItem from '#lib/ui/MenuItem.svelte';
 	import PageHeader from '#lib/ui/PageHeader.svelte';
 	import Skeleton from '#lib/ui/Skeleton.svelte';
 	import StatusDot from '#lib/ui/StatusDot.svelte';
@@ -31,6 +37,10 @@
 	crumb(() => 'Agents');
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
 	const reporting = $derived(devices.filter((d) => d.measuredBy).length);
+
+	let rollouts = $state<AgentRollouts>();
+	const old = $derived(rolloutPicks(devices, 'update').picks.length);
+	const undoable = $derived(rolloutPicks(devices, 'rollback').picks.length);
 
 	/** The device whose agent an admin is about to revoke. */
 	let revoking = $state<{ id: string; name: string } | null>(null);
@@ -101,9 +111,26 @@
 	<Card title="Machines">
 		{#snippet actions()}
 			<AdminOnly>
-				<UpdateAgents devices={devices.filter((d) => d.agent?.outdated)} />
+				{#if old > 1 && !rollouts?.busy()}
+					<Button size="xs" onclick={() => rollouts?.ask('update')}>Update all {old}</Button>
+				{/if}
+				{#if undoable && !rollouts?.busy()}
+					<Menu>
+						{#snippet trigger({ props })}
+							<IconButton {...props} label="More for all agents" size="sm">
+								<Ellipsis class="size-4" />
+							</IconButton>
+						{/snippet}
+						<MenuItem icon={Undo2} onSelect={() => rollouts?.ask('rollback')}>
+							Roll back agents…
+						</MenuItem>
+					</Menu>
+				{/if}
 			</AdminOnly>
 		{/snippet}
+		<AdminOnly>
+			<AgentRollouts bind:this={rollouts} {devices} />
+		</AdminOnly>
 		{#if !live.snapshot}
 			{#each [1, 2, 3] as i (i)}
 				<div class="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0">
@@ -152,7 +179,11 @@
 						<AdminOnly>
 							{#if d.agent}
 								<span class="flex shrink-0 items-center gap-1">
-									<AgentActions device={d} onrevoke={() => askRevoke(d)} />
+									<AgentActions
+										device={d}
+										onrevoke={() => askRevoke(d)}
+										onrollback={() => rollouts?.ask('rollback', [d.id])}
+									/>
 								</span>
 							{:else if d.measuredBy !== 'hub' && agentRuns(d.os)}
 								<AddAgent device={d} label="Add" size="xs" />

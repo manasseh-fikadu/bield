@@ -89,6 +89,8 @@ var demoRefusals = []demoRefusal{
 		"POST /api/devices/{id}/agent/install",
 		"POST /api/devices/{id}/agent/uninstall",
 		"DELETE /api/devices/{id}/agent",
+		"POST /api/agents/rollout",
+		"DELETE /api/agents/rollout",
 	}},
 	{"Changing who can use Bield is", []string{
 		"PATCH /api/access",

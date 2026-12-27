@@ -17,6 +17,8 @@ var (
 	script string
 	//go:embed install.sh
 	installer string
+	//go:embed rollback.sh
+	rollback string
 	//go:embed uninstall.sh
 	uninstaller string
 	//go:embed smart.sh
@@ -30,6 +32,8 @@ var (
 	windowsScript string
 	//go:embed install.ps1
 	windowsInstaller string
+	//go:embed rollback.ps1
+	windowsRollback string
 	//go:embed uninstall.ps1
 	windowsUninstaller string
 	//go:embed layout.ps1
@@ -49,6 +53,12 @@ func Install(serverURL, code string) string {
 		"__LAYOUT__", strings.TrimRight(layout, "\n"),
 		"__AGENT_SCRIPT__", strings.TrimRight(script, "\n"),
 	).Replace(installer)
+}
+
+// Rollback returns the script that puts back the version of the agent from
+// before its last update.
+func Rollback() string {
+	return strings.Replace(rollback, "__LAYOUT__", strings.TrimRight(layout, "\n"), 1)
 }
 
 // Uninstall returns the script that removes the agent, and asks the agent's
@@ -73,6 +83,12 @@ func InstallWindows(serverURL, code string) string {
 		"__LAYOUT__", strings.TrimRight(windowsLayout, "\r\n"),
 		"__AGENT_SCRIPT__", strings.TrimRight(windowsScript, "\r\n"),
 	).Replace(windowsInstaller)
+}
+
+// RollbackWindows returns the PowerShell script that does what Rollback does on
+// a Windows machine.
+func RollbackWindows() string {
+	return strings.Replace(windowsRollback, "__LAYOUT__", strings.TrimRight(windowsLayout, "\r\n"), 1)
 }
 
 // UninstallWindows returns the PowerShell script that removes the agent from

@@ -7,7 +7,7 @@
 # henrygd, under the MIT license too: see LICENSE-Beszel next to this file in Bield's repository.
 set -u
 
-AGENT_VERSION="1.9.0"
+AGENT_VERSION="1.9.1"
 CONF="${BIELD_AGENT_CONF:-$HOME/.config/bield-agent/env}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
@@ -18,6 +18,8 @@ OS="$(uname -s)"
 export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin"
 if [ "$OS" = Linux ]; then PAGE_SIZE=$(getconf PAGESIZE 2>/dev/null); fi
 PAGE_SIZE="${PAGE_SIZE:-4096}"
+# The version that install.sh kept, which rollback.sh can put back.
+PREVIOUS_VERSION=$(sed -n 's/^AGENT_VERSION="\([0-9.]*\)"$/\1/p' "$(dirname "$0")/agent.previous.sh" 2>/dev/null)
 
 json_str() {
   local s="$1"
@@ -1070,6 +1072,7 @@ build_payload() {
     "$(num "$mem_used")" "$(num "$mem_total")" "$(num "$swap_used")" "$(num "$swap_total")" \
     "$(num "$disk_used")" "$(num "$disk_total")" "$disks" "$drives" "$(num "${net_rx:-}")" "$(num "${net_tx:-}")" \
     "$(num "$temp")" "$sensors" "$fans" "$gpus" "$mdstat" "$zfs" "$smart" "$battery" "$(num "$uptime_s")" "$(num "$procs")" "$usage")
+  [ -z "$PREVIOUS_VERSION" ] || payload="${payload%\}},\"previousVersion\":$(json_str "$PREVIOUS_VERSION")}"
 }
 
 # Sends one heartbeat. If it fails, says why on stderr, with what the hub

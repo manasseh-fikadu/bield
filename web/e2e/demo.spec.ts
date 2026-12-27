@@ -347,6 +347,71 @@ test('the agents page has the rarer actions in a menu', async ({ page }) => {
 	expect(problems).toEqual([]);
 });
 
+test('an admin picks the machines whose agents to update, and sees how far it is', async ({
+	page
+}) => {
+	const old = ['NAS', 'Desktop', 'MacBook Pro'];
+	const ids = new Map<string, string>();
+	await page.route('**/api/stream', async (route) => {
+		const snap = await (await page.request.get('/api/snapshot')).json();
+		for (const d of snap.devices) {
+			if (old.includes(d.name)) {
+				ids.set(d.name, d.id);
+				d.agent = { ...d.agent, version: '1.8.1', outdated: true };
+				d.ssh = { ...d.ssh, state: d.name === 'MacBook Pro' ? 'not-set-up' : 'ok' };
+			}
+		}
+		await route.fulfill({
+			contentType: 'text/event-stream',
+			body: `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`
+		});
+	});
+	const rollout = (state: string, running: boolean) => ({
+		action: 'update',
+		by: 'alex@example.com',
+		startedAt: new Date().toISOString(),
+		running,
+		machines: [{ id: ids.get('NAS'), name: 'NAS', state, from: '1.8.1', to: '1.9.1' }]
+	});
+	let now: object | undefined;
+	await page.route('**/api/agents/rollout', async (route) => {
+		switch (route.request().method()) {
+			case 'POST':
+				now = rollout('running', true);
+				return route.fulfill({ status: 202, json: now });
+			case 'DELETE':
+				now = undefined;
+				return route.fulfill({ status: 204 });
+		}
+		return now ? route.fulfill({ json: now }) : route.fulfill({ status: 204 });
+	});
+
+	await page.clock.install();
+	await visit(page, '/devices/agents');
+	const main = page.getByRole('main');
+	await main.getByRole('button', { name: 'Update all 2' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText("Bield can't log in to MacBook Pro now.")).toBeVisible();
+	await dialog.getByRole('checkbox', { name: /^Desktop/ }).uncheck();
+	const sent = page.waitForRequest((r) => r.method() === 'POST');
+	await dialog.getByRole('button', { name: 'Update 1 agent' }).click();
+	expect((await sent).postDataJSON()).toEqual({ action: 'update', devices: [ids.get('NAS')] });
+	await expect(dialog).toHaveCount(0);
+
+	const progress = main.getByRole('region', { name: 'Agent update' });
+	await expect(progress.getByText('Updating agents: 0 of 1 done')).toBeVisible();
+	now = rollout('done', false);
+	await expect(progress.getByText('Updated 1 agent')).toBeVisible();
+	await expect(progress.getByText('Now v1.9.1')).toBeVisible();
+	await progress.getByRole('button', { name: 'Hide' }).click();
+	await expect(progress).toHaveCount(0);
+
+	// One that starts from the command line or another browser shows up too.
+	now = rollout('running', true);
+	await page.clock.fastForward(15_000);
+	await expect(progress.getByText('Updating agents: 0 of 1 done')).toBeVisible();
+});
+
 test('the threads page counts its rows, and searches and filters them in the URL', async ({
 	page
 }) => {

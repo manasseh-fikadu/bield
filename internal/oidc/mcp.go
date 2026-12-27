@@ -92,8 +92,8 @@ func (s *Service) ProtectMCP(viewer, admin http.Handler) http.Handler {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		scope, _ := claims["scope"].(string)
-		if !slices.Contains(strings.Fields(scope), mcpScope) {
+		scopes := tokenScopes(claims)
+		if !slices.Contains(scopes, mcpScope) {
 			w.Header().Set("WWW-Authenticate", challenge+`, error="insufficient_scope"`)
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -104,7 +104,7 @@ func (s *Service) ProtectMCP(viewer, admin http.Handler) http.Handler {
 			return
 		}
 		next := viewer
-		if admin != nil && role == "admin" && slices.Contains(strings.Fields(scope), mcpWriteScope) {
+		if admin != nil && role == "admin" && slices.Contains(scopes, mcpWriteScope) {
 			next = admin
 		} else {
 			role = "viewer"
@@ -116,6 +116,24 @@ func (s *Service) ProtectMCP(viewer, admin http.Handler) http.Handler {
 		defer stop()
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, mcpIdentityKey{}, id)))
 	})
+}
+
+// tokenScopes returns the scopes of an access token. RFC 9068 has them in one
+// "scope" string. Authelia lists them in "scp" instead, which counts only
+// without a "scope".
+func tokenScopes(claims map[string]any) []string {
+	if scope, ok := claims["scope"]; ok {
+		s, _ := scope.(string)
+		return strings.Fields(s)
+	}
+	list, _ := claims["scp"].([]any)
+	var scopes []string
+	for _, v := range list {
+		if s, ok := v.(string); ok {
+			scopes = append(scopes, s)
+		}
+	}
+	return scopes
 }
 
 // mcpAccessTokenType runs only after verification. The OIDC verifier
