@@ -136,9 +136,9 @@ An admin's [API tokens](cli.md#api-tokens) keep working after they lose their ro
 ## MCP over HTTP
 
 > [!NOTE]
-> [MCP over HTTP](mcp.md#streamable-http) hasn't been tested with Authelia or authentik yet. The settings on this page are for signing in to the dashboard.
+> [MCP over HTTP](mcp.md#streamable-http) doesn't work with Authelia or authentik yet. The settings on this page are for signing in to the dashboard.
 
-It's off unless you set `BIELD_MCP_ENABLED=true`, and it asks more of the provider: a separate client for each MCP client, and access tokens that are signed JWTs made for Bield's `/mcp` address, with the `bield:read` scope and the person's groups. The provider has to be able to issue those.
+It needs more from the provider than the dashboard does: a separate client for each MCP client, and access tokens that are signed JWTs made for Bield's `/mcp` address, with the `bield:read` scope and the person's groups.
 
 `bield mcp`, which runs next to the agent, doesn't use the provider. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
 

@@ -143,7 +143,7 @@ It accepts the [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068#section-2.1)
 claim (`Bearer`). ID tokens are rejected. The client handles refresh and
 must send an access token on every request.
 
-This hasn't been tested with [Authelia or authentik](openid-providers.md#mcp-over-http) yet.
+MCP over HTTP doesn't work with [Authelia or authentik](openid-providers.md#mcp-over-http) yet.
 
 An anonymous request returns a 401 challenge pointing to
 `/.well-known/oauth-protected-resource/mcp`. Discover the issuer there and sign in
