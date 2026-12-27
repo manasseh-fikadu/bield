@@ -137,6 +137,9 @@ func writeBackup(ctx context.Context, dataDir, dst string, out io.Writer) (err e
 		return err
 	}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && path != root {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -159,7 +162,11 @@ func writeBackup(ctx context.Context, dataDir, dst string, out io.Writer) (err e
 		if info, err := d.Info(); err == nil && slices.ContainsFunc(skip, func(s os.FileInfo) bool { return os.SameFile(info, s) }) {
 			return nil
 		}
-		return addFile(tw, path, filepath.ToSlash(rel))
+		// Bield runs meanwhile, and Tailscale's temporary files come and go.
+		if err := addFile(tw, path, filepath.ToSlash(rel)); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("read %s: %w", root, err)
@@ -176,11 +183,21 @@ func addFile(tw *tar.Writer, path, name string) error {
 		return err
 	}
 	var link string
-	if info.Mode()&fs.ModeSymlink != 0 {
+	var f *os.File
+	switch {
+	case info.Mode().IsRegular():
+		if f, err = os.Open(filepath.Clean(path)); err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		if info, err = f.Stat(); err != nil {
+			return err
+		}
+	case info.Mode()&fs.ModeSymlink != 0:
 		if link, err = os.Readlink(path); err != nil {
 			return err
 		}
-	} else if !info.Mode().IsRegular() && !info.IsDir() {
+	case !info.IsDir():
 		return nil
 	}
 	h, err := tar.FileInfoHeader(info, link)
@@ -191,18 +208,11 @@ func addFile(tw *tar.Writer, path, name string) error {
 	if info.IsDir() {
 		h.Name += "/"
 	}
-	if err := tw.WriteHeader(h); err != nil {
+	if err := tw.WriteHeader(h); err != nil || f == nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return nil
-	}
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	_, err = io.Copy(tw, f)
+	// What a log gained since then stays out, as the header has its size.
+	_, err = io.CopyN(tw, f, h.Size)
 	return err
 }
 

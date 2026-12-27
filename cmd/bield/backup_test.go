@@ -274,6 +274,41 @@ func TestBackup_insideTheDataDirectory(t *testing.T) {
 	}
 }
 
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+func TestAddFile_growing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tailscaled.log")
+	if err := os.WriteFile(path, []byte("one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	grown := false
+	tw := tar.NewWriter(writerFunc(func(b []byte) (int, error) {
+		if !grown {
+			grown = true
+			if err := os.WriteFile(path, []byte("one\ntwo\n"), 0o600); err != nil {
+				return 0, err
+			}
+		}
+		return archive.Write(b)
+	}))
+	if err := addFile(tw, path, "tailscaled.log"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(&archive)
+	if _, err := tr.Next(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(tr); err != nil || string(got) != "one\n" {
+		t.Errorf("got %q, %v, want what the file had at first", got, err)
+	}
+}
+
 func TestByteCount(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
