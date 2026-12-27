@@ -248,7 +248,7 @@ An admin picks the machines, and Bield does the rest over SSH, so you can close 
 
 - One machine goes first. The others follow, four at a time, once its new agent has reported. If the first one fails, Bield leaves the others as they are, and starts with another machine next time.
 - If a new agent can't send its first heartbeat, the installer puts the old one back, and the page shows what it said.
-- A machine that's offline is done when it's back, for up to a week. **Stop waiting** leaves it out.
+- A machine that's offline is done when it's back, for up to a week. **Stop waiting** leaves it out. If its agent was changed before a rollback got to it, Bield leaves it alone.
 - If Bield restarts meanwhile, it goes on where it was.
 
 From the update to 1.9.1 on, an agent keeps the version it replaces, so you can go back to it: **Roll back** after an update, **Roll back agents** in the **…** menu for the machines you pick, or a machine's own menu. You can go back one version, once. The agent keeps its secret, and Bield keeps what it reported. Bield then says that an update is available again.

@@ -44,11 +44,13 @@ type fleetEnv struct {
 	// machines whose agent reports nothing after it.
 	say   map[string]string
 	quiet map[string]bool
+	// once is the machines whose agent only reports while the script runs.
+	once map[string]bool
 }
 
 func newFleetEnv(t *testing.T, st *store.Store) *fleetEnv {
 	t.Helper()
-	f := &fleetEnv{stopping: make(chan struct{}), servers: map[string]*sshtest.Server{}, say: map[string]string{}, quiet: map[string]bool{}}
+	f := &fleetEnv{stopping: make(chan struct{}), servers: map[string]*sshtest.Server{}, say: map[string]string{}, quiet: map[string]bool{}, once: map[string]bool{}}
 	f.sshEnv = newSSHEnv(t, st, f.stopping)
 	servers := map[string]*sshtest.Server{}
 	key, err := f.opts.SSH.Key()
@@ -129,9 +131,20 @@ func (f *fleetEnv) script(t *testing.T, id string, x *sshtest.Exec) int {
 	f.ran = append(f.ran, id)
 	f.busy++
 	f.most = max(f.most, f.busy)
-	say, quiet := f.say[id], f.quiet[id]
+	say, quiet, once := f.say[id], f.quiet[id], f.once[id]
 	f.mu.Unlock()
-	time.Sleep(3 * time.Second)
+	report := func() {
+		if update {
+			f.beat(t, id, agent.Version, oldAgent)
+		} else {
+			f.beat(t, id, oldAgent, "")
+		}
+	}
+	time.Sleep(2 * time.Second)
+	if once {
+		report()
+	}
+	time.Sleep(time.Second)
 	f.mu.Lock()
 	f.busy--
 	f.mu.Unlock()
@@ -139,14 +152,12 @@ func (f *fleetEnv) script(t *testing.T, id string, x *sshtest.Exec) int {
 		_, _ = fmt.Fprintln(x.Stdout, say)
 		return 1
 	}
-	if !quiet {
+	if !quiet && !once {
 		go func() {
 			time.Sleep(time.Second)
-			if update {
-				f.beat(t, id, agent.Version, oldAgent)
-			} else {
-				f.beat(t, id, oldAgent, "")
-			}
+			report()
+			time.Sleep(15 * time.Second)
+			report()
 		}()
 	}
 	return 0
@@ -337,7 +348,7 @@ func TestRollout_dropped(t *testing.T) {
 		synctest.Wait()
 		f.want(t, true, "server running")
 		f.stopping = make(chan struct{})
-		time.Sleep(5 * time.Second)
+		time.Sleep(20 * time.Second)
 	})
 }
 
@@ -374,7 +385,7 @@ func TestRollout_offlineAndRestart(t *testing.T) {
 		f.h = api.New(f.opts)
 		// The script on phone goes on, so Bield waits to hear which version it
 		// has instead of running it again.
-		time.Sleep(10 * time.Second)
+		time.Sleep(30 * time.Second)
 		f.want(t, false, "phone done, server done, tablet offline")
 		ran, _ := f.scripts()
 		if n := len(slices.DeleteFunc(ran, func(id string) bool { return id != "phone" })); n != 1 {
@@ -393,6 +404,76 @@ func TestRollout_offlineAndRestart(t *testing.T) {
 	})
 }
 
+// The heartbeat a script sends doesn't say that the agent works after it, also
+// if Bield restarts in between.
+func TestRollout_silentAfterRestart(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// after is how long after the start of the script Bield restarts.
+		after time.Duration
+	}{
+		{"before the script's heartbeat", 1500 * time.Millisecond},
+		{"after the script's heartbeat", 10 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleetEnv(t, testStore(t))
+				defer f.stop()
+				f.have(t, oldAgent, fleetIDs...)
+				f.once["laptop"] = true
+				f.start(t, `{"action":"update","devices":["laptop","phone","server","tablet"]}`)
+				time.Sleep(tt.after)
+				f.want(t, true, "laptop running, phone waiting, server waiting, tablet waiting")
+				close(f.stopping)
+				synctest.Wait()
+				f.stopping = make(chan struct{})
+				f.opts.Stopping = f.stopping
+				time.Sleep(time.Millisecond)
+				f.h = api.New(f.opts)
+				time.Sleep(3 * time.Minute)
+				got := f.want(t, false, "laptop failed, phone skipped, server skipped, tablet skipped")
+				if !got.Halted {
+					t.Error("the rollout went on after the first machine's agent went silent, want it halted")
+				}
+				if ran, _ := f.scripts(); len(ran) != 1 {
+					t.Errorf("%v ran, want only the first machine", ran)
+				}
+			})
+		})
+	}
+}
+
+// Going back is from the version an admin saw, and not from a newer one that
+// someone installed while the machine was offline.
+func TestRollout_changedMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleetEnv(t, testStore(t))
+		defer f.stop()
+		f.have(t, oldAgent, "phone", "tablet")
+		f.beat(t, "phone", oldAgent, "1.7.0")
+		f.beat(t, "tablet", oldAgent, "1.7.0")
+		f.online(t, "phone", "tablet")
+		f.start(t, `{"action":"rollback"}`)
+		time.Sleep(10 * time.Second)
+		f.want(t, false, "phone offline, tablet offline")
+		// The tablet's agent is updated, and the phone's to the same version
+		// from another one.
+		f.beat(t, "tablet", agent.Version, oldAgent)
+		f.beat(t, "phone", oldAgent, "1.6.0")
+		f.online(t)
+		time.Sleep(time.Minute)
+		got := f.want(t, false, "phone skipped, tablet skipped")
+		for _, m := range got.Machines {
+			if !strings.Contains(m.Error, "has changed since") {
+				t.Errorf("%s was skipped with %q, want that its agent has changed", m.ID, m.Error)
+			}
+		}
+		if ran, _ := f.scripts(); len(ran) != 0 {
+			t.Errorf("%v ran, want none", ran)
+		}
+	})
+}
+
 func TestRollout_waiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFleetEnv(t, testStore(t))
@@ -404,6 +485,8 @@ func TestRollout_waiting(t *testing.T) {
 		f.beat(t, "tablet", agent.Version, oldAgent)
 		time.Sleep(time.Minute)
 		f.online(t, "phone")
+		time.Sleep(10 * time.Second)
+		f.beat(t, "tablet", agent.Version, oldAgent)
 		time.Sleep(time.Minute)
 		f.want(t, false, "phone offline, tablet done")
 

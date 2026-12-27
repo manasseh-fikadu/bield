@@ -238,6 +238,8 @@ type turn struct {
 	to     string
 	url    string
 	by     string
+	// there says the agent already has the version, so it only has to report.
+	there bool
 }
 
 // next returns the machines whose turn it is, and marks them as running. more
@@ -275,12 +277,20 @@ func (r *rollouts) next() (turns []turn, more bool) {
 		case free <= 0 || r.unheard(d):
 			m.State = AgentRolloutWaiting
 		case d.Agent != nil && d.Agent.Version == m.To:
-			// Such as by a script that a restart of Bield cut short.
-			m.State = AgentRolloutDone
+			// Such as by a script that a restart of Bield cut short. What Bield
+			// heard can be the script's own heartbeat, so the agent has to send
+			// another one.
+			free--
+			m.State = AgentRolloutRunning
+			turns = append(turns, turn{Device: d, to: m.To, there: true})
 		default:
 			to, why := rolloutTo(d, s.Action)
 			if why != "" {
 				m.State, m.Error = AgentRolloutSkipped, d.Name+" "+why+"."
+				continue
+			}
+			if s.Action == AgentRolloutRollback && (d.Agent.Version != m.From || to != m.To) {
+				m.State, m.Error = AgentRolloutSkipped, "Its agent has changed since you asked for this, so Bield left it alone."
 				continue
 			}
 			free--
@@ -343,6 +353,12 @@ func (r *rollouts) change(t turn) (AgentRolloutState, rolloutError) {
 	d, historyID, ok := h.deviceByID(t.ID)
 	if !ok {
 		return AgentRolloutOffline, rolloutError{}
+	}
+	if t.there {
+		if !h.reportsVersion(r.ctx, historyID, t.to, time.Now()) {
+			return AgentRolloutFailed, rolloutError{text: fmt.Sprintf("Version %s of the agent is installed, but sent no heartbeat for %v.", t.to, rolloutBeat)}
+		}
+		return AgentRolloutDone, rolloutError{}
 	}
 	windows := h.onWindows(d)
 	path := "/api/agent/rollback.sh"
