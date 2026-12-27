@@ -30,6 +30,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Fixed
 
+- MCP clients can sign in through Authelia when they connect to `/mcp` over HTTP. Bield refused Authelia's access tokens, which list their scopes in another place. There's a guide for [Authelia and authentik](docs/openid-providers.md#mcp-over-http).
 - The AI usage page no longer says $0 for models it has no price for. A cost that leaves some out ends in a **+**, and the page says how many tokens that is. The prices are up to date.
 - An old agent that stopped reporting says so on the Agents page, where it only said that an update was available.
 - Files, a machine's page and `df` say the same for the same disk. Files and the Linux agent counted space that only root can use, so once you update the agent, a machine's main disk can look up to 5% fuller and reach the alert's threshold sooner.
