@@ -135,9 +135,49 @@ An admin's [API tokens](cli.md#api-tokens) keep working after they lose their ro
 
 ## MCP over HTTP
 
-[MCP over HTTP](mcp.md#streamable-http) works with authentik, and doesn't work with Authelia yet. It's separate from signing in to the dashboard, and it's off unless you set `BIELD_MCP_ENABLED=true`.
+[MCP over HTTP](mcp.md#streamable-http) works with both, after some more setup in the provider. It's separate from signing in to the dashboard, and it's off unless you set `BIELD_MCP_ENABLED=true`.
 
-`bield mcp`, which runs next to the agent, doesn't use the provider, so it works with both. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
+`bield mcp`, which runs next to the agent, doesn't use the provider. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
+
+### MCP with Authelia
+
+This needs Bield 0.14.0. Add a claims policy, a scope and a public client next to the ones you have in Authelia's `configuration.yml`, with Bield's address as the `audience`:
+
+```yaml
+identity_providers:
+  oidc:
+    claims_policies:
+      bield-mcp:
+        access_token: [name, groups]
+    scopes:
+      'bield:read':
+        claims: [name, groups]
+    clients:
+      - client_id: bield-mcp
+        client_name: Bield MCP
+        public: true
+        authorization_policy: two_factor
+        claims_policy: bield-mcp
+        require_pkce: true
+        redirect_uris:
+          - http://localhost:8765/callback
+        audience:
+          - https://bield.example.org/mcp
+        scopes: ['bield:read', offline_access]
+        response_types: [code]
+        grant_types: [authorization_code, refresh_token]
+        access_token_signed_response_alg: RS256
+        token_endpoint_auth_method: none
+```
+
+The redirect URI is your MCP client's callback address. For Claude Code that's `http://localhost:8765/callback`, with any free port. Restart Authelia, then add Bield to the client, which opens the browser to sign in:
+
+```sh
+claude mcp add --transport http --client-id bield-mcp --callback-port 8765 bield https://bield.example.org/mcp
+claude mcp login bield
+```
+
+For the [admin tools](mcp.md#optional-admin-tools), add `'bield:write': {claims: []}` under Authelia's `scopes`, and `'bield:write'` to the client's.
 
 ### MCP with authentik
 
@@ -167,10 +207,6 @@ claude mcp login bield
 ```
 
 For the [admin tools](mcp.md#optional-admin-tools), add a second scope mapping for `bield:write` with the expression `return {}`.
-
-### MCP with Authelia
-
-Bield refuses Authelia's access tokens with `insufficient_scope`. Authelia lists a token's scopes in a claim called `scp`, and Bield looks for them in `scope`. No setting in Authelia changes that.
 
 ## When something goes wrong
 

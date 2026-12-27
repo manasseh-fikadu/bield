@@ -144,7 +144,8 @@ claim (`Bearer`). ID tokens are rejected. The client handles refresh and
 must send an access token on every request.
 
 authentik needs a [scope mapping](openid-providers.md#mcp-with-authentik) for this, and shares
-Bield's own client. [Authelia](openid-providers.md#mcp-with-authelia) doesn't work yet.
+Bield's own client. [Authelia](openid-providers.md#mcp-with-authelia) can have a
+client for each MCP client.
 
 An anonymous request returns a 401 challenge pointing to
 `/.well-known/oauth-protected-resource/mcp`. Discover the issuer there and sign in
