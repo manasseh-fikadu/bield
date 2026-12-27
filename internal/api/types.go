@@ -682,6 +682,73 @@ type Hub struct {
 	// Update is a newer release of Bield than the one running, if Bield
 	// found one. It's nil if admins turned the check off.
 	Update *HubUpdate `json:"update,omitempty"`
+	// Upgrade is how the last change of Bield's version went, or how far it
+	// is. It's nil a week after, and if install.sh didn't make it.
+	Upgrade *HubUpgrade `json:"upgrade,omitempty"`
+	// Previous is the version an admin can go back to with POST
+	// /api/rollback, nil if there's none.
+	Previous *HubPrevious `json:"previous,omitempty"`
+}
+
+// HubUpgrade is an upgrade of Bield, or going back to the version before.
+type HubUpgrade struct {
+	// Rollback says it goes back to the version before.
+	Rollback bool `json:"rollback,omitempty"`
+	// From and To are versions, such as v0.13.0.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Step is what it does now, or how it ended.
+	Step UpgradeStep `json:"step"`
+	// Error is why it failed, or why From is back.
+	Error string `json:"error,omitempty" bield:"secret"`
+	// StartedAt is when it began, and UpdatedAt when it got to Step.
+	StartedAt time.Time `json:"startedAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// UpgradeStep is a step of an upgrade.
+type UpgradeStep string
+
+// The steps of an upgrade, in order, and then the ways it ends. Going back
+// skips the download and the backup.
+const (
+	// UpgradeStepRequested means the service on Bield's machine hasn't
+	// started yet.
+	UpgradeStepRequested UpgradeStep = "requested"
+	UpgradeStepDownload  UpgradeStep = "download"
+	UpgradeStepBackup    UpgradeStep = "backup"
+	UpgradeStepInstall   UpgradeStep = "install"
+	// UpgradeStepStart is Bield starting. While it updates its database, it
+	// answers GET /api/startup and nothing else.
+	UpgradeStepStart UpgradeStep = "start"
+	UpgradeStepDone  UpgradeStep = "done"
+	// UpgradeStepFailed means it stopped, and From still runs.
+	UpgradeStepFailed UpgradeStep = "failed"
+	// UpgradeStepReverted means To didn't start, so From was put back.
+	UpgradeStepReverted UpgradeStep = "reverted"
+)
+
+// HubPrevious is the version of Bield from before the last upgrade.
+type HubPrevious struct {
+	Version string `json:"version"`
+	// UpgradedAt is when the upgrade replaced it.
+	UpgradedAt time.Time `json:"upgradedAt"`
+	// LosesData says that going back also puts back the database from then,
+	// so what Bield recorded and what people changed since is gone.
+	LosesData bool `json:"losesData,omitempty"`
+}
+
+// Startup answers GET /api/startup while Bield updates its database after an
+// upgrade. Bield doesn't know who's asking yet, so it says nothing else.
+type Startup struct {
+	// Label says what Bield does now, such as "Saving a copy of the
+	// database".
+	Label string `json:"label"`
+	// Done is how many of the Total parts of the work are finished.
+	Done  int `json:"done"`
+	Total int `json:"total"`
+	// StartedAt is when Bield began.
+	StartedAt time.Time `json:"startedAt"`
 }
 
 // HubUpdate is a newer release of Bield than the one running.
@@ -907,6 +974,9 @@ type Agent struct {
 	// Outdated reports whether the agent is older than the one Bield serves.
 	// A new install command updates it.
 	Outdated bool `json:"outdated,omitempty"`
+	// Previous is the version from before its last update, which the machine
+	// kept to go back to. It's missing if there's none.
+	Previous string `json:"previous,omitempty"`
 	// EnrolledAt is when the agent enrolled. It's missing if it isn't
 	// enrolled, such as an agent from before enrollment, whose heartbeats
 	// Bield refuses.
@@ -1415,6 +1485,72 @@ type AgentRun struct {
 	// Output is the end of what the script printed, errors included.
 	Output string `json:"output"`
 }
+
+// AgentRolloutAction is what an AgentRollout does.
+type AgentRolloutAction string
+
+// What a rollout does with each agent.
+const (
+	// AgentRolloutUpdate installs the agent that Bield has.
+	AgentRolloutUpdate AgentRolloutAction = "update"
+	// AgentRolloutRollback puts back the version from before the last update.
+	AgentRolloutRollback AgentRolloutAction = "rollback"
+)
+
+// SetAgentRollout is the body of POST /api/agents/rollout, which updates the
+// agents of many machines, or takes them back.
+type SetAgentRollout struct {
+	Action AgentRolloutAction `json:"action"`
+	// Devices are the IDs of the machines. With none, it's every machine that
+	// Bield has SSH access to and whose agent can be updated or taken back.
+	Devices []string `json:"devices,omitempty"`
+}
+
+// AgentRollout is the response to GET and POST /api/agents/rollout: the latest
+// update of the agents of many machines, or taking them back. Bield does it
+// over SSH: one machine first, and if that works, the others a few at a time.
+// A machine that's offline gets its turn when it's back.
+type AgentRollout struct {
+	Action AgentRolloutAction `json:"action"`
+	// By is the login of the admin who asked for it.
+	By        string    `json:"by"`
+	StartedAt time.Time `json:"startedAt"`
+	// Running reports whether Bield is still at it. While it only waits for
+	// machines that are offline, it's false.
+	Running bool `json:"running"`
+	// Halted reports whether Bield left out the other machines because the
+	// first one failed.
+	Halted   bool                  `json:"halted,omitempty"`
+	Machines []AgentRolloutMachine `json:"machines"`
+}
+
+// AgentRolloutMachine is how far an AgentRollout is on one machine.
+type AgentRolloutMachine struct {
+	ID    string            `json:"id"`
+	Name  string            `json:"name"`
+	State AgentRolloutState `json:"state"`
+	// From and To are the agent's versions before and after.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Error is why it failed, with the end of what the script printed.
+	Error string `json:"error,omitempty"`
+}
+
+// AgentRolloutState is where a machine is in an AgentRollout.
+type AgentRolloutState string
+
+// The states of an AgentRolloutMachine.
+const (
+	AgentRolloutWaiting AgentRolloutState = "waiting"
+	// AgentRolloutOffline means it gets its turn when it's back online.
+	AgentRolloutOffline AgentRolloutState = "offline"
+	AgentRolloutRunning AgentRolloutState = "running"
+	AgentRolloutDone    AgentRolloutState = "done"
+	AgentRolloutFailed  AgentRolloutState = "failed"
+	// AgentRolloutSkipped means its turn never came: the first machine failed,
+	// an admin stopped the rollout, or its agent changed in the meantime.
+	AgentRolloutSkipped AgentRolloutState = "skipped"
+)
 
 // AgentSecret is the response to POST /api/agent/enroll: the secret the
 // agent sends with each heartbeat from then on. It's not tagged

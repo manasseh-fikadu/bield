@@ -31,7 +31,7 @@
 	import { header } from './header.svelte.js';
 	import { navItemFor } from './nav.js';
 	import { checkRole } from './session.js';
-	import { restartedOn } from './update.js';
+	import { restartedOn, upgradeState } from './update.js';
 
 	interface Props {
 		children: Snippet;
@@ -76,8 +76,9 @@
 	const flushRoutes = new Set(['/', '/devices/[id]', '/docker', '/files']);
 	const flush = $derived(page.route.id !== null && flushRoutes.has(page.route.id) && !page.error);
 
+	const admin = $derived(isAdmin(page.data.me));
 	/** The page is for admins, and the caller isn't one. */
-	const forbidden = $derived(item?.adminOnly === true && !isAdmin(page.data.me));
+	const forbidden = $derived(item?.adminOnly === true && !admin);
 	/** The feature an admin hid, if this is a page of it. */
 	const hidden = $derived(hiddenFeature(page.route.id ?? '', featuresOf(live.snapshot)));
 	/** What a demo doesn't have, if this is the page for it. */
@@ -93,9 +94,19 @@
 	 */
 	const hubVersion = $derived(live.snapshot?.hub.version);
 	let seenVersion: string | undefined;
+	let stale = $state(false);
+	const upgrade = $derived(live.snapshot?.hub.upgrade);
+	/** Bield is away because it's upgrading, which the banner says better than Unreachable. */
+	const upgrading = $derived(
+		upgrade !== undefined && upgradeState(upgrade, hubVersion ?? '') === 'running'
+	);
 	$effect(() => {
 		const now = restartedOn(seenVersion, hubVersion);
 		if (now) {
+			stale = true;
+		}
+		// The banner tells admins about an upgrade, with the same button.
+		if (now && !(admin && untrack(() => upgrade)?.to === now)) {
 			untrack(() =>
 				toast(`Bield is now ${now}. Reload the page to use it.`, 'default', {
 					action: { label: 'Reload', run: () => location.reload() },
@@ -240,12 +251,19 @@
 				</button>
 			</header>
 		</div>
-		<Unreachable class="border-b sm:px-6 lg:border-x lg:border-x-line" />
+		{#if !upgrading}
+			<Unreachable class="border-b sm:px-6 lg:border-x lg:border-x-line" />
+		{/if}
 		{#if live.demo}
 			<DemoBanner />
 		{/if}
-		{#if live.snapshot && isAdmin(page.data.me)}
-			<UpdateBanner update={live.snapshot.hub.update} current={live.snapshot.hub.version} />
+		{#if live.snapshot}
+			<UpdateBanner
+				hub={live.snapshot.hub}
+				{admin}
+				connected={live.connection !== 'reconnecting'}
+				{stale}
+			/>
 		{/if}
 		<main
 			class={[

@@ -7,6 +7,9 @@ Commands that talk to a running Bield:
   devices history <device>              show a device's CPU, memory, disks, disk I/O, load, network, latency, temperatures, fans, GPUs and battery over time
   devices usage <device>                show what uses a device's CPU and memory now
   devices set <device>                  change a device's name, kind, notes, alerts, thresholds or model runner ports (admins)
+  agents                                list the machines' agents, their versions and what they can go back to
+  agents update [device...]             update the agents of the machines you name, or of --all (admins)
+  agents rollback [device...]           put back the agents' version from before their last update (admins)
   relay                                 suggest a peer relay for the devices Bield reaches through DERP, and how to set it up
   alerts                                list the alerts that are open
   alerts show <id>                      show an alert, with the notes on it
@@ -66,6 +69,7 @@ Commands that talk to a running Bield:
   settings                              show Bield's settings and what they are by default (admins)
   settings set <name=value>...          change settings; only the ones you name change (admins)
   upgrade                               install the newer release of Bield that's out (admins)
+  rollback                              go back to the version of Bield from before the last upgrade (admins)
   access                                show who has a role in Bield, and who else can view it (admins)
   access set <login> <admin|viewer>     give a login on the tailnet a role (admins)
   access remove <login>                 take a login's role away (admins)

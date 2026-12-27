@@ -233,13 +233,44 @@ powershell -NoProfile -ExecutionPolicy Bypass -File agent.ps1 -Print
 | Update available | The agent is an older version than the one Bield has. The page still says when it last reported. |
 | Not enrolled | An agent from before enrollment existed. Bield no longer takes its heartbeats, so install it again. |
 
-When agents are older than the one Bield has, **Update all** updates those on machines Bield has [SSH access](ssh.md) to, one after another, and lists the ones to update by hand.
+When agents are older than the one Bield has, **Update all** updates them together, and **Roll back agents** in the **…** menu takes them back. See [Updating many agents](#updating-many-agents).
 
 Each machine has these actions, with those you need less often in its **…** menu:
 
 - **Update**, or **Re-enroll** in the menu, makes a new install command for it. Run that command on the machine, which replaces the script and the secret. This is also how you update an agent, since a new Bield carries a new script.
+- **Roll back to** the version before puts back the agent from before its last update, on a machine Bield has [SSH access](ssh.md) to.
 - **Uninstall** runs the uninstall for you over SSH on a machine Bield has [SSH access](ssh.md) to. For any other machine, the page shows the command to run there.
 - **Revoke** makes Bield forget the machine's agent, and its secret stops working at once. Do this for a machine you've lost, or when its secret leaked. Bield burns the codes the machine used, so the old install command doesn't work again.
+
+### Updating many agents
+
+An admin picks the machines, and Bield does the rest over SSH, so you can close the page. It needs [SSH access](ssh.md) to a machine to do that, and the page lists the ones to update by hand.
+
+- One machine goes first. The others follow, four at a time, once its new agent has reported. If the first one fails, Bield leaves the others as they are, and starts with another machine next time.
+- If a new agent can't send its first heartbeat, the installer puts the old one back, and the page shows what it said.
+- A machine that's offline is done when it's back, for up to a week. **Stop waiting** leaves it out. If its agent was changed before a rollback got to it, Bield leaves it alone.
+- If Bield restarts meanwhile, it goes on where it was.
+
+From the update to 1.9.1 on, an agent keeps the version it replaces, so you can go back to it: **Roll back** after an update, **Roll back agents** in the **…** menu for the machines you pick, or a machine's own menu. You can go back one version, once. The agent keeps its secret, and Bield keeps what it reported. Bield then says that an update is available again.
+
+From the command line, with `--all` or the names of machines:
+
+```sh
+bield agents update --all --yes
+bield agents rollback nas pi --yes
+```
+
+To take one back on the machine itself, as the user the agent runs as:
+
+```sh
+curl -fsSL https://bield.example.ts.net/api/agent/rollback.sh | bash
+```
+
+On Windows, in PowerShell as administrator:
+
+```powershell
+powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm -UseBasicParsing 'https://bield.example.ts.net/api/agent/windows/rollback' | iex"
+```
 
 ### Uninstalling
 

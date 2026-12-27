@@ -15,7 +15,13 @@
 $ErrorActionPreference = 'Stop'
 
 # Keep in step with AGENT_VERSION in agent.sh.
-$AgentVersion = '1.9.0'
+$AgentVersion = '1.9.1'
+# The version that install.ps1 kept, which rollback.ps1 can put back.
+$PreviousVersion = ''
+$previousFile = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'agent.previous.ps1' }
+if ($previousFile -and (Test-Path -LiteralPath $previousFile -PathType Leaf)) {
+  if ([IO.File]::ReadAllText($previousFile) -match "(?m)^\`$AgentVersion = '([0-9.]+)'") { $PreviousVersion = $Matches[1] }
+}
 
 $Mode = 'loop'
 foreach ($a in $args) {
@@ -428,6 +434,7 @@ function Get-Payload {
     }
     usage = $usage
   }
+  if ($PreviousVersion) { $beat.previousVersion = $PreviousVersion }
   if ($Threads.On -and $Threads.Beat) { $beat.threads = $Threads.Beat }
   # While the hub finds model runners, the hash of the last report it took, as agent.sh sends it.
   if ($Inf -and $Inf.On -and $null -ne $Inf.Beat) { $beat.inference = [ordered]@{ v = 1; hash = [string]$Inf.Beat } }

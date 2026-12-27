@@ -250,15 +250,15 @@ func TestInstaller(t *testing.T) {
 	if err := os.WriteFile(request, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	i, err := release.NewInstaller(dir)
+	i, err := release.NewInstaller(release.InstallerOptions{DataDir: dir, StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(request); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a request from before Bield started is still there: %v", err)
 	}
-	if !i.RequestedAt().IsZero() {
-		t.Errorf("RequestedAt() = %v before a request", i.RequestedAt())
+	if got, _ := i.Requested(); !got.IsZero() {
+		t.Errorf("Requested() = %v before a request", got)
 	}
 
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
@@ -268,8 +268,8 @@ func TestInstaller(t *testing.T) {
 	if fi, err := os.Stat(request); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("after Request, the file is %v, %v", fi, err)
 	}
-	if !i.RequestedAt().Equal(at) {
-		t.Errorf("RequestedAt() = %v, want %v", i.RequestedAt(), at)
+	if got, rollback := i.Requested(); !got.Equal(at) || rollback {
+		t.Errorf("Requested() = %v, %v, want %v and an upgrade", got, rollback, at)
 	}
 
 	var none *release.Installer

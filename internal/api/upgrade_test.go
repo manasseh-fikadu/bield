@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/release"
@@ -19,7 +21,7 @@ import (
 // installed.
 func TestSnapshot_update(t *testing.T) {
 	t.Parallel()
-	installer, err := release.NewInstaller(t.TempDir())
+	installer, err := release.NewInstaller(release.InstallerOptions{DataDir: t.TempDir(), StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestSnapshot_update(t *testing.T) {
 func TestUpgrade(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	installer, err := release.NewInstaller(dir)
+	installer, err := release.NewInstaller(release.InstallerOptions{DataDir: dir, StateDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +95,121 @@ func TestUpgrade(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Actor != alice || events[0].Message != "Asked to upgrade Bield from v0.9.0 to v0.10.0" {
 		t.Errorf("activity log = %+v, want alice's upgrade", events)
+	}
+}
+
+// The snapshot says how an upgrade goes, from what install.sh wrote and what
+// was asked for, and keeps the reason it failed from viewers.
+func TestSnapshot_upgrade(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	status := func(step string, ago time.Duration) string {
+		return fmt.Sprintf("action=upgrade\nfrom=v0.9.0\nto=v0.10.0\nstep=%s\nstarted=%d\nupdated=%d\nerror=it broke\n",
+			step, now.Add(-ago-time.Minute).Unix(), now.Add(-ago).Unix())
+	}
+	for _, tt := range []struct {
+		name, version, status string
+		ask                   bool
+		want                  api.UpgradeStep
+		wantErr               string
+	}{
+		{name: "never", version: "v0.9.0"},
+		{name: "asked for", version: "v0.9.0", ask: true, want: api.UpgradeStepRequested},
+		{name: "asked for after one that failed", version: "v0.9.0", status: status("failed", time.Hour), ask: true, want: api.UpgradeStepRequested},
+		{name: "under way", version: "v0.9.0", status: status("backup", time.Second), want: api.UpgradeStepBackup, wantErr: "it broke"},
+		{name: "killed", version: "v0.9.0", status: status("backup", time.Hour), want: api.UpgradeStepFailed, wantErr: "it stopped before it was done"},
+		{name: "killed after the new version started", version: "v0.10.0", status: status("start", time.Hour), want: api.UpgradeStepDone},
+		{name: "reverted", version: "v0.9.0", status: status("reverted", time.Hour), want: api.UpgradeStepReverted, wantErr: "it broke"},
+		{name: "done", version: "v0.10.0", status: status("done", time.Hour), want: api.UpgradeStepDone, wantErr: "it broke"},
+		{name: "long ago", version: "v0.10.0", status: status("done", 8*24*time.Hour)},
+		{name: "about another version", version: "v0.11.0", status: status("done", time.Hour)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			installer, err := release.NewInstaller(release.InstallerOptions{DataDir: t.TempDir(), StateDir: state, Version: tt.version})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.status != "" {
+				if err := os.WriteFile(filepath.Join(state, "status"), []byte(tt.status), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := api.New(upgradeOptions(t, testStore(t), api.FeedOptions{Version: tt.version, Releases: release.Demo("v0.9.0"), Upgrades: installer}))
+			if tt.ask {
+				if rec := send(t, h, http.MethodPost, "/api/upgrade", laptopIP, ""); rec.Code != http.StatusAccepted {
+					t.Fatalf("upgrade = %d %s, want 202", rec.Code, rec.Body)
+				}
+			}
+			var admin, viewer api.Snapshot
+			get(t, h, "/api/snapshot", laptopIP, &admin)
+			get(t, h, "/api/snapshot", phoneIP, &viewer)
+			u := admin.Hub.Upgrade
+			if tt.want == "" {
+				if u != nil {
+					t.Errorf("upgrade = %+v, want none", u)
+				}
+				return
+			}
+			if u == nil || u.Step != tt.want || u.Error != tt.wantErr || u.From != "v0.9.0" || u.To != "v0.10.0" {
+				t.Errorf("upgrade = %+v, want %s and %q", u, tt.want, tt.wantErr)
+			}
+			if v := viewer.Hub.Upgrade; v == nil || v.Step != tt.want || v.Error != "" {
+				t.Errorf("a viewer's upgrade = %+v, want %s and no error", v, tt.want)
+			}
+		})
+	}
+}
+
+// An admin asks for the version from before the last upgrade.
+func TestRollback(t *testing.T) {
+	t.Parallel()
+	dir, state := t.TempDir(), t.TempDir()
+	installer, err := release.NewInstaller(release.InstallerOptions{DataDir: dir, StateDir: state, Version: "v0.10.0", Schema: 33})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := testStore(t)
+	h := api.New(upgradeOptions(t, st, api.FeedOptions{Version: "v0.10.0", Upgrades: installer}))
+	if rec := send(t, h, http.MethodPost, "/api/rollback", laptopIP, ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no earlier version") {
+		t.Errorf("with nothing to go back to, rollback = %d %s, want 409", rec.Code, rec.Body)
+	}
+
+	previous := filepath.Join(state, "previous")
+	if err := os.Mkdir(previous, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"bield": "binary", "info": "version=v0.9.0\nreplaced_by=v0.10.0\nschema=33\nbackup=\nat=1000\n",
+	} {
+		if err := os.WriteFile(filepath.Join(previous, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := send(t, h, http.MethodPost, "/api/rollback", phoneIP, ""); rec.Code != http.StatusForbidden {
+		t.Errorf("a viewer's rollback = %d %s, want 403", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, release.RollbackFile)); err == nil {
+		t.Fatal("a request that was refused asked for a rollback")
+	}
+	rec := send(t, h, http.MethodPost, "/api/rollback", laptopIP, "")
+	var u api.HubUpgrade
+	if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil || rec.Code != http.StatusAccepted {
+		t.Fatalf("rollback = %d %s, want 202", rec.Code, rec.Body)
+	}
+	if !u.Rollback || u.From != "v0.10.0" || u.To != "v0.9.0" || u.Step != api.UpgradeStepRequested {
+		t.Errorf("rollback answered %+v, want v0.10.0 to v0.9.0, asked for", u)
+	}
+	if _, err := os.Stat(filepath.Join(dir, release.RollbackFile)); err != nil {
+		t.Errorf("no request for the rollback service: %v", err)
+	}
+	events, err := st.Events(t.Context(), store.EventQuery{Kind: string(api.EventKindUpgrade), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Actor != alice || events[0].Message != "Asked to go back from Bield v0.10.0 to v0.9.0" {
+		t.Errorf("activity log = %+v, want alice's rollback", events)
 	}
 }
 

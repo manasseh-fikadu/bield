@@ -178,6 +178,7 @@ func newHandler(opts Options) *handler {
 	if h.log == nil {
 		h.log = slog.New(slog.DiscardHandler)
 	}
+	h.rollouts = newRollouts(h, opts.Stopping)
 	if opts.Stopping != nil {
 		// Uploads wait for a quiet moment to write their line.
 		go func() {
@@ -229,6 +230,9 @@ func (h *handler) routes(rt *router) {
 	rt.write("DELETE /api/devices/{id}/agent", h.revokeAgent)
 	rt.write("POST /api/devices/{id}/agent/install", h.installAgent)
 	rt.write("POST /api/devices/{id}/agent/uninstall", h.uninstallAgent)
+	rt.read("GET /api/agents/rollout", admins, h.getRollout)
+	rt.write("POST /api/agents/rollout", h.startRollout)
+	rt.write("DELETE /api/agents/rollout", h.stopRollout)
 
 	rt.read("GET /api/devices/{id}/ssh", admins, h.sshSetup)
 	rt.write("PUT /api/devices/{id}/ssh", h.setSSH)
@@ -327,9 +331,11 @@ func (h *handler) routes(rt *router) {
 	// installScript checks the code, and answers a bad one with a script
 	// that says why.
 	rt.read("GET /api/agent/install/{code}", anyone, h.installScript)
+	rt.read("GET /api/agent/rollback.sh", anyone, h.rollbackScript)
 	rt.read("GET /api/agent/uninstall.sh", anyone, h.uninstallScript)
 	rt.read("GET /api/agent/smart.sh", anyone, h.smartScript)
 	rt.read("GET /api/agent/windows/install/{code}", anyone, h.windowsInstallScript)
+	rt.read("GET /api/agent/windows/rollback", anyone, h.windowsRollbackScript)
 	rt.read("GET /api/agent/windows/uninstall", anyone, h.windowsUninstallScript)
 	rt.enroll("POST /api/agent/enroll", h.enroll)
 	rt.agent("POST /api/agent/heartbeat", h.heartbeat)
@@ -358,9 +364,11 @@ func (h *handler) routes(rt *router) {
 	rt.forAdminsInPerson("POST /api/tokens", h.newToken)
 	rt.forAdminsInPerson("DELETE /api/tokens/{id}", h.revokeToken)
 
-	// install.sh's upgrade service installs the latest release as root, and
-	// restarts Bield. It takes nothing from the request.
+	// install.sh's services install the latest release, or the version from
+	// before the last upgrade, as root, and restart Bield. They take nothing
+	// from the request.
 	rt.write("POST /api/upgrade", h.upgrade)
+	rt.write("POST /api/rollback", h.rollback)
 	// It asks GitHub at most once a minute, whoever clicks.
 	rt.write("POST /api/update-check", h.checkUpdates)
 
@@ -410,6 +418,8 @@ type handler struct {
 	desktopSessions desktopSessions
 	// diskScans are the scans of folders Bield keeps for a while.
 	diskScans diskScans
+	// rollouts updates the agents of many machines, or takes them back.
+	rollouts *rollouts
 	// limits keep a machine from calling the routes for agents in a loop.
 	limits limits
 	// terms are the threads a Stop sent SIGTERM that still run.

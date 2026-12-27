@@ -94,7 +94,8 @@ type FeedOptions struct {
 	// Releases says whether a newer release of Bield is out. Nil means
 	// Bield doesn't look.
 	Releases *release.Checker
-	// Upgrades asks install.sh's upgrade service to install it. It's nil if
+	// Upgrades asks install.sh's services to install it, or to go back to the
+	// version before. It's nil if
 	// install.sh didn't install Bield.
 	Upgrades *release.Installer
 	// InDocker says Bield runs in a container, whose image has to be pulled
@@ -376,7 +377,7 @@ func (f *Feed) build(ctx context.Context) *published {
 			}
 		}
 	}
-	snap.Hub.Update = f.update(now)
+	snap.Hub.Update, snap.Hub.Upgrade, snap.Hub.Previous = f.update(now), f.upgradeStatus(now), f.previous()
 	if e := f.opts.Alerts; e != nil {
 		if b := src.global.AIBudget; src.global.Rules.AIBudget {
 			src.budget = f.budget.latest(ctx, b, now)

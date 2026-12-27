@@ -306,6 +306,12 @@ func (c *Client) Upgrade(ctx context.Context) (u api.HubUpdate, err error) {
 	return u, c.do(ctx, http.MethodPost, "/api/upgrade", nil, nil, &u)
 }
 
+// Rollback asks Bield to go back to the version from before its last upgrade,
+// with the bield-rollback service install.sh sets up. Bield restarts.
+func (c *Client) Rollback(ctx context.Context) (u api.HubUpgrade, err error) {
+	return u, c.do(ctx, http.MethodPost, "/api/rollback", nil, nil, &u)
+}
+
 // WatchAllCoding turns watching the AI tools on for every machine that has an
 // agent, or off for every machine that's watched, and says how many machines
 // it changed.
@@ -573,4 +579,15 @@ func (c *Client) StopDesktop(ctx context.Context, device string) (s api.DesktopS
 // packages Bield installed for it, and removes its files.
 func (c *Client) RemoveVirtualDesktop(ctx context.Context, device string) (r api.DesktopRemove, err error) {
 	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/virtual"), nil, nil, &r)
+}
+
+// AgentRollout returns the latest update of the agents of many machines, or
+// taking them back, or nil if there's none.
+func (c *Client) AgentRollout(ctx context.Context) (r *api.AgentRollout, err error) {
+	return r, c.do(ctx, http.MethodGet, "/api/agents/rollout", nil, nil, &r)
+}
+
+// StartAgentRollout updates the agents of many machines, or takes them back.
+func (c *Client) StartAgentRollout(ctx context.Context, set api.SetAgentRollout) (r *api.AgentRollout, err error) {
+	return r, c.do(ctx, http.MethodPost, "/api/agents/rollout", nil, set, &r)
 }

@@ -111,12 +111,24 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		logger.Warn("built without the web UI, so only /api is served; `make build` embeds it")
 	}
 
-	dbPath := filepath.Join(cfg.DataDir, "bield.db")
-	st, err := store.Open(ctx, dbPath, store.Options{Logger: logger, Retention: settings.StoreRetention})
-	if err != nil {
-		return fmt.Errorf("open %s: %w", dbPath, err)
+	// If the database needs an update first, everything up to the listeners
+	// starts meanwhile, and they say how far it is. Only a stop signal cuts
+	// that short: if something else fails, the update still finishes before
+	// Bield exits, so the next start doesn't begin again.
+	status := systemdStatus(logger)
+	status("Starting")
+	db := openStore(ctx, cfg, status, logger)
+	defer func() {
+		if st, _ := db.wait(); st != nil {
+			err = errors.Join(err, st.Close())
+		}
+	}()
+	openFailed := func(err error) error { return fmt.Errorf("open %s: %w", filepath.Join(cfg.DataDir, dbName), err) }
+	if !db.slow {
+		if _, err := db.wait(); err != nil {
+			return openFailed(err)
+		}
 	}
-	defer func() { err = errors.Join(err, st.Close()) }()
 
 	// Listen for the setup page before starting the node, so a bad address
 	// fails at once.
@@ -189,8 +201,22 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		listened <- listenResult{ln, url, err}
 	})
 	var res listenResult
+	// An update of the database can fail while Bield waits for the tailnet.
+	failedOpening := make(chan error, 1)
+	if db.slow {
+		wg.Go(func() {
+			if _, err := db.wait(); err != nil {
+				failedOpening <- err
+			}
+		})
+	}
 	select {
 	case res = <-listened:
+	case err := <-failedOpening:
+		if ctx.Err() != nil {
+			return srvs.stop(ctx)
+		}
+		return errors.Join(openFailed(err), srvs.stop(ctx))
 	case <-srvs.failed:
 		return srvs.stop(ctx)
 	case <-ctx.Done():
@@ -204,21 +230,55 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		return errors.Join(fmt.Errorf("listen on the tailnet: %w", res.err), srvs.stop(ctx))
 	}
 
+	// The app's listeners. While the database is updated, they serve what
+	// Starting does, and the app takes over after.
+	app := newGate(api.Starting(db.status))
+	quit := func(err error) error { return errors.Join(err, res.ln.Close(), srvs.stop(ctx)) }
+	var appServer *http.Server
+	var httpLn net.Listener
+	if db.slow {
+		logger.Info("updating the database, and showing how far that is", "url", res.url)
+		appServer = srvs.start(app, res.ln)
+		// Stopping the servers closes the listener too.
+		quit = func(err error) error { return errors.Join(err, srvs.stop(ctx)) }
+		if cfg.HTTPListen != "" {
+			if httpLn, err = listenHTTP(ctx, cfg.HTTPListen); err != nil {
+				return quit(err)
+			}
+			srvs.start(api.ProxyHandler(app), httpLn)
+		}
+		select {
+		case <-db.done:
+		case <-srvs.failed:
+			return srvs.stop(ctx)
+		case <-ctx.Done():
+			logger.Info("shutting down")
+			return srvs.stop(ctx)
+		}
+	}
+	st, err := db.wait()
+	if err != nil {
+		if ctx.Err() != nil {
+			return quit(nil)
+		}
+		return quit(openFailed(err))
+	}
+
 	if world != nil {
 		if err := world.Seed(ctx, st, time.Duration(cfg.DemoDays*float64(24*time.Hour))); err != nil {
-			return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
+			return quit(err)
 		}
 	}
 	var provider *oidc.Service
 	if cfg.OIDC.Mode != "" {
 		provider, err = oidc.New(ctx, cfg.OIDC, st)
 		if err != nil {
-			return errors.Join(fmt.Errorf("configure OIDC: %w", err), res.ln.Close(), srvs.stop(ctx))
+			return quit(fmt.Errorf("configure OIDC: %w", err))
 		}
 	}
 	if cfg.OIDC.Mode != "oidc" {
 		if err := addFirstAdmins(ctx, st, node, cfg.Admins, logger); err != nil {
-			return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
+			return quit(err)
 		}
 	}
 	// Everything that follows reads what admins changed in the settings from
@@ -241,12 +301,12 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	}
 	runner := checks.NewRunner(st, checkOpts)
 	if err := runner.Load(ctx); err != nil {
-		return errors.Join(fmt.Errorf("load the checks: %w", err), res.ln.Close(), srvs.stop(ctx))
+		return quit(fmt.Errorf("load the checks: %w", err))
 	}
 	wg.Go(func() { runner.Run(ctx) })
 	engine := alerts.NewEngine(st, logger)
 	if err := engine.Load(ctx); err != nil {
-		return errors.Join(fmt.Errorf("load the open alerts: %w", err), res.ln.Close(), srvs.stop(ctx))
+		return quit(fmt.Errorf("load the open alerts: %w", err))
 	}
 
 	poller := tailnet.NewPoller(node, logger)
@@ -266,12 +326,12 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	}
 	remote := ssh.NewManager(sshOpts)
 	if err := remote.Load(ctx); err != nil {
-		return errors.Join(fmt.Errorf("load SSH access: %w", err), res.ln.Close(), srvs.stop(ctx))
+		return quit(fmt.Errorf("load SSH access: %w", err))
 	}
 	if world != nil {
 		key, err := remote.Key()
 		if err != nil {
-			return errors.Join(fmt.Errorf("make Bield's SSH key: %w", err), res.ln.Close(), srvs.stop(ctx))
+			return quit(fmt.Errorf("make Bield's SSH key: %w", err))
 		}
 		world.AuthorizeSSH(key.PublicKey())
 	}
@@ -296,7 +356,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			Logger:  logger,
 		})
 		if err := editors.Load(ctx); err != nil {
-			return errors.Join(fmt.Errorf("load the editors: %w", err), res.ln.Close(), srvs.stop(ctx))
+			return quit(fmt.Errorf("load the editors: %w", err))
 		}
 	}
 	releases := release.Demo(buildVersion())
@@ -311,8 +371,10 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		})
 		wg.Go(func() { releases.Run(ctx) })
 		if cfg.Installed == config.InstalledScript {
-			if upgrades, err = release.NewInstaller(cfg.DataDir); err != nil {
-				return errors.Join(fmt.Errorf("clear an old upgrade request: %w", err), res.ln.Close(), srvs.stop(ctx))
+			if upgrades, err = release.NewInstaller(release.InstallerOptions{
+				DataDir: cfg.DataDir, Version: buildVersion(), Schema: db.schema,
+			}); err != nil {
+				return quit(fmt.Errorf("clear an old upgrade request: %w", err))
 			}
 		}
 	}
@@ -425,7 +487,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	case <-poller.Polled():
 	case <-ctx.Done():
 		logger.Info("shutting down")
-		return errors.Join(res.ln.Close(), srvs.stop(ctx))
+		return quit(nil)
 	}
 	if clients != nil {
 		wg.Go(func() { clients.Run(ctx, feed.Poke) })
@@ -434,7 +496,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	if m := cfg.Metrics; m.Auth != "" {
 		handler, err := metrics.New(ctx, m, metrics.Sources{Clients: feedOpts.ClientMetrics, Snapshot: poller.Snapshot, Checks: runner.Checks, WhoIs: node.WhoIs})
 		if err != nil {
-			return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
+			return quit(err)
 		}
 		if m.Listen == "" && m.Port == 0 {
 			scrape = handler
@@ -447,13 +509,16 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 				ln, err = lc.Listen(ctx, "tcp", m.Listen)
 			}
 			if err != nil {
-				return errors.Join(fmt.Errorf("listen for metrics: %w", err), res.ln.Close(), srvs.stop(ctx))
+				return quit(fmt.Errorf("listen for metrics: %w", err))
 			}
 			srvs.start(handler, ln)
 			logger.Info("serving metrics separately", "address", ln.Addr().String(), "auth", m.Auth)
 		}
 	}
 	wg.Go(func() { feed.Run(ctx) })
+	if upgrades != nil {
+		wg.Go(func() { upgrades.Watch(ctx, feed.Poke) })
+	}
 	wg.Go(func() { notifier.Run(ctx) })
 	wg.Go(func() { remote.Run(ctx) })
 	stopping := make(chan struct{})
@@ -499,26 +564,30 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	if cfg.MCPEnabled {
 		handler, err = withMCP(handler, cfg, provider)
 		if err != nil {
-			return errors.Join(err, srvs.stop(ctx))
+			return quit(err)
 		}
 	}
-	app := srvs.start(handler, res.ln)
+	app.set(handler)
+	if appServer == nil {
+		appServer = srvs.start(app, res.ln)
+	}
 	// Shutdown waits for every response to finish, and live streams don't
 	// until they're told to.
-	app.RegisterOnShutdown(func() { close(stopping) })
+	appServer.RegisterOnShutdown(func() { close(stopping) })
 	if editors != nil {
 		wg.Go(func() { editors.Run(ctx) })
 	}
 	if cfg.HTTPListen != "" {
-		var lc net.ListenConfig
-		ln, err := lc.Listen(ctx, "tcp", cfg.HTTPListen)
-		if err != nil {
-			return errors.Join(fmt.Errorf("listen for HTTP on %s: %w", cfg.HTTPListen, err), srvs.stop(ctx))
+		if httpLn == nil {
+			if httpLn, err = listenHTTP(ctx, cfg.HTTPListen); err != nil {
+				return errors.Join(err, srvs.stop(ctx))
+			}
+			srvs.start(api.ProxyHandler(app), httpLn)
 		}
-		srvs.start(api.ProxyHandler(handler), ln)
-		logger.Info("serving HTTP behind a proxy", "address", ln.Addr().String())
+		logger.Info("serving HTTP behind a proxy", "address", httpLn.Addr().String())
 	}
 	appURL.Store(&res.url)
+	status(running + " at " + res.url)
 	logger.Info("bield is running", "version", buildVersion(), "url", res.url, "data_dir", cfg.DataDir)
 
 	select {
@@ -527,6 +596,16 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		logger.Info("shutting down")
 	}
 	return srvs.stop(ctx)
+}
+
+// listenHTTP listens on the address for a reverse proxy.
+func listenHTTP(ctx context.Context, address string) (net.Listener, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("listen for HTTP on %s: %w", address, err)
+	}
+	return ln, nil
 }
 
 // dockerTargets returns the machines whose containers Bield records the use

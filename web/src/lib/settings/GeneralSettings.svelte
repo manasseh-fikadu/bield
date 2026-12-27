@@ -1,15 +1,17 @@
 <!--
 	The name Bield goes by, the address people and agents reach it at, the
-	sites that can show its map, and whether it looks for new releases.
+	sites that can show its map, whether it looks for new releases, and the way
+	back from the last one.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { changeSettings, checkForUpdates } from '#lib/api/client.js';
 	import type { SettingsView, UpdateCheck } from '#lib/api/types.js';
-	import { ago } from '#lib/format.js';
+	import { ago, dateTime } from '#lib/format.js';
 	import { live } from '#lib/live.svelte.js';
 	import { Draft } from '#lib/settings/draft.svelte.js';
 	import FormCard from '#lib/settings/FormCard.svelte';
+	import GoBack from '#lib/shell/GoBack.svelte';
 	import { changedFields, frameOriginsProblem, publicUrlProblem } from '#lib/settings.js';
 	import Button from '#lib/ui/Button.svelte';
 	import CopyButton from '#lib/ui/CopyButton.svelte';
@@ -161,5 +163,14 @@
 				{/if}
 			</span>
 		</div>
+		{#if live.snapshot?.hub.previous}
+			{@const { previous, version } = live.snapshot.hub}
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-fg-muted">
+				<span>
+					Until {dateTime(previous.upgradedAt)}, you were on {previous.version}.
+				</span>
+				<GoBack {previous} current={version} />
+			</div>
+		{/if}
 	</div>
 </FormCard>

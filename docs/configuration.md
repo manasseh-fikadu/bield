@@ -300,7 +300,7 @@ These aren't Bield's, but Bield's behavior depends on them.
 | `bield.db.bak` | The database as it was before the last upgrade that changed it. |
 | `tailscale/` | The embedded node's identity. |
 | `ssh/id_ed25519` | Bield's SSH key. |
-| `backups/` | Backups that the install script saves before an upgrade. |
+| `backups/` | Backups that the install script saves before an upgrade, and the database it set aside when you went [back a version](upgrading.md#going-back). |
 
 If the directory doesn't exist, Bield creates it so that only its own user can read it. It holds keys and secrets, so keep it that way. See [Upgrading, backups and rolling back](upgrading.md).
 

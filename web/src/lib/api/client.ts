@@ -3,6 +3,7 @@ import { toast, type ToastAction } from '#lib/toast.svelte.js';
 import type {
 	Access,
 	AgentCode,
+	AgentRollout,
 	AgentRun,
 	AgentSetup,
 	Alert,
@@ -39,6 +40,7 @@ import type {
 	Health,
 	HealthHistory,
 	HubUpdate,
+	HubUpgrade,
 	InstalledServices,
 	Me,
 	NewAPIToken,
@@ -49,10 +51,12 @@ import type {
 	Role,
 	SetDesktop,
 	SetDesktopVNC,
+	SetAgentRollout,
 	SetDeviceSettings,
 	SettingsView,
 	SetSSH,
 	SSHSetup,
+	Startup,
 	TerminalSessions,
 	UpdateCheck,
 	UsageHistory,
@@ -224,6 +228,21 @@ export function installAgentOverSSH(id: string): Promise<AgentRun> {
  */
 export function uninstallAgentOverSSH(id: string): Promise<AgentRun> {
 	return mutate('POST', `devices/${encodeURIComponent(id)}/agent/uninstall`);
+}
+
+/** The latest update of many machines' agents, or taking them back, if there is one. Admins only. */
+export function getAgentRollout(): Promise<AgentRollout | undefined> {
+	return request('GET', 'agents/rollout');
+}
+
+/** Updates the agents of many machines over SSH, or takes them back a version. Admins only. */
+export function startAgentRollout(set: SetAgentRollout): Promise<AgentRollout> {
+	return mutate('POST', 'agents/rollout', set);
+}
+
+/** Leaves out the machines whose turn hasn't come, or forgets a rollout that's over. Admins only. */
+export function stopAgentRollout(): Promise<void> {
+	return mutate('DELETE', 'agents/rollout');
 }
 
 /** Replaces a device's settings, and says so in a toast. Admins only. */
@@ -536,6 +555,26 @@ export function changeSettings(change: ChangeSettings, success = 'Saved'): Promi
  */
 export function upgrade(): Promise<HubUpdate> {
 	return mutate('POST', 'upgrade');
+}
+
+/**
+ * Asks install.sh's rollback service to put back the version of Bield from
+ * before the last upgrade, and the database from then if it has to. The
+ * stream drops and comes back on that version. Admins only.
+ */
+export function rollback(): Promise<HubUpgrade> {
+	return mutate('POST', 'rollback');
+}
+
+/** How far Bield is with updating its database after an upgrade, or null if it isn't. */
+export async function getStartup(): Promise<Startup | null> {
+	try {
+		const res = await fetch('/api/startup', { signal: AbortSignal.timeout(5000) });
+		return res.ok ? await res.json() : null;
+	} catch {
+		// Bield is restarting, and nothing listens.
+		return null;
+	}
 }
 
 /**

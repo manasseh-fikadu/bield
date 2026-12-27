@@ -976,6 +976,108 @@ export interface Hub {
    * found one. It's nil if admins turned the check off.
    */
   update?: HubUpdate;
+  /**
+   * Upgrade is how the last change of Bield's version went, or how far it
+   * is. It's nil a week after, and if install.sh didn't make it.
+   */
+  upgrade?: HubUpgrade;
+  /**
+   * Previous is the version an admin can go back to with POST
+   * /api/rollback, nil if there's none.
+   */
+  previous?: HubPrevious;
+}
+/**
+ * HubUpgrade is an upgrade of Bield, or going back to the version before.
+ */
+export interface HubUpgrade {
+  /**
+   * Rollback says it goes back to the version before.
+   */
+  rollback?: boolean;
+  /**
+   * From and To are versions, such as v0.13.0.
+   */
+  from: string;
+  to: string;
+  /**
+   * Step is what it does now, or how it ended.
+   */
+  step: UpgradeStep;
+  /**
+   * Error is why it failed, or why From is back.
+   */
+  error?: string;
+  /**
+   * StartedAt is when it began, and UpdatedAt when it got to Step.
+   */
+  startedAt: string /* RFC 3339 */;
+  updatedAt: string /* RFC 3339 */;
+}
+/**
+ * UpgradeStep is a step of an upgrade.
+ */
+/**
+ * UpgradeStepRequested means the service on Bield's machine hasn't
+ * started yet.
+ */
+export const UpgradeStepRequested = "requested";
+export const UpgradeStepDownload = "download";
+export const UpgradeStepBackup = "backup";
+export const UpgradeStepInstall = "install";
+/**
+ * UpgradeStepStart is Bield starting. While it updates its database, it
+ * answers GET /api/startup and nothing else.
+ */
+export const UpgradeStepStart = "start";
+export const UpgradeStepDone = "done";
+/**
+ * UpgradeStepFailed means it stopped, and From still runs.
+ */
+export const UpgradeStepFailed = "failed";
+/**
+ * UpgradeStepReverted means To didn't start, so From was put back.
+ */
+export const UpgradeStepReverted = "reverted";
+/**
+ * The steps of an upgrade, in order, and then the ways it ends. Going back
+ * skips the download and the backup.
+ */
+export type UpgradeStep = typeof UpgradeStepRequested | typeof UpgradeStepDownload | typeof UpgradeStepBackup | typeof UpgradeStepInstall | typeof UpgradeStepStart | typeof UpgradeStepDone | typeof UpgradeStepFailed | typeof UpgradeStepReverted;
+/**
+ * HubPrevious is the version of Bield from before the last upgrade.
+ */
+export interface HubPrevious {
+  version: string;
+  /**
+   * UpgradedAt is when the upgrade replaced it.
+   */
+  upgradedAt: string /* RFC 3339 */;
+  /**
+   * LosesData says that going back also puts back the database from then,
+   * so what Bield recorded and what people changed since is gone.
+   */
+  losesData?: boolean;
+}
+/**
+ * Startup answers GET /api/startup while Bield updates its database after an
+ * upgrade. Bield doesn't know who's asking yet, so it says nothing else.
+ */
+export interface Startup {
+  /**
+   * Label says what Bield does now, such as "Saving a copy of the
+   * database".
+   */
+  label: string;
+  /**
+   * Done is how many of the Total parts of the work are finished.
+   */
+  done: number /* int */;
+  total: number /* int */;
+  /**
+   * StartedAt is when Bield began.
+   */
+  startedAt: string /* RFC 3339 */;
 }
 /**
  * HubUpdate is a newer release of Bield than the one running.
@@ -1327,6 +1429,11 @@ export interface Agent {
    * A new install command updates it.
    */
   outdated?: boolean;
+  /**
+   * Previous is the version from before its last update, which the machine
+   * kept to go back to. It's missing if there's none.
+   */
+  previous?: string;
   /**
    * EnrolledAt is when the agent enrolled. It's missing if it isn't
    * enrolled, such as an agent from before enrollment, whose heartbeats
@@ -2080,6 +2187,101 @@ export interface AgentRun {
    */
   output: string;
 }
+/**
+ * AgentRolloutAction is what an AgentRollout does.
+ */
+export type AgentRolloutAction = string;
+/**
+ * AgentRolloutUpdate installs the agent that Bield has.
+ */
+export const AgentRolloutUpdate: AgentRolloutAction = "update";
+/**
+ * AgentRolloutRollback puts back the version from before the last update.
+ */
+export const AgentRolloutRollback: AgentRolloutAction = "rollback";
+/**
+ * SetAgentRollout is the body of POST /api/agents/rollout, which updates the
+ * agents of many machines, or takes them back.
+ */
+export interface SetAgentRollout {
+  action: AgentRolloutAction;
+  /**
+   * Devices are the IDs of the machines. With none, it's every machine that
+   * Bield has SSH access to and whose agent can be updated or taken back.
+   */
+  devices?: string[];
+}
+/**
+ * AgentRollout is the response to GET and POST /api/agents/rollout: the latest
+ * update of the agents of many machines, or taking them back. Bield does it
+ * over SSH: one machine first, and if that works, the others a few at a time.
+ * A machine that's offline gets its turn when it's back.
+ */
+export interface AgentRollout {
+  action: AgentRolloutAction;
+  /**
+   * By is the login of the admin who asked for it.
+   */
+  by: string;
+  startedAt: string /* RFC 3339 */;
+  /**
+   * Running reports whether Bield is still at it. While it only waits for
+   * machines that are offline, it's false.
+   */
+  running: boolean;
+  /**
+   * Halted reports whether Bield left out the other machines because the
+   * first one failed.
+   */
+  halted?: boolean;
+  machines: AgentRolloutMachine[];
+}
+/**
+ * AgentRolloutMachine is how far an AgentRollout is on one machine.
+ */
+export interface AgentRolloutMachine {
+  id: string;
+  name: string;
+  state: AgentRolloutState;
+  /**
+   * From and To are the agent's versions before and after.
+   */
+  from: string;
+  to: string;
+  /**
+   * Error is why it failed, with the end of what the script printed.
+   */
+  error?: string;
+}
+/**
+ * AgentRolloutState is where a machine is in an AgentRollout.
+ */
+export type AgentRolloutState = string;
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutWaiting: AgentRolloutState = "waiting";
+/**
+ * AgentRolloutOffline means it gets its turn when it's back online.
+ */
+export const AgentRolloutOffline: AgentRolloutState = "offline";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutRunning: AgentRolloutState = "running";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutDone: AgentRolloutState = "done";
+/**
+ * The states of an AgentRolloutMachine.
+ */
+export const AgentRolloutFailed: AgentRolloutState = "failed";
+/**
+ * AgentRolloutSkipped means its turn never came: the first machine failed,
+ * an admin stopped the rollout, or its agent changed in the meantime.
+ */
+export const AgentRolloutSkipped: AgentRolloutState = "skipped";
 /**
  * AgentSecret is the response to POST /api/agent/enroll: the secret the
  * agent sends with each heartbeat from then on. It's not tagged

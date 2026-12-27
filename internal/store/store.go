@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -56,6 +57,9 @@ type Store struct {
 type Options struct {
 	// Logger receives migration progress and pruning errors. Nil discards them.
 	Logger *slog.Logger
+	// Progress is told what Open is doing each time that changes, while it
+	// migrates the database. Nil means nobody watches.
+	Progress func(Progress)
 	// Retention says how long to keep history, each time the store prunes. It
 	// is given the store to read the setting from. If it returns an error,
 	// the store keeps everything until it works. Nil keeps the defaults of
@@ -65,6 +69,15 @@ type Options struct {
 	// for something else, since it doesn't know how long an admin chose to
 	// keep it.
 	NoPrune bool
+}
+
+// Progress is how far a migration is. The parts take as long as the history
+// they convert is big, so Done of Total isn't a share of the time.
+type Progress struct {
+	// Label says what it does now, such as "Converting the history of disks".
+	Label string
+	// Done is how many of the Total parts are finished.
+	Done, Total int
 }
 
 // Open opens the SQLite database at path, creating it and its directory if they
@@ -94,7 +107,10 @@ func open(ctx context.Context, path string, opts Options, files fs.FS) (*Store, 
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
-	if err := s.migrate(ctx, path, migrations); err != nil {
+	if opts.Progress == nil {
+		opts.Progress = func(Progress) {}
+	}
+	if err := s.migrate(ctx, path, migrations, opts.Progress); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 
@@ -155,7 +171,45 @@ func dsn(path string) string {
 type migration struct {
 	version int
 	name    string
-	sql     string
+	parts   []part
+}
+
+// A part is some of a migration's statements, and what people see while they
+// run.
+type part struct {
+	label string
+	sql   string
+}
+
+// stepMark begins a line that says what the statements after it do, up to the
+// next one, such as "-- step: Converting the history of disks". It's for
+// migrations that go through the history, which can take minutes. It has to
+// stand between two statements.
+const stepMark = "-- step: "
+
+const (
+	backupLabel  = "Saving a copy of the database"
+	migrateLabel = "Updating the database"
+)
+
+// split cuts a migration into its parts. What's before the first mark, such
+// as the comment at the top, belongs to the first part.
+func split(sql string) []part {
+	parts := []part{{label: migrateLabel}}
+	marked := false
+	for line := range strings.Lines(sql) {
+		if label, ok := strings.CutPrefix(line, stepMark); ok {
+			label = strings.TrimSpace(label)
+			if marked {
+				parts = append(parts, part{label: label})
+			} else {
+				parts[0].label, marked = label, true
+			}
+			continue
+		}
+		parts[len(parts)-1].sql += line
+	}
+	return parts
 }
 
 var migrationName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
@@ -190,25 +244,36 @@ func loadMigrations(files fs.FS) ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read migration %s: %w", e.Name(), err)
 		}
-		migrations = append(migrations, migration{version: version, name: e.Name(), sql: string(body)})
+		migrations = append(migrations, migration{version: version, name: e.Name(), parts: split(string(body))})
 	}
 	return migrations, nil
 }
 
 // migrate applies the migrations the database hasn't had yet, after backing it
 // up if it already has a schema.
-func (s *Store) migrate(ctx context.Context, path string, migrations []migration) error {
+func (s *Store) migrate(ctx context.Context, path string, migrations []migration, progress func(Progress)) error {
 	var from int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&from); err != nil {
 		return err
 	}
 	to := len(migrations)
+	total := 0
+	for _, m := range migrations[min(from, to):] {
+		total += len(m.parts)
+	}
+	done := 0
+	report := func(label string) {
+		progress(Progress{Label: label, Done: done, Total: total})
+		done++
+	}
 	switch {
 	case from > to:
 		return fmt.Errorf("%w (schema version %d, but this one only knows up to %d)", ErrNewerSchema, from, to)
 	case from == to:
 		return nil
 	case from > 0:
+		total++
+		report(backupLabel)
 		backup := path + ".bak"
 		kept, err := s.backup(ctx, backup, from)
 		if err != nil {
@@ -219,7 +284,7 @@ func (s *Store) migrate(ctx context.Context, path string, migrations []migration
 		}
 	}
 
-	applied, err := s.upgrade(ctx, migrations[from:])
+	applied, err := s.upgrade(ctx, migrations[from:], report)
 	if err != nil {
 		return err
 	}
@@ -234,7 +299,7 @@ func (s *Store) migrate(ctx context.Context, path string, migrations []migration
 // write lock as it begins and reads the version again, so it skips migrations
 // that another process, such as bield admin, applied since migrate read it, and
 // no other process sees the database halfway through.
-func (s *Store) upgrade(ctx context.Context, migrations []migration) (int, error) {
+func (s *Store) upgrade(ctx context.Context, migrations []migration, report func(label string)) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -251,8 +316,11 @@ func (s *Store) upgrade(ctx context.Context, migrations []migration) (int, error
 		if m.version <= version {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			return 0, fmt.Errorf("migration %s: %w", m.name, err)
+		for _, p := range m.parts {
+			report(p.label)
+			if _, err := tx.ExecContext(ctx, p.sql); err != nil {
+				return 0, fmt.Errorf("migration %s: %w", m.name, err)
+			}
 		}
 		// PRAGMA can't take a bound parameter, and the version is a number.
 		if _, err := tx.ExecContext(ctx, "PRAGMA user_version = "+strconv.Itoa(m.version)); err != nil {

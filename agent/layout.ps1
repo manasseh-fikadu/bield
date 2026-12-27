@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Where the agent lives on a Windows machine and what runs it. The hub puts this at the top of
-# install.ps1 and uninstall.ps1, so they agree. Like layout.sh, it's text the hub pastes in, not a
+# install.ps1, rollback.ps1 and uninstall.ps1, so they agree. Like layout.sh, it's text the hub pastes in, not a
 # script of its own.
 $Name = 'bield-agent'
 # The agent runs as SYSTEM, so its folder is in Program Files, where only administrators can
@@ -8,6 +8,8 @@ $Name = 'bield-agent'
 # read the secret in env.
 $Dir = Join-Path $env:ProgramFiles $Name
 $AgentFile = Join-Path $Dir 'agent.ps1'
+# The version before, which rollback.ps1 puts back.
+$PreviousFile = Join-Path $Dir 'agent.previous.ps1'
 $Conf = Join-Path $Dir 'env'
 # Windows PowerShell 5.1, which every Windows 10 and 11 has, even when this runs in PowerShell 7.
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -33,6 +35,21 @@ function Stop-Agent {
     Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $Name -Confirm:$false
   }
+}
+
+# Get-AgentVersion returns the version of the agent in a script's text, or nothing.
+function Get-AgentVersion([string]$Script) {
+  if ($Script -match "(?m)^\`$AgentVersion = '([0-9.]+)'") { $Matches[1] }
+}
+
+# Send-Heartbeat has the agent send one heartbeat, prints what it says, and returns whether it did.
+function Send-Heartbeat {
+  $env:BIELD_AGENT_CONF = $Conf
+  # What the agent writes to stderr would stop this script, as an error, while stderr goes elsewhere,
+  # as over SSH.
+  $ErrorActionPreference = 'Continue'
+  & $PowerShellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $AgentFile -Once 2>&1 | ForEach-Object { [Console]::Out.WriteLine([string]$_) }
+  $LASTEXITCODE -eq 0
 }
 
 # Invoke-Hub sends a request to Bield with a bearer token, and returns its status and body, or

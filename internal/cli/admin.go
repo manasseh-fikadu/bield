@@ -37,6 +37,14 @@ func adminCommands() []*Command {
 			What: "The bield-upgrade service that install.sh sets up installs it as root, after a backup, and restarts Bield, " +
 				"so it needs --yes. A Bield in Docker, or run from the release archive, is upgraded by hand (docs/upgrading.md).",
 		},
+		{
+			Name: "rollback", Admin: true, Destructive: true, Run: runRollback,
+			NoTool:  "going back to an older Bield is for a person, who can tell whether losing what came after matters",
+			Summary: "go back to the version of Bield from before the last upgrade",
+			What: "The bield-rollback service that install.sh sets up puts it back and restarts Bield. If the upgrade changed the database, " +
+				"the one from before comes back too, and what Bield recorded since is set aside, so it needs --yes. " +
+				"bield status says whether there's a version to go back to.",
+		},
 		{Name: "access", Admin: true, ReadOnly: true, Run: runAccess, Summary: "show who has a role in Bield, and who else can view it"},
 		{
 			Name: "access set", Args: "<login> <admin|viewer>", Min: 2, Max: 2, Admin: true, Destructive: true, Run: runAccessSet,
@@ -88,6 +96,20 @@ func runUpgrade(c *Call) error {
 	}
 	return c.Print(u, func(v *View) {
 		v.Printf("Asked Bield to upgrade to %s. It restarts when it's done, and bield status shows the version it runs.\n", u.Version)
+	})
+}
+
+func runRollback(c *Call) error {
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	u, err := cl.Rollback(c.Ctx)
+	if err != nil {
+		return err
+	}
+	return c.Print(u, func(v *View) {
+		v.Printf("Asked Bield to go back to %s. It restarts when it's done, and bield status shows the version it runs.\n", u.To)
 	})
 }
 

@@ -1,49 +1,75 @@
 <!--
-	What admins see under the header when a newer release of Bield is out: how
-	to install it, or how the upgrade they asked for is going.
+	What's under the header when Bield's version changes: for admins, that a
+	newer release is out and how to install it, how the last upgrade went and
+	the way back from it, and for everyone, how far one under way is.
 -->
 <script lang="ts">
 	import CircleArrowUp from '@lucide/svelte/icons/circle-arrow-up';
-	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import X from '@lucide/svelte/icons/x';
-	import { upgrade } from '#lib/api/client.js';
-	import type { HubUpdate } from '#lib/api/types.js';
+	import { upgrade as askUpgrade } from '#lib/api/client.js';
+	import type { Hub, HubUpgrade } from '#lib/api/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import CopyButton from '#lib/ui/CopyButton.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
+	import GoBack from './GoBack.svelte';
+	import UpgradeProgress from './UpgradeProgress.svelte';
 	import {
 		dockerUpgrade,
 		hiddenRelease,
+		hiddenUpgrade,
 		hideRelease,
-		latestUpdate,
-		updateState,
-		upgradeDocs
+		hideUpgrade,
+		isNewsSince,
+		latestUpgrade,
+		releasePage,
+		shownUpdate,
+		upgradeDocs,
+		upgradeState
 	} from './update.js';
 
 	interface Props {
-		update: HubUpdate | undefined;
-		/** The version Bield runs now. */
-		current: string;
+		hub: Pick<Hub, 'version' | 'update' | 'upgrade' | 'previous'>;
+		admin: boolean;
+		/** Whether Bield answers. */
+		connected: boolean;
+		/** Whether this tab still runs the app of the version before. */
+		stale?: boolean;
 	}
 
-	let { update, current }: Props = $props();
+	let { hub, admin, connected, stale = false }: Props = $props();
 
 	let hidden = $state(hiddenRelease());
-	let asked: HubUpdate | undefined = $state();
+	let hiddenOutcome = $state(hiddenUpgrade());
+	let asked: HubUpgrade | undefined = $state.raw();
 	let confirming = $state(false);
 	let sending = $state(false);
 
-	const shown = $derived(latestUpdate(update, asked));
-	const phase = $derived(updateState(shown, hidden));
+	const current = $derived(hub.version);
+	const upgrade = $derived(latestUpgrade(hub.upgrade, asked));
+	const phase = $derived(upgrade && upgradeState(upgrade, current));
+	const update = $derived(admin ? shownUpdate(hub.update, hidden) : undefined);
+	const outcome = $derived(
+		admin &&
+			upgrade &&
+			phase !== 'running' &&
+			(stale || (upgrade.startedAt !== hiddenOutcome && !isNewsSince(update, upgrade)))
+			? { ...upgrade, phase }
+			: undefined
+	);
 
 	const link = 'text-fg underline decoration-line-heavy underline-offset-2 hover:decoration-fg';
+	const bar =
+		'flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b py-1.5 pr-2 pl-4 text-[12px] leading-4 sm:pl-6 lg:border-x lg:border-x-line';
 
 	async function install() {
 		sending = true;
 		try {
-			asked = await upgrade();
+			const { version, requestedAt } = await askUpgrade();
+			const at = requestedAt ?? new Date().toISOString();
+			asked = { from: current, to: version, step: 'requested', startedAt: at, updatedAt: at };
 			confirming = false;
 		} catch {
 			// upgrade showed the error.
@@ -56,24 +82,86 @@
 		hidden = version;
 		hideRelease(version);
 	}
+
+	function hideOutcome(startedAt: string) {
+		hiddenOutcome = startedAt;
+		hideUpgrade(startedAt);
+	}
 </script>
 
-{#if shown && phase === 'available'}
-	{@const version = shown.version}
+{#if upgrade && phase === 'running'}
+	<UpgradeProgress {upgrade} {connected} />
+{:else if outcome}
+	{@const good = outcome.phase === 'done'}
 	<div
-		role="note"
-		class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-raised py-1.5 pr-2 pl-4 text-[12px] leading-4 text-fg-muted sm:pl-6 lg:border-x"
+		role="status"
+		class={[
+			bar,
+			good ? 'border-line bg-raised text-fg-muted' : 'border-amber/25 bg-amber/5 text-amber'
+		]}
 	>
+		<span class={['flex min-w-0 items-center gap-2', !good && 'flex-1 basis-64']}>
+			{#if good}
+				<CircleCheck class="size-3.5 shrink-0 text-healthy" aria-hidden="true" />
+			{:else}
+				<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+			{/if}
+			<span class="min-w-0 break-words">
+				{#if good && outcome.rollback}
+					Bield is back on {outcome.to}.
+				{:else if good}
+					Upgraded to Bield {outcome.to}.
+				{:else if outcome.phase === 'reverted'}
+					Bield {outcome.to} didn't start, so {outcome.from} is back.
+				{:else if outcome.rollback}
+					Going back to {outcome.to} didn't work.
+				{:else}
+					The upgrade to {outcome.to} didn't work, and {outcome.from} still runs.
+				{/if}
+				{#if !good}
+					{#if outcome.error}It said: {outcome.error}.{/if}
+					The rest is in
+					<code class="font-mono text-[11.5px]">
+						journalctl -u {outcome.rollback ? 'bield-rollback' : 'bield-upgrade'}
+					</code> on Bield's machine.
+				{/if}
+			</span>
+		</span>
+		{#if stale}
+			<Button variant="primary" size="xs" onclick={() => location.reload()}>Reload the page</Button>
+		{/if}
+		{#if good && !outcome.rollback}
+			<a href={releasePage(outcome.to)} class={link} target="_blank" rel="noreferrer">What's new</a>
+			{#if hub.previous?.losesData}
+				<GoBack previous={hub.previous} {current} onasked={(u) => (asked = u)} />
+			{/if}
+		{:else if !good && !outcome.rollback && hub.update?.install === 'service'}
+			<Button size="xs" loading={sending} onclick={install}>Try again</Button>
+		{/if}
+		{#if !stale}
+			<IconButton
+				label="Hide"
+				size="sm"
+				class="ml-auto"
+				onclick={() => hideOutcome(outcome.startedAt)}
+			>
+				<X class="size-3.5" />
+			</IconButton>
+		{/if}
+	</div>
+{:else if update}
+	{@const version = update.version}
+	<div role="note" class={[bar, 'border-line bg-raised text-fg-muted']}>
 		<span class="flex min-w-0 items-center gap-2">
 			<CircleArrowUp class="size-3.5 shrink-0" aria-hidden="true" />
 			<span>Bield {version} is out. You're on {current}.</span>
 		</span>
-		<a href={shown.url} class={link} target="_blank" rel="noreferrer">What's new</a>
-		{#if shown.install === 'service'}
+		<a href={update.url} class={link} target="_blank" rel="noreferrer">What's new</a>
+		{#if update.install === 'service'}
 			<Button variant="primary" size="xs" onclick={() => (confirming = true)}>
 				Install {version}
 			</Button>
-		{:else if shown.install === 'docker'}
+		{:else if update.install === 'docker'}
 			<span
 				class="flex max-w-full min-w-0 items-center gap-1 rounded-md border border-line bg-canvas py-0.5 pr-0.5 pl-2"
 			>
@@ -95,38 +183,15 @@
 	</div>
 
 	<Dialog bind:open={confirming} title="Install Bield {version}?">
-		<p class="text-[13px] text-fg-muted">
-			Bield saves a backup, installs the release and restarts. This page reconnects by itself,
-			usually within a minute.
-		</p>
+		<div class="space-y-3 text-[13px] text-fg-muted">
+			<p>
+				Bield saves a backup, installs the release and restarts, usually within a minute. If
+				{version} doesn't start, {current} comes back by itself.
+			</p>
+		</div>
 		{#snippet footer()}
 			<Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
 			<Button variant="primary" loading={sending} onclick={install}>Install</Button>
 		{/snippet}
 	</Dialog>
-{:else if shown && phase === 'installing'}
-	<p
-		role="status"
-		class="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line bg-raised px-4 py-2 text-[12px] leading-4 text-fg-muted sm:px-6 lg:border-x"
-	>
-		<LoaderCircle class="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-		<span>
-			Installing {shown.version}. Bield restarts when it's done, and this page reconnects.
-		</span>
-	</p>
-{:else if shown && phase === 'failed'}
-	<div
-		role="status"
-		class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-amber/25 bg-amber/5 px-4 py-1.5 text-[12px] leading-4 text-amber sm:px-6 lg:border-x lg:border-x-line"
-	>
-		<span class="flex min-w-0 items-center gap-2">
-			<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
-			<span>
-				The upgrade to {shown.version} didn't finish.
-				<code class="font-mono text-[11.5px]">journalctl -u bield-upgrade</code> on Bield's machine says
-				why.
-			</span>
-		</span>
-		<Button size="xs" loading={sending} onclick={install}>Try again</Button>
-	</div>
 {/if}

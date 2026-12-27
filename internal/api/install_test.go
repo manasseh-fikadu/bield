@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manasseh-fikadu/bield/agent"
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/tailnet"
 	"github.com/manasseh-fikadu/bield/internal/tailnet/tailnettest"
@@ -146,6 +148,63 @@ func TestInstallScripts(t *testing.T) {
 	}
 	if calls, err := os.ReadFile(filepath.Clean(stubLog)); err != nil || !strings.Contains(string(calls), "systemctl --user restart bield-agent.service") {
 		t.Errorf("systemctl calls = %q, %v; want the service restarted", calls, err)
+	}
+
+	// An update keeps the agent it replaces, and going back puts it back once.
+	agentFile := filepath.Join(home, ".local", "share", "bield-agent", "agent.sh")
+	age := func(version string) {
+		t.Helper()
+		script, err := os.ReadFile(filepath.Clean(agentFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		//nolint:gosec // G306: the installer's mode.
+		if err := os.WriteFile(agentFile, bytes.Replace(script, []byte(`AGENT_VERSION="`+agent.Version), []byte(`AGENT_VERSION="`+version), 1), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports := func(version, previous string) {
+		t.Helper()
+		if r := opts.Agents.Reports()["laptop"]; r.Version != version || r.Previous != previous {
+			t.Errorf("the agent reports version %q with %q to go back to, want %q and %q", r.Version, r.Previous, version, previous)
+		}
+	}
+	rollback := "curl -fsSL http://localhost:" + port + "/api/agent/rollback.sh | bash"
+	if out, err := run(rollback); err == nil || !strings.Contains(out, "There's no earlier version of alice's agent") {
+		t.Errorf("going back with nothing to go back to: %v\n%s", err, out)
+	}
+	age("1.2.3")
+	if out, err := run(code.InstallCommand); err != nil {
+		t.Fatalf("updating failed: %v\n%s", err, out)
+	}
+	reports(agent.Version, "1.2.3")
+	// Installing the same version again changes nothing about that.
+	if out, err := run(code.InstallCommand); err != nil {
+		t.Fatalf("installing the same version failed: %v\n%s", err, out)
+	}
+	reports(agent.Version, "1.2.3")
+	if out, err := run(rollback); err != nil || !strings.Contains(out, "The agent is back on version 1.2.3.") {
+		t.Errorf("going back: %v\n%s", err, out)
+	}
+	reports("1.2.3", "")
+	if out, err := run(rollback); err == nil {
+		t.Errorf("going back twice worked:\n%s", out)
+	}
+
+	// An agent whose first heartbeat fails gives way to the one before.
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeStub(t, bin, "curl", "case \"$*\" in */api/agent/heartbeat*) exit 7 ;; esac\nexec "+curl+" \"$@\"\n")
+	if out, err := run(code.InstallCommand); err == nil || !strings.Contains(out, "so version 1.2.3 is back.") {
+		t.Errorf("updating to an agent that can't report: %v\n%s", err, out)
+	}
+	if script, err := os.ReadFile(filepath.Clean(agentFile)); err != nil || !strings.Contains(string(script), `AGENT_VERSION="1.2.3"`) {
+		t.Errorf("the agent after a failed update isn't 1.2.3 (%v)", err)
+	}
+	if err := os.Remove(filepath.Join(bin, "curl")); err != nil {
+		t.Fatal(err)
 	}
 
 	out, err := run(uninstall)

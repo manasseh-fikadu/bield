@@ -7,10 +7,16 @@
 #   curl -fsSL https://raw.githubusercontent.com/manasseh-fikadu/bield/main/install.sh | sudo bash
 #
 # Run it again to upgrade: it saves a backup first, and the migrations in the
-# new version take care of the database. It also sets up bield-upgrade, a
-# service that runs the copy of this script from the release when an admin asks
-# Bield to install a newer one. Settings go in the environment of the
-# command, and are kept in /etc/bield/bield.env the first time:
+# new version take care of the database. If the new version doesn't start, the
+# one before comes back. It also sets up bield-upgrade and bield-rollback,
+# services that run the copy of this script from the release when an admin asks
+# Bield to install a newer one, or to go back to the one before. To go back by
+# hand:
+#
+#   sudo bash /usr/local/lib/bield/install.sh --rollback
+#
+# Settings go in the environment of the command, and are kept in
+# /etc/bield/bield.env the first time:
 #
 #   BIELD_VERSION     the release to install, such as v0.1.0 (default: the latest)
 #   BIELD_TAILSCALE   "embedded" (default) or "host"
@@ -46,11 +52,234 @@ UPGRADE_UNIT=/etc/systemd/system/bield-upgrade
 # Bield makes this file to ask for the latest release, and bield-upgrade.path
 # starts bield-upgrade.service when it appears.
 UPGRADE_REQUEST=$DATA_DIR/upgrade-requested
+# The same for going back, with bield-rollback.path and .service.
+ROLLBACK_UNIT=/etc/systemd/system/bield-rollback
+ROLLBACK_REQUEST=$DATA_DIR/rollback-requested
+# Only root writes here: how an upgrade is going, for Bield to show, and what
+# it replaced, to go back to.
+STATE_DIR=/var/lib/bield-upgrade
+PREVIOUS=$STATE_DIR/previous
 # How many backups from earlier upgrades to keep.
 KEEP_BACKUPS=5
 
+# How many seconds a new version gets to update the database and start.
+START_TIMEOUT=3600
+# How many of them it gets to answer, once the database is ready.
+READY_TIMEOUT=300
+
+work=
+failed=
+# Set once this run changes Bield's version, with where it comes from and goes.
+tracking=
+# Whether Bield answered before this run stopped it: yes, no, or nothing if
+# it's too old to say.
+answered=
+action=upgrade
+from=
+to=
+started=$(date +%s)
+
 say() { printf '%s\n' "$*"; }
-die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
+die() {
+  failed=$*
+  printf 'install.sh: %s\n' "$*" >&2
+  exit 1
+}
+
+# Says what this run does now, or how it ended and why. If it can't, such as on
+# a full disk, that's no reason to stop.
+step() {
+  [ -n "$tracking" ] || return 0
+  {
+    printf 'action=%s\nfrom=%s\nto=%s\nstep=%s\nstarted=%s\nupdated=%s\nerror=%s\n' \
+      "$action" "$from" "$to" "$1" "$started" "$(date +%s)" \
+      "$(printf '%s' "${2-}" | tr '\n' ' ' | cut -c 1-500)" >"$STATE_DIR/status.new" &&
+      chmod 0644 "$STATE_DIR/status.new" &&
+      mv -f "$STATE_DIR/status.new" "$STATE_DIR/status"
+  } 2>/dev/null || true
+}
+
+finish() {
+  local code=$?
+  [ -z "$work" ] || rm -rf "$work"
+  [ "$code" -eq 0 ] || step failed "${failed:-install.sh stopped with status $code}"
+}
+trap finish EXIT
+
+# Makes STATE_DIR, and keeps a second run from changing things under this one.
+lock() {
+  install -d -m 0755 "$STATE_DIR"
+  exec 9>"$STATE_DIR/lock"
+  ! command -v flock >/dev/null || flock -n 9 ||
+    die "another install, upgrade or rollback of Bield is running"
+}
+
+# Prints the version of the database and the one that the bield at $1 uses, or
+# nothing if that bield is too old to say.
+schemas() {
+  local out
+  out=$(runuser -u bield -- env BIELD_DATA_DIR="$DATA_DIR" "$1" schema 2>/dev/null) || return 0
+  [[ $out =~ ^[0-9]+\ [0-9]+$ ]] || return 0
+  say "$out"
+}
+
+# Prints what Bield tells systemd it's doing: "Running at <url>" once it answers.
+bield_status() { systemctl show -p StatusText --value bield 2>/dev/null; }
+
+# Sets $answered.
+note_status() {
+  case $(bield_status) in
+    Running*) answered=yes ;;
+    ?*) answered=no ;;
+  esac
+}
+
+# The units this script makes, but for nvidia.conf, which is a setting.
+units() {
+  printf '%s\n' "$UNIT" "$UPGRADE_UNIT".{path,service} "$ROLLBACK_UNIT".{path,service}
+}
+
+# Keeps the installed version, to go back to, now that $backup has its data.
+keep_previous() {
+  local unit
+  rm -rf "$PREVIOUS.new"
+  install -d -m 0755 "$PREVIOUS.new" "$PREVIOUS.new/units"
+  install -m 0755 "$BIN" "$PREVIOUS.new/bield"
+  [ ! -e "$LIB_DIR/install.sh" ] || install -m 0755 "$LIB_DIR/install.sh" "$PREVIOUS.new/install.sh"
+  for unit in $(units); do
+    [ ! -e "$unit" ] || install -m 0644 "$unit" "$PREVIOUS.new/units/${unit##*/}"
+  done
+  printf 'version=%s\nreplaced_by=%s\nschema=%s\nbackup=%s\nat=%s\n' \
+    "$installed" "$version" "$db_schema" "$backup" "$(date +%s)" >"$PREVIOUS.new/info"
+  chmod 0644 "$PREVIOUS.new/info"
+  forget_previous
+  mv "$PREVIOUS.new" "$PREVIOUS"
+}
+
+# In one move, so a run cut short never leaves half of a version to go back to.
+forget_previous() {
+  [ -e "$PREVIOUS" ] || return 0
+  rm -rf "$PREVIOUS.old"
+  mv "$PREVIOUS" "$PREVIOUS.old"
+  rm -rf "$PREVIOUS.old"
+}
+
+# Prints a line of what keep_previous wrote.
+previous() { sed -n "s/^$1=//p" "$PREVIOUS/info" 2>/dev/null | head -n 1; }
+
+# Puts the version in PREVIOUS back, with the database from its backup if it
+# can't read the one there is now. That one is set aside, not deleted. If it
+# can't, $failed says why. Running it again after it was cut short works, and
+# since it's called in a condition, bash doesn't stop it at an error by itself.
+put_back() {
+  local db schema backup unit name
+  failed="couldn't stop Bield"
+  systemctl stop bield || return 1
+  schema=$(previous schema)
+  backup=$(previous backup)
+  read -r db _ <<<"$(schemas "$BIN")"
+  if [ -z "$schema" ] || [ "$db" != "$schema" ]; then
+    failed="the backup from before the upgrade is gone"
+    [ -n "$backup" ] && [ -f "$backup" ] || return 1
+    say "Putting the database from before the upgrade back ..."
+    failed="couldn't put back the database from $backup"
+    # As the bield user, who can write to everything here. There's a database at
+    # every moment, and the ones set aside since the upgrade all stay, in case
+    # this is cut short and runs again.
+    # shellcheck disable=SC2016 # The inner bash expands these.
+    runuser -u bield -- bash -c '
+      set -eu
+      cd "$1"
+      rm -rf backups/.restoring
+      mkdir -m 0700 backups/.restoring
+      tar -xzf "$2" -C backups/.restoring bield.db
+      mkdir -m 0700 -p "backups/$3"
+      [ ! -e bield.db ] || ln -f bield.db "backups/$3/bield.db"
+      for f in bield.db-wal bield.db-shm; do
+        [ ! -e "$f" ] || mv -f "$f" "backups/$3/"
+      done
+      mv -f backups/.restoring/bield.db bield.db
+      rmdir backups/.restoring
+      find backups -maxdepth 1 -name "undone-*" ! -newer "$4" -exec rm -rf {} +
+    ' bash "$DATA_DIR" "$backup" "undone-$(date +%Y%m%d-%H%M%S)" "$PREVIOUS/info" || return 1
+  fi
+
+  failed="couldn't put $(previous version) back"
+  install -m 0755 "$PREVIOUS/bield" "$BIN.new" || return 1
+  mv -f "$BIN.new" "$BIN" || return 1
+  if [ -e "$PREVIOUS/install.sh" ]; then
+    install -d -m 0755 "$LIB_DIR" || return 1
+    install -m 0755 "$PREVIOUS/install.sh" "$LIB_DIR/install.sh.new" || return 1
+    mv -f "$LIB_DIR/install.sh.new" "$LIB_DIR/install.sh" || return 1
+  else
+    rm -rf "$LIB_DIR"
+  fi
+  for unit in $(units); do
+    name=${unit##*/}
+    if [ -e "$PREVIOUS/units/$name" ]; then
+      install -m 0644 "$PREVIOUS/units/$name" "$unit" || return 1
+    elif [ -e "$unit" ]; then
+      case $name in *.path) systemctl disable --now "$name" 2>/dev/null ;; esac
+      rm -f "$unit"
+    fi
+  done
+  failed="couldn't start $(previous version)"
+  systemctl daemon-reload || return 1
+  step start
+  systemctl enable --quiet bield || return 1
+  systemctl restart bield || return 1
+  for unit in "$UPGRADE_UNIT.path" "$ROLLBACK_UNIT.path"; do
+    [ ! -e "$unit" ] || systemctl enable --quiet --now "${unit##*/}" || return 1
+  done
+  wait_for_bield || return 1
+  failed=
+  forget_previous
+}
+
+# Waits until Bield has updated its database, answers, and has kept running for
+# a few seconds. It fails if Bield doesn't start, once systemd has tried it a
+# few times. One that runs and doesn't answer may be waiting for someone to log
+# it in, or for the network, so that's only a failure with --answer.
+wait_for_bield() {
+  local db latest pid last='' stable=0 down=0 told='' restarts patience=$READY_TIMEOUT deadline=$((SECONDS + START_TIMEOUT))
+  read -r db latest <<<"$(schemas "$BIN")"
+  if [ -z "$latest" ]; then
+    sleep 3
+    read -r db latest <<<"$(schemas "$BIN")"
+  fi
+  if [ -z "$latest" ]; then
+    systemctl is-active --quiet bield
+    return
+  fi
+  [ "$answered" != no ] || patience=5
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 1
+    restarts=$(systemctl show -p NRestarts --value bield 2>/dev/null)
+    if [ "${restarts:-0}" -ge 2 ] || [ "$down" -ge 15 ] || systemctl is-failed --quiet bield; then
+      return 1
+    fi
+    if ! systemctl is-active --quiet bield; then
+      down=$((down + 1)) stable=0
+      continue
+    fi
+    if [ "$db" != "$latest" ]; then
+      [ -n "$told" ] || say "Bield is updating its database. That can take a few minutes with a lot of history."
+      told=1
+      read -r db latest <<<"$(schemas "$BIN")"
+      continue
+    fi
+    pid=$(systemctl show -p MainPID --value bield)
+    if [ "$pid" = "$last" ]; then stable=$((stable + 1)); else stable=0; fi
+    last=$pid
+    [ "$stable" -ge 5 ] || continue
+    case $(bield_status) in Running*) return 0 ;; esac
+    if [ "$stable" -ge "$patience" ]; then
+      [ "${1-}" != --answer ]
+      return
+    fi
+  done
+  return 1
+}
 
 [ "$(uname -s)" = Linux ] || die "this installs Bield as a systemd service, so it only runs on Linux. On other systems, download the archive from $RELEASES_URL and run ./bield serve."
 [ "$(id -u)" -eq 0 ] || die "run this as root, such as: curl -fsSL <url> | sudo bash"
@@ -58,6 +287,32 @@ for tool in curl tar useradd systemctl runuser install; do
   command -v "$tool" >/dev/null || die "$tool is required"
 done
 [ -d /run/systemd/system ] || die "systemd isn't running on this machine, so there's no service to set up"
+
+if [ "${1-}" = --rollback ]; then
+  lock
+  [ -f "$PREVIOUS/info" ] || die "there's no earlier version to go back to. docs/upgrading.md#rolling-back says how to do it by hand."
+  action=rollback
+  to=$(previous version)
+  from=$("$BIN" version 2>/dev/null || previous replaced_by)
+  # A run that was cut short may have put the binary back already.
+  [ "$from" != "$to" ] || from=$(previous replaced_by)
+  [ "$from" = "$(previous replaced_by)" ] ||
+    die "Bield $from isn't the version that replaced $to, so this can't undo it. docs/upgrading.md#rolling-back says how to do it by hand."
+  tracking=1
+  note_status
+  say "Going back from Bield $from to $to ..."
+  step install
+  if ! put_back; then
+    why=$failed
+    systemctl start bield || true
+    die "$why. Bield is on $("$BIN" version) now, and its log is in: journalctl -u bield"
+  fi
+  step 'done'
+  say "Bield $to is back."
+  exit 0
+elif [ $# -gt 0 ]; then
+  die "\"$1\" isn't an option: there's only --rollback, and settings go in the environment"
+fi
 
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;
@@ -120,8 +375,16 @@ if [ -x "$BIN" ]; then
   fi
 fi
 
+lock
+was_active=
+if [ -n "$installed" ] && [ "$installed" != "$version" ]; then
+  tracking=1 from=$installed to=$version
+  ! systemctl is-active --quiet bield || was_active=1
+  note_status
+fi
+step download
+
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 # The bield user runs the backup from here.
 chmod 755 "$work"
 archive=bield_${version#v}_linux_${arch}.tar.gz
@@ -138,6 +401,11 @@ upgrader=
 if tar -xzf "$work/$archive" -C "$work" install.sh 2>/dev/null; then
   upgrader=1
 fi
+# Older releases have an install.sh that would take --rollback for an upgrade.
+rollbacker=
+if [ -n "$upgrader" ] && grep -q -e '--rollback' "$work/install.sh"; then
+  rollbacker=1
+fi
 chmod 755 "$work/bield"
 "$work/bield" version >/dev/null || die "the downloaded bield doesn't run on this machine"
 
@@ -147,17 +415,32 @@ install -d -o bield -g bield -m 0700 "$DATA_DIR"
 
 # Save the data before anything changes. This bield makes the backup, since it
 # can't migrate the database, and an older one might not have the command.
+step backup
 backup=
+db_schema=
 if [ -f "$DATA_DIR/bield.db" ]; then
+  read -r db_schema new_schema <<<"$(schemas "$work/bield")"
+  # Updating the database writes a copy of it and then the new tables, and
+  # going back needs room for the old one, so make sure before anything changes.
+  need=$(stat -c %s "$DATA_DIR/bield.db")
+  if [ -n "$db_schema" ] && [ "$db_schema" -lt "$new_schema" ]; then need=$((need * 3)); fi
+  free=$(df -PB1 "$DATA_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }') || free=
+  if [ -n "$free" ] && [ "$free" -lt "$need" ]; then
+    die "$DATA_DIR has $((free / 1000000)) MB free, and this upgrade needs $((need / 1000000)) MB while it runs, so nothing is changed"
+  fi
   stamp=$(date +%Y%m%d-%H%M%S)
   backup=$DATA_DIR/backups/bield-before-${version}-$stamp.tar.gz
   say "Saving a backup to $backup ..."
   out=$(runuser -u bield -- env BIELD_DATA_DIR="$DATA_DIR" "$work/bield" backup "$backup" 2>&1) ||
     die "couldn't save a backup, so nothing is changed: $out"
-  # Keep the newest few, and none of the others.
-  find "$DATA_DIR/backups" -maxdepth 1 -name 'bield-before-*.tar.gz' -printf '%T@ %p\n' |
+  # Keep the newest few, and the one that going back needs.
+  kept=$(previous backup) || kept=
+  find "$DATA_DIR/backups" -maxdepth 1 -name 'bield-before-*.tar.gz' ! -path "${kept:-none}" -printf '%T@ %p\n' |
     sort -rn | tail -n "+$((KEEP_BACKUPS + 1))" | cut -d' ' -f2- | xargs -r rm -f --
 fi
+
+step install
+[ -z "$tracking" ] || keep_previous
 
 # Replace the binary in one step, so a crash never leaves half a file.
 install -m 0755 "$work/bield" "$BIN.new"
@@ -215,6 +498,8 @@ Environment=BIELD_RELEASES_URL=$RELEASES_URL
 ExecStart=$BIN serve
 Restart=on-failure
 RestartSec=5
+# Lets Bield say what it's doing, for systemctl status and this script.
+NotifyAccess=main
 # Makes $DATA_DIR if it's gone.
 StateDirectory=bield
 StateDirectoryMode=0700
@@ -285,7 +570,8 @@ Type=oneshot
 Environment=BIELD_RELEASES_URL=$RELEASES_URL
 ExecStartPre=/bin/rm -f $UPGRADE_REQUEST
 ExecStart=/bin/bash $LIB_DIR/install.sh
-TimeoutStartSec=15min
+# It waits for Bield to update its database.
+TimeoutStartSec=90min
 EOF
   mv -f "$UPGRADE_UNIT.path.new" "$UPGRADE_UNIT.path"
   mv -f "$UPGRADE_UNIT.service.new" "$UPGRADE_UNIT.service"
@@ -295,22 +581,77 @@ elif [ -e "$UPGRADE_UNIT.path" ]; then
   rm -rf "$LIB_DIR"
 fi
 
+if [ -n "$rollbacker" ]; then
+  cat >"$ROLLBACK_UNIT.path.new" <<EOF
+[Unit]
+Description=Go back to the Bield from before the last upgrade when it asks
+Documentation=https://github.com/manasseh-fikadu/bield/blob/main/docs/upgrading.md
+
+[Path]
+PathExists=$ROLLBACK_REQUEST
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  # It goes back to what this script kept, where only root can write.
+  cat >"$ROLLBACK_UNIT.service.new" <<EOF
+[Unit]
+Description=Go back to the Bield from before the last upgrade
+Documentation=https://github.com/manasseh-fikadu/bield/blob/main/docs/upgrading.md
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/rm -f $ROLLBACK_REQUEST
+ExecStart=/bin/bash $LIB_DIR/install.sh --rollback
+TimeoutStartSec=90min
+EOF
+  mv -f "$ROLLBACK_UNIT.path.new" "$ROLLBACK_UNIT.path"
+  mv -f "$ROLLBACK_UNIT.service.new" "$ROLLBACK_UNIT.service"
+elif [ -e "$ROLLBACK_UNIT.path" ]; then
+  systemctl disable --now bield-rollback.path 2>/dev/null || true
+  rm -f "$ROLLBACK_UNIT.path" "$ROLLBACK_UNIT.service"
+fi
+
 systemctl daemon-reload
+step start
 systemctl enable bield
 systemctl restart bield
 [ -z "$upgrader" ] || systemctl enable --now bield-upgrade.path
+[ -z "$rollbacker" ] || systemctl enable --now bield-rollback.path
 
-sleep 3
-if ! systemctl is-active --quiet bield; then
-  journalctl -u bield -n 15 --no-pager >&2 || true
-  die "Bield didn't start; the log above says why. If it says the database was written by a newer version, the release you installed is older than the data: see docs/upgrading.md#roll-back. Backups are in $DATA_DIR/backups."
+if [ -n "$was_active" ]; then
+  say "Waiting for Bield $version to start ..."
+  must=
+  [ "$answered" != yes ] || must=--answer
+  if ! wait_for_bield $must; then
+    why=$(journalctl -u bield -n 50 -o cat --no-pager 2>/dev/null | sed -n 's/^bield: //p' | tail -n 1) || why=
+    if systemctl is-active --quiet bield && [ "$(systemctl show -p NRestarts --value bield)" = 0 ]; then
+      why="it didn't answer within $((READY_TIMEOUT / 60)) minutes"
+    fi
+    journalctl -u bield -n 15 --no-pager >&2 || true
+    say "Bield $version didn't start, so $installed comes back ..."
+    if put_back; then
+      step reverted "$why"
+      tracking=
+      die "Bield $version didn't start, so $installed runs again. The log above says why."
+    fi
+    die "Bield $version didn't start${why:+ ($why)}, and going back didn't work either: $failed. Backups are in $DATA_DIR/backups, and docs/upgrading.md#rolling-back says how to use them."
+  fi
+else
+  sleep 3
+  if ! systemctl is-active --quiet bield; then
+    journalctl -u bield -n 15 --no-pager >&2 || true
+    die "Bield didn't start; the log above says why. If it says the database was written by a newer version, the release you installed is older than the data: see docs/upgrading.md#rolling-back. Backups are in $DATA_DIR/backups."
+  fi
 fi
+step 'done'
 
 if [ "$installed" = "$version" ]; then
   say "Reinstalled Bield $version and started it."
 elif [ -n "$installed" ]; then
   say "Upgraded Bield from $installed to $version."
   [ -z "$backup" ] || say "The backup from before is $backup."
+  [ -z "$rollbacker" ] || say "To go back to $installed: sudo bash $LIB_DIR/install.sh --rollback"
 else
   say "Installed Bield $version."
 fi

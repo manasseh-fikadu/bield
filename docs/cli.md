@@ -65,9 +65,12 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield threads stop <thread>` | Stop a thread, by its ID or its first 8 or more characters, with SIGTERM over SSH, as Stop on the Threads page does. One still running gets SIGKILL from the next stop in the 10 minutes after, and SIGTERM again after that. An ID that fits several threads is refused, with the list | admin |
 | `bield inference` | The model runners and models on every machine, one row per model: device, runner, status, how Bield serves it, model and state. `--device` picks one machine | viewer |
 | `bield inference start`, `stop <device> <runner>` | Start or stop a model runner that's a systemd service or Docker container, sending back its unit or container name from the runner list. `<runner>` is its name (such as `Ollama`), unit, container or port. `stop` needs `--yes` | admin |
+| `bield agents` | The machines' [agents](agent.md): their versions, the ones they can go back to, and whether they report | viewer |
+| `bield agents update`, `rollback` `[device...]` | [Update the agents](agent.md#updating-many-agents) of the machines you name, or of every machine with `--all`, or take them back to the version before. Both wait until it's done, and need `--yes` | admin |
 | `bield enroll` | Make an install command for the [agent](agent.md) | admin |
 | `bield settings`, `settings set <name=value>...` | Show or change [the settings](settings.md) | admin |
 | `bield upgrade` | Install the newer release of Bield that's out, on a machine [install.sh](upgrading.md#from-bield) set up. Bield restarts, so it needs `--yes` | admin |
+| `bield rollback` | Go back to the version from [before the last upgrade](upgrading.md#going-back). If the upgrade changed the database, the one from before comes back too, so it needs `--yes` | admin |
 | `bield access`, `access set`, `remove`, `who-can-view` | Who has a role in Bield | admin |
 | `bield tokens`, `tokens create <name>`, `tokens revoke <token>` | List, make and revoke [API tokens](#api-tokens) | admin, in person |
 

@@ -18,7 +18,7 @@ type demoRefusal struct {
 // their own role or the demo's SSH setup to the first visitor to click.
 // TestDemoRefusals checks every pattern here is a route.
 var demoRefusals = []demoRefusal{
-	{"Upgrades are", []string{"POST /api/upgrade"}},
+	{"Upgrades are", []string{"POST /api/upgrade", "POST /api/rollback"}},
 	{"Terminals are", []string{
 		"GET /api/devices/{id}/terminal",
 		"GET /api/devices/{id}/terminal/sessions",
@@ -89,6 +89,8 @@ var demoRefusals = []demoRefusal{
 		"POST /api/devices/{id}/agent/install",
 		"POST /api/devices/{id}/agent/uninstall",
 		"DELETE /api/devices/{id}/agent",
+		"POST /api/agents/rollout",
+		"DELETE /api/agents/rollout",
 	}},
 	{"Changing who can use Bield is", []string{
 		"PATCH /api/access",

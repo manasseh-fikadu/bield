@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,8 @@ func TestPowerShellInstallScripts(t *testing.T) {
 			t.Errorf("UninstallWindows() doesn't contain %q", want)
 		}
 	}
-	for name, script := range map[string]string{"InstallWindows": install, "UninstallWindows": uninstall} {
+	rollback := agent.RollbackWindows()
+	for name, script := range map[string]string{"InstallWindows": install, "RollbackWindows": rollback, "UninstallWindows": uninstall} {
 		if strings.Contains(script, "__") {
 			t.Errorf("%s() left a placeholder in the script", name)
 		}
@@ -73,7 +75,7 @@ func TestPowerShellInstallScripts(t *testing.T) {
 
 	pwsh := powerShell(t)
 	inner := strings.TrimSuffix(strings.TrimPrefix(command, `powershell -NoProfile -Command "`), `"`)
-	for name, script := range map[string]string{"InstallWindows": install, "UninstallWindows": uninstall, "WindowsCommand": inner} {
+	for name, script := range map[string]string{"InstallWindows": install, "RollbackWindows": rollback, "UninstallWindows": uninstall, "WindowsCommand": inner} {
 		checkPowerShellSyntax(t, pwsh, name, script)
 	}
 }
@@ -115,6 +117,7 @@ func TestPowerShellInstall(t *testing.T) {
 	var (
 		mu       sync.Mutex
 		beats    int
+		previous string
 		enrolls  int
 		forgets  int
 		problems []string
@@ -122,16 +125,19 @@ func TestPowerShellInstall(t *testing.T) {
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
 			problems = append(problems, err.Error())
 		}
-		if r.URL.Path != "/install" && r.URL.Path != "/uninstall" && r.Header.Get("X-Bield") != "agent" {
+		if r.URL.Path != "/install" && r.URL.Path != "/rollback" && r.URL.Path != "/uninstall" && r.Header.Get("X-Bield") != "agent" {
 			problems = append(problems, r.Method+" "+r.URL.Path+" has no X-Bield header")
 		}
 		auth := r.Header.Get("Authorization")
 		switch r.Method + " " + r.URL.Path {
 		case "GET /install":
 			_, _ = io.WriteString(w, agent.InstallWindows("http://"+r.Host, "CODE234")) //nolint:gosec // G705: a script for PowerShell, not a page.
+		case "GET /rollback":
+			_, _ = io.WriteString(w, agent.RollbackWindows())
 		case "GET /uninstall":
 			_, _ = io.WriteString(w, agent.UninstallWindows())
 		case "POST /api/agent/enroll":
@@ -146,6 +152,11 @@ func TestPowerShellInstall(t *testing.T) {
 				problems = append(problems, "heartbeat with "+auth)
 			}
 			beats++
+			var beat struct{ AgentVersion, PreviousVersion string }
+			if err := json.Unmarshal(body, &beat); err != nil {
+				problems = append(problems, err.Error())
+			}
+			previous = beat.AgentVersion + " after " + beat.PreviousVersion
 			w.WriteHeader(http.StatusNoContent)
 		case "DELETE /api/agent/enrollment":
 			if auth != "Bearer "+secret {
@@ -232,6 +243,31 @@ $ids = foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.Se
 		time.Sleep(time.Second)
 	}
 
+	// An update keeps the agent it replaces, and going back puts it back.
+	last := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return previous
+	}
+	powerShellOut(t.Context(), t, "$f = "+agent.PowerShellQuote(filepath.Join(dir, "agent.ps1"))+
+		"; [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f).Replace(\"`$AgentVersion = '"+agent.Version+"'\", \"`$AgentVersion = '1.2.3'\"))")
+	if out = run(hub.URL + "/install"); last() != agent.Version+" after 1.2.3" {
+		t.Errorf("after an update, the agent reports %s, want %s after 1.2.3; the command said:\n%s", last(), agent.Version, out)
+	}
+	if out = run(hub.URL + "/rollback"); !strings.HasPrefix(last(), "1.2.3 after ") || !strings.Contains(out, "The agent is back on version 1.2.3.") {
+		t.Errorf("after going back, the agent reports %s, want 1.2.3; the command said:\n%s", last(), out)
+	}
+	// The scheduled task goes on with it, and there's nothing left to go back to.
+	_, before, _ := counts()
+	for deadline = time.Now().Add(90 * time.Second); ; time.Sleep(time.Second) {
+		if _, b, _ := counts(); b > before && last() == "1.2.3 after " {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("90 seconds after going back, the scheduled task's last heartbeat is %q, want 1.2.3 and no earlier version", last())
+		}
+	}
+
 	out = run(hub.URL + "/uninstall")
 	if !strings.Contains(out, "Bield forgot this machine's agent.") || !strings.Contains(out, "Removed bield-agent.") {
 		t.Errorf("the uninstall command said:\n%s", out)
@@ -246,7 +282,7 @@ $ids = foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.Se
 		t.Errorf("after the uninstall, %s is still there: %v", dir, err)
 	}
 	// Nothing sends heartbeats any more.
-	_, before, _ := counts()
+	_, before, _ = counts()
 	time.Sleep(20 * time.Second)
 	if _, after, _ := counts(); after != before {
 		t.Errorf("Bield had %d heartbeats after the uninstall", after-before)

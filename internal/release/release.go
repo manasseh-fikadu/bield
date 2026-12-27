@@ -1,16 +1,13 @@
 // Package release finds out whether a newer release of Bield is out, and asks
-// the install script's upgrade service to install it.
+// the install script's services to install it or to go back.
 package release
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -262,71 +259,4 @@ func canonical(v string) string {
 		return ""
 	}
 	return v
-}
-
-// RequestFile is the name of the file in Bield's data directory that asks
-// the install script's bield-upgrade service to install the latest release.
-// install.sh's bield-upgrade.path unit starts the service when it appears,
-// and the service deletes it first.
-const RequestFile = "upgrade-requested"
-
-// InstallTimeout is how long an upgrade may take before Bield says it
-// failed. The service restarts Bield when it's done, so a Bield still
-// running that long after asking knows it didn't work.
-const InstallTimeout = 10 * time.Minute
-
-// ErrNotInstalled means Bield wasn't installed with install.sh, so nothing
-// would pick up a request.
-var ErrNotInstalled = errors.New("bield wasn't installed with install.sh, so it can't upgrade itself")
-
-// An Installer asks the install script's upgrade service to install the
-// latest release.
-type Installer struct {
-	path string
-
-	mu          sync.Mutex
-	requestedAt time.Time
-}
-
-// NewInstaller returns an Installer for a Bield whose data directory is
-// dataDir. A request left over from before Bield started is deleted, so it
-// can't start an upgrade nobody is waiting for.
-func NewInstaller(dataDir string) (*Installer, error) {
-	p := filepath.Join(dataDir, RequestFile)
-	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	return &Installer{path: p}, nil
-}
-
-// Request asks for the latest release to be installed, and returns when
-// it did. The service runs as root, so the file says nothing: what it
-// installs is up to install.sh, not to whoever can write to the data
-// directory.
-func (i *Installer) Request(now time.Time) error {
-	if i == nil {
-		return ErrNotInstalled
-	}
-	f, err := os.OpenFile(i.path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	i.mu.Lock()
-	i.requestedAt = now
-	i.mu.Unlock()
-	return nil
-}
-
-// RequestedAt returns when Request was last called, or the zero time if it
-// hasn't been since Bield started.
-func (i *Installer) RequestedAt() time.Time {
-	if i == nil {
-		return time.Time{}
-	}
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	return i.requestedAt
 }
