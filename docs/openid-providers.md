@@ -135,12 +135,42 @@ An admin's [API tokens](cli.md#api-tokens) keep working after they lose their ro
 
 ## MCP over HTTP
 
-> [!NOTE]
-> [MCP over HTTP](mcp.md#streamable-http) doesn't work with Authelia or authentik yet. The settings on this page are for signing in to the dashboard.
+[MCP over HTTP](mcp.md#streamable-http) works with authentik, and doesn't work with Authelia yet. It's separate from signing in to the dashboard, and it's off unless you set `BIELD_MCP_ENABLED=true`.
 
-It needs more from the provider than the dashboard does: a separate client for each MCP client, and access tokens that are signed JWTs made for Bield's `/mcp` address, with the `bield:read` scope and the person's groups.
+`bield mcp`, which runs next to the agent, doesn't use the provider, so it works with both. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
 
-`bield mcp`, which runs next to the agent, doesn't use the provider. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
+### MCP with authentik
+
+authentik gives every application its own issuer, and Bield only accepts one. So MCP clients have to use Bield's own application, with its client secret. Only put that secret on machines you trust.
+
+1. Open **Customization**, then **Property Mappings**, and press **New Property Mapping**. Choose **Scope Mapping**.
+2. Give it a name such as `Bield MCP`, enter `bield:read` as the **Scope name**, and this as the **Expression**, with Bield's address:
+
+   ```python
+   return {
+       "aud": "https://bield.example.org/mcp",
+       "typ": "Bearer",
+       "name": request.user.name,
+       "groups": [group.name for group in request.user.groups.all()],
+   }
+   ```
+
+3. Open **Applications**, then **Providers**, and edit Bield's provider. Add your MCP client's callback address to the redirect URIs. For Claude Code that's `http://localhost:8765/callback`, with any free port.
+4. Under **Advanced protocol settings**, add the new mapping to **Selected Scopes**.
+
+Then add Bield to the client. Claude Code asks for the client secret, and opens the browser to sign in:
+
+```sh
+claude mcp add --transport http --client-id <client ID> --client-secret \
+  --callback-port 8765 bield https://bield.example.org/mcp
+claude mcp login bield
+```
+
+For the [admin tools](mcp.md#optional-admin-tools), add a second scope mapping for `bield:write` with the expression `return {}`.
+
+### MCP with Authelia
+
+Bield refuses Authelia's access tokens with `insufficient_scope`. Authelia lists a token's scopes in a claim called `scp`, and Bield looks for them in `scope`. No setting in Authelia changes that.
 
 ## When something goes wrong
 
