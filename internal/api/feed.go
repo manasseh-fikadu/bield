@@ -143,9 +143,9 @@ type Feed struct {
 	// started is when the feed was made, which is about when Bield started.
 	started time.Time
 
-	// dirty is set by Poke and cleared when a snapshot is built, so a caller
-	// can tell that what they changed isn't in the latest snapshot yet.
-	dirty atomic.Bool
+	// changes counts the calls of Poke, so a caller can tell that what they
+	// changed isn't in the latest snapshot yet.
+	changes atomic.Uint64
 
 	// budget works out what the AI tools spent, for their budget.
 	budget *budgetWatch
@@ -158,6 +158,8 @@ type Feed struct {
 type published struct {
 	// snap is the snapshot as admins see it.
 	snap Snapshot
+	// changes is how many calls of Poke came before it was built.
+	changes uint64
 	// admin and viewer are the "snapshot" event for admins and for everyone
 	// else. Feed.event encodes them.
 	admin, viewer lazyEvent
@@ -282,7 +284,7 @@ func (f *Feed) drain() {
 // Poke makes Run build a new snapshot soon, such as after an admin changes a
 // device's settings.
 func (f *Feed) Poke() {
-	f.dirty.Store(true)
+	f.changes.Add(1)
 	select {
 	case f.poked <- struct{}{}:
 	default:
@@ -294,10 +296,17 @@ func (f *Feed) Poke() {
 // moment ago, such as the command line, then sees it, instead of waiting for
 // the next snapshot, which is up to a second away.
 func (f *Feed) fresh(ctx context.Context) *published {
-	if f.dirty.Load() {
-		return f.publish(ctx)
+	changes := f.changes.Load()
+	if p := f.current(); p != nil && p.changes >= changes {
+		return p
 	}
-	return f.latest(ctx)
+	// If one is being built, it can have the change, so wait for it first.
+	f.buildMu.Lock()
+	defer f.buildMu.Unlock()
+	if p := f.current(); p != nil && p.changes >= changes {
+		return p
+	}
+	return f.build(ctx)
 }
 
 // current returns the latest snapshot, or nil if there's none yet. Unlike
@@ -333,9 +342,9 @@ func (f *Feed) publish(ctx context.Context) *published {
 
 // build is publish for a caller that holds buildMu.
 func (f *Feed) build(ctx context.Context) *published {
-	// Before anything is read, so a change made while this builds still marks
-	// the snapshot as behind.
-	f.dirty.Store(false)
+	// Before anything is read, so a change made while this builds still leaves
+	// the snapshot behind.
+	changes := f.changes.Load()
 	src := sources{version: f.opts.Version, demo: f.opts.Demo, tailnet: f.opts.Tailnet(), threads: f.opts.Threads}
 	if f.opts.Host != nil {
 		h := f.opts.Host()
@@ -393,7 +402,7 @@ func (f *Feed) build(ctx context.Context) *published {
 	}
 	f.logActivity(ctx, f.activity.observe(snap, src, now))
 	snap.LastEventID = f.loadLastEventID(ctx)
-	p := &published{snap: snap, next: make(chan struct{})}
+	p := &published{snap: snap, changes: changes, next: make(chan struct{})}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
