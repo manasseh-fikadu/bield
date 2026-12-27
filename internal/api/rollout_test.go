@@ -376,6 +376,8 @@ func TestRollout_offlineAndRestart(t *testing.T) {
 			}
 			time.Sleep(time.Second)
 		}
+		// It's running before its script has started.
+		synctest.Wait()
 		f.want(t, true, "phone running, server done, tablet offline")
 		close(f.stopping)
 		synctest.Wait()
