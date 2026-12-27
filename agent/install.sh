@@ -50,10 +50,15 @@ fi
 
 mkdir -p "$BIN_DIR" "$CONF_DIR"
 chmod 700 "$CONF_DIR"
-cat > "$BIN_DIR/agent.sh" <<'BIELD_AGENT_EOF'
+cat > "$AGENT.new" <<'BIELD_AGENT_EOF'
 __AGENT_SCRIPT__
 BIELD_AGENT_EOF
-chmod 755 "$BIN_DIR/agent.sh"
+chmod 755 "$AGENT.new"
+# What an update replaces stays, to go back to.
+OLD=$(version_of "$AGENT")
+[ "$OLD" != "$(version_of "$AGENT.new")" ] || OLD=""
+[ -z "$OLD" ] || cp -p "$AGENT" "$PREVIOUS"
+mv -f "$AGENT.new" "$AGENT"
 
 # Which home directories the agent reads coding sessions in (BIELD_SESSION_HOMES, separated by
 # spaces) is up to whoever installs it: the one in the environment, else the one an earlier install
@@ -77,7 +82,13 @@ chmod 600 "$CONF_DIR/env.new"
 mv -f "$CONF_DIR/env.new" "$CONF_DIR/env"
 
 echo "Sending the first heartbeat ..."
-if ! /bin/bash "$BIN_DIR/agent.sh" --once; then
+if ! /bin/bash "$AGENT" --once; then
+  if [ -n "$OLD" ]; then
+    mv -f "$PREVIOUS" "$AGENT"
+    restart_agent || true
+    echo "The new agent's first heartbeat failed, so version $OLD is back. Fix what it says above, and update the agent again." >&2
+    exit 1
+  fi
   echo "The first heartbeat failed, so the agent isn't running. Fix what it says above, and run the install command again: it works on this machine until an hour after Bield made it." >&2
   exit 1
 fi
@@ -93,7 +104,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>$BIN_DIR/agent.sh</string>
+    <string>$AGENT</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -123,7 +134,7 @@ After=network-online.target
 
 [Service]
 Environment="HOME=$HOME"
-ExecStart=/bin/bash "$BIN_DIR/agent.sh"
+ExecStart=/bin/bash "$AGENT"
 Restart=always
 RestartSec=10
 Nice=10

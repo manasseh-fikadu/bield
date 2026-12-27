@@ -3,6 +3,7 @@ import { toast, type ToastAction } from '#lib/toast.svelte.js';
 import type {
 	Access,
 	AgentCode,
+	AgentRollout,
 	AgentRun,
 	AgentSetup,
 	Alert,
@@ -50,6 +51,7 @@ import type {
 	Role,
 	SetDesktop,
 	SetDesktopVNC,
+	SetAgentRollout,
 	SetDeviceSettings,
 	SettingsView,
 	SetSSH,
@@ -226,6 +228,21 @@ export function installAgentOverSSH(id: string): Promise<AgentRun> {
  */
 export function uninstallAgentOverSSH(id: string): Promise<AgentRun> {
 	return mutate('POST', `devices/${encodeURIComponent(id)}/agent/uninstall`);
+}
+
+/** The latest update of many machines' agents, or taking them back, if there is one. Admins only. */
+export function getAgentRollout(): Promise<AgentRollout | undefined> {
+	return request('GET', 'agents/rollout');
+}
+
+/** Updates the agents of many machines over SSH, or takes them back a version. Admins only. */
+export function startAgentRollout(set: SetAgentRollout): Promise<AgentRollout> {
+	return mutate('POST', 'agents/rollout', set);
+}
+
+/** Leaves out the machines whose turn hasn't come, or forgets a rollout that's over. Admins only. */
+export function stopAgentRollout(): Promise<void> {
+	return mutate('DELETE', 'agents/rollout');
 }
 
 /** Replaces a device's settings, and says so in a toast. Admins only. */

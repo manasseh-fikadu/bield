@@ -15,7 +15,9 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - Someone who signs in with OpenID Connect and has no role sees their subject ID, so they can send it to an admin who adds it to Bield's settings ([#360](https://github.com/manasseh-fikadu/bield/issues/360)).
 - An upgrade says that it's under way, and if Bield has to convert its database, shows each step and how far it is. That works in Docker too, for the database. If the new version doesn't start, the install script puts the old one back by itself. If it does and you'd rather have the old one, **Go back to** it from Settings or with `bield rollback`. Bield says first whether you'd lose anything. An upgrade runs the script of the version it starts from, so this is there from the next upgrade on ([docs](docs/upgrading.md#going-back)).
 - `BIELD_OIDC_EXTRA_SCOPES` adds scopes to the ones Bield asks for when people sign in with OpenID Connect. Some providers, such as Tinyauth, only send a person's groups to an app that asks for the `groups` scope ([#329](https://github.com/manasseh-fikadu/bield/issues/329)).
-- **Update all** on the Agents page updates every old agent on the machines Bield has SSH access to, one after another. The rarer actions of a machine are in a menu.
+- **Update all** on the Agents page updates the agents of the machines you pick, if Bield has SSH access to them. One goes first, and the others follow if it works. Bield does it by itself, so you can close the page, and a machine that's offline is done when it's back. `bield agents update --all` does the same ([docs](docs/agent.md#updating-many-agents)).
+- Agents can go back to the version before, all of them, the ones you pick or one, from the Agents page or with `bield agents rollback`. That works from the update to 1.9.1 on. If a new agent can't report, the old one comes back by itself.
+- The rarer actions of a machine on the Agents page are in a menu.
 - **Acknowledge all** on the Alerts page acknowledges every open alert, and three or more of the same kind share a card.
 - The Terminal page lists the sessions that are still running on your machines, with a button to go back to each.
 

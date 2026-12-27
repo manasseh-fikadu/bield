@@ -41,6 +41,13 @@ func TestInstall(t *testing.T) {
 	checkSyntax(t, script)
 }
 
+func TestRollback(t *testing.T) {
+	t.Parallel()
+	if script := agent.Rollback(); strings.Contains(script, "__") || !strings.Contains(script, "agent.previous.sh") {
+		t.Errorf("Rollback() = %s, want the layout in it and no placeholder", script)
+	}
+}
+
 func TestUninstall(t *testing.T) {
 	t.Parallel()
 	script := agent.Uninstall()

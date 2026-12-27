@@ -315,6 +315,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 			a := in.hubAgent
 			out.Agent = &Agent{
 				Version: a.Version, LastSeen: timePtr(a.ReceivedAt), Outdated: a.Version != "" && agent.Older(a.Version),
+				Previous:   a.Previous,
 				EnrolledAt: timePtr(e.At), EnrolledBy: e.By,
 			}
 		}
@@ -339,6 +340,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 		out.Agent.LastSeen = timePtr(a.ReceivedAt)
 		out.Agent.Stale = d.Online && a.Stale(now)
 		out.Agent.Outdated = agent.Older(a.Version)
+		out.Agent.Previous = a.Previous
 		// The CPU of an agent that stopped is out of date.
 		if !out.Agent.Stale {
 			m.sustained = a.Sample.CPUSustained

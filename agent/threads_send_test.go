@@ -378,7 +378,7 @@ func TestThreadsOnce_notOnTailnet(t *testing.T) {
 // S a string, N a number or null, D the other disks, I the drives, T the temperature sensors, F the
 // fans, G the GPUs, M the RAID arrays, Z the ZFS pools, H the health of the drives, B the battery and U the usage, which differ from one machine and moment to the next. The
 // disks, drives, sensors, fans, GPUs, RAID arrays, ZFS pools and health came in 1.9.0.
-const heartbeat151 = `{"v":N,"agentVersion":"1.9.0","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"smart":H,"battery":B,"uptime":N,"procs":N},"usage":U}`
+const heartbeat151 = `{"v":N,"agentVersion":"1.9.1","hostname":S,"os":S,"osVersion":S,"kernel":S,"model":S,"arch":S,"metrics":{"cpu":N,"cores":N,"load":[N,N,N],"memUsed":N,"memTotal":N,"swapUsed":N,"swapTotal":N,"diskUsed":N,"diskTotal":N,"disks":D,"drives":I,"netRxTotal":N,"netTxTotal":N,"temp":N,"sensors":T,"fans":F,"gpus":G,"mdstat":M,"zfs":Z,"smart":H,"battery":B,"uptime":N,"procs":N},"usage":U}`
 
 var (
 	reUsage   = regexp.MustCompile(`,"usage":(null|\{"groups":\[.*\]\})\}$`)
@@ -407,7 +407,7 @@ func skeleton(hb []byte) string {
 	s = reZFS.ReplaceAllString(s, `"zfs":Z`)
 	s = reSMART.ReplaceAllString(s, `"smart":H`)
 	s = reString.ReplaceAllStringFunc(s, func(v string) string {
-		if v == `:"1.9.0"` {
+		if v == `:"1.9.1"` {
 			return v
 		}
 		return ":S"
