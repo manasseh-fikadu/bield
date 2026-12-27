@@ -113,6 +113,7 @@ Bield has had an outside review, and v0.1.1 fixes what it found. It's a young pr
 | --- | --- |
 | [Installing Bield](docs/install.md), [Docker](docs/docker.md) | The ways to run it |
 | [Tailscale](docs/tailscale.md), [Headscale](docs/headscale.md), [NetBird](docs/netbird.md) | Joining the tailnet, signing in, admins and viewers |
+| [Tinyauth](docs/tinyauth.md), [Authelia, authentik and others](docs/openid-providers.md) | Signing in with a login server of your own |
 | [The agent](docs/agent.md) | Per-machine metrics |
 | [SSH access](docs/ssh.md) | Terminals, files and Docker on other machines |
 | [VS Code](docs/vscode.md) | VS Code in the browser on a machine |

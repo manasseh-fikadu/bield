@@ -80,7 +80,7 @@ Only members of `/operators` can sign in with this configuration. To give anothe
 | `BIELD_MCP_ENABLED` | Enable [Streamable HTTP](mcp.md#streamable-http) on `/mcp` with `BIELD_AUTH_MODE=oidc` or `both`. Requires an OAuth access token. Defaults to `false`. |
 | `BIELD_MCP_ALLOW_CHANGES` | Offer admin tools to admins with both `bield:read` and `bield:write`. Requires `BIELD_MCP_ENABLED`. Defaults to `false`. |
 
-There's a step-by-step guide for [Tinyauth](tinyauth.md).
+There's a step-by-step guide for [Tinyauth](tinyauth.md), and one for [Authelia, authentik and other providers](openid-providers.md).
 
 Match group names exactly, including case and any leading slash. Subjects are the issuer's `sub` values. Email addresses and tailnet ownership never grant an OIDC role. Make sure the provider includes the configured groups in ID tokens at sign-in and renewal.
 

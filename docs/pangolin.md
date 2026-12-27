@@ -10,7 +10,7 @@ This guide was followed with Pangolin 1.28.3 and Bield 0.13.0-rc.2, with Pangoli
 ## What you need
 
 - **A Pangolin server** with a domain, set up with [its own guide](https://docs.pangolin.net/self-host/quick-install).
-- **An OpenID Connect provider** for signing in to Bield, such as [Tinyauth](tinyauth.md), Keycloak or Pocket ID.
+- **An OpenID Connect provider** for signing in to Bield, such as [Tinyauth](tinyauth.md), or [Authelia, authentik or another](openid-providers.md).
 
 ## 1. Set up Bield
 

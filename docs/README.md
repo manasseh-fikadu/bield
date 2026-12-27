@@ -11,10 +11,18 @@ Start with the [README](../README.md) for what Bield is and a two-minute quickst
 | [Bield and Tailscale](tailscale.md) | Embedded and host mode, HTTPS, the tailnet policy, signing in, admins and viewers |
 | [Bield and Headscale](headscale.md) | Running Bield against a Headscale server |
 | [Bield and NetBird](netbird.md) | Running Bield on a NetBird network, in NetBird Cloud or on your own server |
-| [Sign in with Tinyauth](tinyauth.md) | Tinyauth as the OpenID Connect provider: the client, roles, sessions |
 | [Bield behind Pangolin](pangolin.md) | Opening Bield from outside the tailnet through your own Pangolin server |
 | [Bield behind Cloudflare Tunnel](cloudflare-tunnel.md) | Opening Bield from outside the tailnet through Cloudflare, with or without Cloudflare Access |
 | [Demo mode](demo.md) | A made-up tailnet to try Bield without one |
+
+## Sign in
+
+By default, people sign in with their Tailscale or NetBird identity. To use a login server of your own instead:
+
+| Page | What's in it |
+| --- | --- |
+| [Sign in with Tinyauth](tinyauth.md) | A small login server you run yourself: the client, roles, groups, sessions |
+| [Authelia, authentik and others](openid-providers.md) | The same for Authelia and authentik, and what to set up in any other OpenID Connect provider |
 
 ## Use it
 
