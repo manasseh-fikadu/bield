@@ -64,11 +64,16 @@ KEEP_BACKUPS=5
 
 # How many seconds a new version gets to update the database and start.
 START_TIMEOUT=3600
+# How many of them it gets to answer, once the database is ready.
+READY_TIMEOUT=300
 
 work=
 failed=
 # Set once this run changes Bield's version, with where it comes from and goes.
 tracking=
+# Whether Bield answered before this run stopped it: yes, no, or nothing if
+# it's too old to say.
+answered=
 action=upgrade
 from=
 to=
@@ -116,6 +121,17 @@ schemas() {
   out=$(runuser -u bield -- env BIELD_DATA_DIR="$DATA_DIR" "$1" schema 2>/dev/null) || return 0
   [[ $out =~ ^[0-9]+\ [0-9]+$ ]] || return 0
   say "$out"
+}
+
+# Prints what Bield tells systemd it's doing: "Running at <url>" once it answers.
+bield_status() { systemctl show -p StatusText --value bield 2>/dev/null; }
+
+# Sets $answered.
+note_status() {
+  case $(bield_status) in
+    Running*) answered=yes ;;
+    ?*) answered=no ;;
+  esac
 }
 
 # The units this script makes, but for nvidia.conf, which is a setting.
@@ -220,11 +236,12 @@ put_back() {
   forget_previous
 }
 
-# Waits until Bield has updated its database and then kept running for a few
-# seconds. It fails if Bield doesn't start, once systemd has tried it a few
-# times.
+# Waits until Bield has updated its database, answers, and has kept running for
+# a few seconds. It fails if Bield doesn't start, once systemd has tried it a
+# few times. One that runs and doesn't answer may be waiting for someone to log
+# it in, or for the network, so that's only a failure with --answer.
 wait_for_bield() {
-  local db latest pid last='' stable=0 down=0 told='' restarts deadline=$((SECONDS + START_TIMEOUT))
+  local db latest pid last='' stable=0 down=0 told='' restarts patience=$READY_TIMEOUT deadline=$((SECONDS + START_TIMEOUT))
   read -r db latest <<<"$(schemas "$BIN")"
   if [ -z "$latest" ]; then
     sleep 3
@@ -234,6 +251,7 @@ wait_for_bield() {
     systemctl is-active --quiet bield
     return
   fi
+  [ "$answered" != no ] || patience=5
   while [ "$SECONDS" -lt "$deadline" ]; do
     sleep 1
     restarts=$(systemctl show -p NRestarts --value bield 2>/dev/null)
@@ -253,7 +271,12 @@ wait_for_bield() {
     pid=$(systemctl show -p MainPID --value bield)
     if [ "$pid" = "$last" ]; then stable=$((stable + 1)); else stable=0; fi
     last=$pid
-    [ "$stable" -lt 5 ] || return 0
+    [ "$stable" -ge 5 ] || continue
+    case $(bield_status) in Running*) return 0 ;; esac
+    if [ "$stable" -ge "$patience" ]; then
+      [ "${1-}" != --answer ]
+      return
+    fi
   done
   return 1
 }
@@ -276,6 +299,7 @@ if [ "${1-}" = --rollback ]; then
   [ "$from" = "$(previous replaced_by)" ] ||
     die "Bield $from isn't the version that replaced $to, so this can't undo it. docs/upgrading.md#rolling-back says how to do it by hand."
   tracking=1
+  note_status
   say "Going back from Bield $from to $to ..."
   step install
   if ! put_back; then
@@ -356,6 +380,7 @@ was_active=
 if [ -n "$installed" ] && [ "$installed" != "$version" ]; then
   tracking=1 from=$installed to=$version
   ! systemctl is-active --quiet bield || was_active=1
+  note_status
 fi
 step download
 
@@ -408,8 +433,9 @@ if [ -f "$DATA_DIR/bield.db" ]; then
   say "Saving a backup to $backup ..."
   out=$(runuser -u bield -- env BIELD_DATA_DIR="$DATA_DIR" "$work/bield" backup "$backup" 2>&1) ||
     die "couldn't save a backup, so nothing is changed: $out"
-  # Keep the newest few, and none of the others.
-  find "$DATA_DIR/backups" -maxdepth 1 -name 'bield-before-*.tar.gz' -printf '%T@ %p\n' |
+  # Keep the newest few, and the one that going back needs.
+  kept=$(previous backup) || kept=
+  find "$DATA_DIR/backups" -maxdepth 1 -name 'bield-before-*.tar.gz' ! -path "${kept:-none}" -printf '%T@ %p\n' |
     sort -rn | tail -n "+$((KEEP_BACKUPS + 1))" | cut -d' ' -f2- | xargs -r rm -f --
 fi
 
@@ -472,6 +498,8 @@ Environment=BIELD_RELEASES_URL=$RELEASES_URL
 ExecStart=$BIN serve
 Restart=on-failure
 RestartSec=5
+# Lets Bield say what it's doing, for systemctl status and this script.
+NotifyAccess=main
 # Makes $DATA_DIR if it's gone.
 StateDirectory=bield
 StateDirectoryMode=0700
@@ -593,8 +621,13 @@ systemctl restart bield
 
 if [ -n "$was_active" ]; then
   say "Waiting for Bield $version to start ..."
-  if ! wait_for_bield; then
+  must=
+  [ "$answered" != yes ] || must=--answer
+  if ! wait_for_bield $must; then
     why=$(journalctl -u bield -n 50 -o cat --no-pager 2>/dev/null | sed -n 's/^bield: //p' | tail -n 1) || why=
+    if systemctl is-active --quiet bield && [ "$(systemctl show -p NRestarts --value bield)" = 0 ]; then
+      why="it didn't answer within $((READY_TIMEOUT / 60)) minutes"
+    fi
     journalctl -u bield -n 15 --no-pager >&2 || true
     say "Bield $version didn't start, so $installed comes back ..."
     if put_back; then

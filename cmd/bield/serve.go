@@ -115,7 +115,9 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	// starts meanwhile, and they say how far it is. Only a stop signal cuts
 	// that short: if something else fails, the update still finishes before
 	// Bield exits, so the next start doesn't begin again.
-	db := openStore(ctx, cfg, logger)
+	status := systemdStatus(logger)
+	status("Starting")
+	db := openStore(ctx, cfg, status, logger)
 	defer func() {
 		if st, _ := db.wait(); st != nil {
 			err = errors.Join(err, st.Close())
@@ -585,6 +587,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		logger.Info("serving HTTP behind a proxy", "address", httpLn.Addr().String())
 	}
 	appURL.Store(&res.url)
+	status(running + " at " + res.url)
 	logger.Info("bield is running", "version", buildVersion(), "url", res.url, "data_dir", cfg.DataDir)
 
 	select {

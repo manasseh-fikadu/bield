@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -32,8 +33,9 @@ type opening struct {
 	progress api.Startup
 }
 
-// openStore starts to open the database in cfg's data directory.
-func openStore(ctx context.Context, cfg config.Config, logger *slog.Logger) *opening {
+// openStore starts to open the database in cfg's data directory, and gives
+// status what it's doing if that has to be updated.
+func openStore(ctx context.Context, cfg config.Config, status func(string), logger *slog.Logger) *opening {
 	path := filepath.Join(cfg.DataDir, dbName)
 	o := &opening{done: make(chan struct{}), progress: api.Startup{StartedAt: time.Now()}}
 	// Whatever is wrong with the database, opening it says so too.
@@ -45,6 +47,9 @@ func openStore(ctx context.Context, cfg config.Config, logger *slog.Logger) *ope
 			Logger: logger, Retention: settings.StoreRetention,
 			Progress: func(p store.Progress) {
 				logger.Info("updating the database", "step", p.Label, "done", p.Done, "of", p.Total)
+				if p.Done < p.Total {
+					status(fmt.Sprintf("Updating the database: %s (%d of %d)", p.Label, p.Done+1, p.Total))
+				}
 				o.mu.Lock()
 				defer o.mu.Unlock()
 				o.progress.Label, o.progress.Done, o.progress.Total = p.Label, p.Done, p.Total

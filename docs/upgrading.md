@@ -14,7 +14,7 @@ On a machine set up with the install script, the banner has an **Install** butto
 
 The page shows each step: the download, the backup, the install and the restart. Some releases change how Bield stores its history, and then the first start converts what you have. That takes seconds for most people, and a few minutes with hundreds of machines and months of history. Meanwhile, Bield's address says how far it is, and the page goes back to normal when it's done. Agents try again until then, so their machines have a short gap in their history.
 
-If the new version doesn't start, the install script puts the old one back by itself, with the database it had, and the banner says why. If something else goes wrong, or you don't like the new version, see [Going back](#going-back). The service's log has the details:
+If the new version doesn't start, or doesn't answer within five minutes, the install script puts the old one back by itself, with the database it had, and the banner says why. If something else goes wrong, or you don't like the new version, see [Going back](#going-back). The service's log has the details:
 
 ```sh
 journalctl -u bield-upgrade -n 50
@@ -57,7 +57,7 @@ sudo -u bield env BIELD_DATA_DIR=/var/lib/bield bield backup /var/lib/bield/back
 docker compose exec bield bield backup - > bield-backup.tar.gz                                                # Docker
 ```
 
-To back up on a schedule, put the first command in a cron job or a systemd timer, and delete old files yourself. The install script saves one before every upgrade in `/var/lib/bield/backups`, and keeps the newest five.
+To back up on a schedule, put the first command in a cron job or a systemd timer, and delete old files yourself. The install script saves one before every upgrade in `/var/lib/bield/backups`, and keeps the newest five, and the one that [going back](#going-back) needs.
 
 ## Restoring
 
