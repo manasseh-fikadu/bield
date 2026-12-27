@@ -152,7 +152,7 @@ They're in the database as text, and the database file is readable only by Bield
 
 ### How much does it cost to run?
 
-With 12 devices it uses about 0.4% of a core and 59 MB of memory. With 200 devices and 90 days of history, about 3% of a core and 129 MB, and a database of 505 MB. The numbers are from a small VPS. See [the benchmark](benchmark.md).
+With 12 devices it uses about 0.4% of a core and 59 MB of memory. With 200 devices and 90 days of history, about 3% of a core and 129 MB, and a database of 506 MB. The numbers are from a small VPS. See [the benchmark](benchmark.md).
 
 ## Alerts and notifications
 

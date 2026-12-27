@@ -61,7 +61,7 @@ The numbers below are from a VPS with 4 slow virtual CPUs (2.0 GHz, about 3.6 ti
 
 ## What it found
 
-With 200 devices and 90 days of history, a demo's database is 505 MB, and 193 MB with 7 days. Without the buckets, 90 days of raw samples would be 52 million rows of metrics, and that many for a query to read through.
+With 200 devices and 90 days of history, a demo's database is 506 MB, and 193 MB with 7 days. Without the buckets, 90 days of raw samples would be 52 million rows of metrics, and that many for a query to read through.
 
 | | 12 devices, 7 days | 200 devices, 7 days | 200 devices, 90 days |
 | --- | --- | --- | --- |
