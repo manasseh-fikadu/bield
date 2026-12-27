@@ -254,16 +254,17 @@ $ids = foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.Se
 	if out = run(hub.URL + "/install"); last() != agent.Version+" after 1.2.3" {
 		t.Errorf("after an update, the agent reports %s, want %s after 1.2.3; the command said:\n%s", last(), agent.Version, out)
 	}
-	if out = run(hub.URL + "/rollback"); last() != "1.2.3 after " || !strings.Contains(out, "The agent is back on version 1.2.3.") {
+	if out = run(hub.URL + "/rollback"); !strings.HasPrefix(last(), "1.2.3 after ") || !strings.Contains(out, "The agent is back on version 1.2.3.") {
 		t.Errorf("after going back, the agent reports %s, want 1.2.3; the command said:\n%s", last(), out)
 	}
+	// The scheduled task goes on with it, and there's nothing left to go back to.
 	_, before, _ := counts()
 	for deadline = time.Now().Add(90 * time.Second); ; time.Sleep(time.Second) {
-		if _, b, _ := counts(); b > before {
+		if _, b, _ := counts(); b > before && last() == "1.2.3 after " {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the scheduled task sent no heartbeat in the 90 seconds after going back")
+			t.Fatalf("90 seconds after going back, the scheduled task's last heartbeat is %q, want 1.2.3 and no earlier version", last())
 		}
 	}
 
