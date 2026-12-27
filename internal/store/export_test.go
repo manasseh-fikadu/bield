@@ -33,7 +33,7 @@ func (s *Store) ApplyFrom(ctx context.Context, files fs.FS, from int) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.upgrade(ctx, migrations[from:])
+	_, err = s.upgrade(ctx, migrations[from:], func(string) {})
 	return err
 }
 

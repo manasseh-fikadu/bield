@@ -1,17 +1,20 @@
 <script lang="ts">
+	import type { ComponentProps } from 'svelte';
 	import Inbox from '@lucide/svelte/icons/inbox';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { mutate } from '#lib/api/client.js';
-	import type { HubUpdate, Thread } from '#lib/api/types.js';
+	import type { HubPrevious, HubUpdate, HubUpgrade, Thread } from '#lib/api/types.js';
 	import AreaChart from '#lib/charts/AreaChart.svelte';
 	import Sparkline from '#lib/charts/Sparkline.svelte';
 	import UptimeBars from '#lib/charts/UptimeBars.svelte';
 	import type { Point } from '#lib/charts/path.js';
 	import { uptimeBars } from '#lib/checks.js';
+	import GoBack from '#lib/shell/GoBack.svelte';
 	import UpdateBanner from '#lib/shell/UpdateBanner.svelte';
+	import UpgradeProgress from '#lib/shell/UpgradeProgress.svelte';
 	import ThreadRow from '#lib/threads/ThreadRow.svelte';
 	import type { Status, Tone } from '#lib/status.js';
 	import { toast } from '#lib/toast.svelte.js';
@@ -74,23 +77,61 @@
 		24
 	);
 
+	const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
 	const release: HubUpdate = {
 		version: 'v0.10.0',
 		url: 'https://github.com/manasseh-fikadu/bield/releases/tag/v0.10.0',
 		install: 'service'
 	};
-	const upgradeAt = new Date(now - 60_000).toISOString();
-	const updates: HubUpdate[] = [
-		release,
-		{ ...release, install: 'docker' },
-		{ ...release, install: 'manual' },
-		{ ...release, requestedAt: upgradeAt },
-		{ ...release, requestedAt: upgradeAt, failed: true }
+	const upgrade: HubUpgrade = {
+		from: 'v0.9.0',
+		to: 'v0.10.0',
+		step: 'backup',
+		startedAt: minutesAgo(1),
+		updatedAt: minutesAgo(1)
+	};
+	const previous: HubPrevious = {
+		version: 'v0.9.0',
+		upgradedAt: minutesAgo(180),
+		losesData: true
+	};
+	const error = 'open /var/lib/bield/bield.db: migration 0033_smaller_metrics.sql: disk I/O error';
+	// Each upgrade starts at another time, so hiding one leaves the others.
+	const hubs: ComponentProps<typeof UpdateBanner>['hub'][] = [
+		{ version: 'v0.9.0', update: release },
+		{ version: 'v0.9.0', update: { ...release, install: 'docker' } },
+		{ version: 'v0.9.0', update: { ...release, install: 'manual' } },
+		{ version: 'v0.9.0', update: release, upgrade },
+		{
+			version: 'v0.10.0',
+			upgrade: { ...upgrade, step: 'done', startedAt: minutesAgo(181) },
+			previous
+		},
+		{
+			version: 'v0.9.0',
+			update: release,
+			upgrade: { ...upgrade, step: 'failed', startedAt: minutesAgo(20), error: 'no space left' }
+		},
+		{
+			version: 'v0.9.0',
+			update: release,
+			upgrade: { ...upgrade, step: 'reverted', startedAt: minutesAgo(30), error }
+		},
+		{
+			version: 'v0.9.0',
+			upgrade: {
+				...upgrade,
+				rollback: true,
+				from: 'v0.10.0',
+				to: 'v0.9.0',
+				step: 'done',
+				startedAt: minutesAgo(40)
+			}
+		}
 	];
 
 	// Threads in each state: one quiet for a quarter of an hour, one as a
 	// viewer sees it, and one whose machine stopped reporting.
-	const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString();
 	const thread: Thread = {
 		deviceId: 'd1',
 		id: '7c1a3f20-5b8e-4d21',
@@ -399,14 +440,31 @@
 	</Card>
 
 	<Card
-		title="Update banner"
-		description="A newer release for each way Bield is installed, then an upgrade under way and one that didn't finish. Hiding one hides the first three here until local storage is cleared."
+		title="Upgrading Bield"
+		description="A newer release for each way Bield is installed, an upgrade under way, the ways it can end, and what shows while Bield restarts and updates its database. Hiding one hides it until local storage is cleared."
 		class="xl:col-span-2"
 	>
 		<div class="space-y-3 p-4">
-			{#each updates as update, i (i)}
-				<UpdateBanner {update} current="v0.9.0" />
+			{#each hubs as hub, i (i)}
+				<UpdateBanner {hub} admin connected />
 			{/each}
+			<UpgradeProgress
+				upgrade={{ ...upgrade, step: 'start' }}
+				connected={false}
+				startup={{
+					label: 'Converting the history of metrics',
+					done: 2,
+					total: 5,
+					startedAt: minutesAgo(1)
+				}}
+			/>
+			<UpgradeProgress
+				upgrade={{ ...upgrade, rollback: true, from: 'v0.10.0', to: 'v0.9.0', step: 'install' }}
+				connected={false}
+				startup={null}
+			/>
+			<GoBack {previous} current="v0.10.0" />
+			<GoBack previous={{ ...previous, losesData: false }} current="v0.10.0" />
 		</div>
 	</Card>
 

@@ -358,9 +358,11 @@ func (h *handler) routes(rt *router) {
 	rt.forAdminsInPerson("POST /api/tokens", h.newToken)
 	rt.forAdminsInPerson("DELETE /api/tokens/{id}", h.revokeToken)
 
-	// install.sh's upgrade service installs the latest release as root, and
-	// restarts Bield. It takes nothing from the request.
+	// install.sh's services install the latest release, or the version from
+	// before the last upgrade, as root, and restart Bield. They take nothing
+	// from the request.
 	rt.write("POST /api/upgrade", h.upgrade)
+	rt.write("POST /api/rollback", h.rollback)
 	// It asks GitHub at most once a minute, whoever clicks.
 	rt.write("POST /api/update-check", h.checkUpdates)
 

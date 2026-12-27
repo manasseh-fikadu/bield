@@ -66,6 +66,7 @@ Commands that talk to a running Bield:
   settings                              show Bield's settings and what they are by default (admins)
   settings set <name=value>...          change settings; only the ones you name change (admins)
   upgrade                               install the newer release of Bield that's out (admins)
+  rollback                              go back to the version of Bield from before the last upgrade (admins)
   access                                show who has a role in Bield, and who else can view it (admins)
   access set <login> <admin|viewer>     give a login on the tailnet a role (admins)
   access remove <login>                 take a login's role away (admins)

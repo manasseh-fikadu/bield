@@ -306,6 +306,12 @@ func (c *Client) Upgrade(ctx context.Context) (u api.HubUpdate, err error) {
 	return u, c.do(ctx, http.MethodPost, "/api/upgrade", nil, nil, &u)
 }
 
+// Rollback asks Bield to go back to the version from before its last upgrade,
+// with the bield-rollback service install.sh sets up. Bield restarts.
+func (c *Client) Rollback(ctx context.Context) (u api.HubUpgrade, err error) {
+	return u, c.do(ctx, http.MethodPost, "/api/rollback", nil, nil, &u)
+}
+
 // WatchAllCoding turns watching the AI tools on for every machine that has an
 // agent, or off for every machine that's watched, and says how many machines
 // it changed.

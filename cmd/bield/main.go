@@ -24,6 +24,7 @@ Commands that run Bield:
   serve        Run the Bield hub
   admin        Add or list Bield's admins
   backup       Save a copy of Bield's data
+  schema       Print the version of the database
   healthcheck  Check that a running Bield answers (for Docker)
   version      Print the version
 
@@ -71,6 +72,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return admin(ctx, args[1:], stdout, stderr)
 	case "backup":
 		return backup(ctx, args[1:], stdout, stderr)
+	case "schema":
+		return schema(ctx, args[1:], stdout, stderr)
 	case "healthcheck":
 		return healthcheck(ctx, args[1:], stdout, stderr)
 	case "version":

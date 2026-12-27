@@ -172,7 +172,7 @@ Acknowledging an alert is for that alert. If the problem goes away and returns a
 
 ### How do I upgrade, and can I go back?
 
-Run the install command again, or pull the new image. Bield saves a backup first and migrates the database when it starts. Going back needs the older binary and the backup from before the upgrade. See [Upgrading, backups and rolling back](upgrading.md).
+Run the install command again, or pull the new image. Bield saves a backup first and migrates the database when it starts. If the new version doesn't start, the install script puts the old one back, and Settings has a button to go back to it. In Docker, going back needs the older image and the backup from before the upgrade. See [Upgrading, backups and rolling back](upgrading.md).
 
 ### Bield says "the database was written by a newer version".
 

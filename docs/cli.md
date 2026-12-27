@@ -68,6 +68,7 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield enroll` | Make an install command for the [agent](agent.md) | admin |
 | `bield settings`, `settings set <name=value>...` | Show or change [the settings](settings.md) | admin |
 | `bield upgrade` | Install the newer release of Bield that's out, on a machine [install.sh](upgrading.md#from-bield) set up. Bield restarts, so it needs `--yes` | admin |
+| `bield rollback` | Go back to the version from [before the last upgrade](upgrading.md#going-back). If the upgrade changed the database, the one from before comes back too, so it needs `--yes` | admin |
 | `bield access`, `access set`, `remove`, `who-can-view` | Who has a role in Bield | admin |
 | `bield tokens`, `tokens create <name>`, `tokens revoke <token>` | List, make and revoke [API tokens](#api-tokens) | admin, in person |
 

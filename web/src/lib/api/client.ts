@@ -39,6 +39,7 @@ import type {
 	Health,
 	HealthHistory,
 	HubUpdate,
+	HubUpgrade,
 	InstalledServices,
 	Me,
 	NewAPIToken,
@@ -53,6 +54,7 @@ import type {
 	SettingsView,
 	SetSSH,
 	SSHSetup,
+	Startup,
 	TerminalSessions,
 	UpdateCheck,
 	UsageHistory,
@@ -536,6 +538,26 @@ export function changeSettings(change: ChangeSettings, success = 'Saved'): Promi
  */
 export function upgrade(): Promise<HubUpdate> {
 	return mutate('POST', 'upgrade');
+}
+
+/**
+ * Asks install.sh's rollback service to put back the version of Bield from
+ * before the last upgrade, and the database from then if it has to. The
+ * stream drops and comes back on that version. Admins only.
+ */
+export function rollback(): Promise<HubUpgrade> {
+	return mutate('POST', 'rollback');
+}
+
+/** How far Bield is with updating its database after an upgrade, or null if it isn't. */
+export async function getStartup(): Promise<Startup | null> {
+	try {
+		const res = await fetch('/api/startup', { signal: AbortSignal.timeout(5000) });
+		return res.ok ? await res.json() : null;
+	} catch {
+		// Bield is restarting, and nothing listens.
+		return null;
+	}
 }
 
 /**

@@ -258,7 +258,35 @@ func runStatus(c *Call) error {
 			}
 			v.Field("Update", u.Version+" is out: "+how)
 		}
+		if u := snap.Hub.Upgrade; u != nil {
+			v.Field("Upgrade", describeUpgrade(u))
+		}
+		if p := snap.Hub.Previous; p != nil && me.Role == api.RoleAdmin {
+			loses := ", and nothing is lost"
+			if p.LosesData {
+				loses = ", without what Bield recorded since " + clock(p.UpgradedAt)
+			}
+			v.Field("Go back", "bield rollback --yes goes back to "+p.Version+loses)
+		}
 	})
+}
+
+// describeUpgrade says how the last change of Bield's version went.
+func describeUpgrade(u *api.HubUpgrade) string {
+	why := ""
+	if u.Error != "" {
+		why = ": " + u.Error
+	}
+	switch u.Step {
+	case api.UpgradeStepDone:
+		return fmt.Sprintf("from %s to %s at %s", u.From, u.To, clock(u.UpdatedAt))
+	case api.UpgradeStepFailed:
+		return fmt.Sprintf("to %s didn't work, and %s still runs%s", u.To, u.From, why)
+	case api.UpgradeStepReverted:
+		return fmt.Sprintf("%s didn't start, so %s is back%s", u.To, u.From, why)
+	default:
+		return fmt.Sprintf("from %s to %s is under way (%s)", u.From, u.To, u.Step)
+	}
 }
 
 // isNotFound reports whether err says there's no such thing.

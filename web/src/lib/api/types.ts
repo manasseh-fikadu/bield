@@ -976,6 +976,108 @@ export interface Hub {
    * found one. It's nil if admins turned the check off.
    */
   update?: HubUpdate;
+  /**
+   * Upgrade is how the last change of Bield's version went, or how far it
+   * is. It's nil a week after, and if install.sh didn't make it.
+   */
+  upgrade?: HubUpgrade;
+  /**
+   * Previous is the version an admin can go back to with POST
+   * /api/rollback, nil if there's none.
+   */
+  previous?: HubPrevious;
+}
+/**
+ * HubUpgrade is an upgrade of Bield, or going back to the version before.
+ */
+export interface HubUpgrade {
+  /**
+   * Rollback says it goes back to the version before.
+   */
+  rollback?: boolean;
+  /**
+   * From and To are versions, such as v0.13.0.
+   */
+  from: string;
+  to: string;
+  /**
+   * Step is what it does now, or how it ended.
+   */
+  step: UpgradeStep;
+  /**
+   * Error is why it failed, or why From is back.
+   */
+  error?: string;
+  /**
+   * StartedAt is when it began, and UpdatedAt when it got to Step.
+   */
+  startedAt: string /* RFC 3339 */;
+  updatedAt: string /* RFC 3339 */;
+}
+/**
+ * UpgradeStep is a step of an upgrade.
+ */
+/**
+ * UpgradeStepRequested means the service on Bield's machine hasn't
+ * started yet.
+ */
+export const UpgradeStepRequested = "requested";
+export const UpgradeStepDownload = "download";
+export const UpgradeStepBackup = "backup";
+export const UpgradeStepInstall = "install";
+/**
+ * UpgradeStepStart is Bield starting. While it updates its database, it
+ * answers GET /api/startup and nothing else.
+ */
+export const UpgradeStepStart = "start";
+export const UpgradeStepDone = "done";
+/**
+ * UpgradeStepFailed means it stopped, and From still runs.
+ */
+export const UpgradeStepFailed = "failed";
+/**
+ * UpgradeStepReverted means To didn't start, so From was put back.
+ */
+export const UpgradeStepReverted = "reverted";
+/**
+ * The steps of an upgrade, in order, and then the ways it ends. Going back
+ * skips the download and the backup.
+ */
+export type UpgradeStep = typeof UpgradeStepRequested | typeof UpgradeStepDownload | typeof UpgradeStepBackup | typeof UpgradeStepInstall | typeof UpgradeStepStart | typeof UpgradeStepDone | typeof UpgradeStepFailed | typeof UpgradeStepReverted;
+/**
+ * HubPrevious is the version of Bield from before the last upgrade.
+ */
+export interface HubPrevious {
+  version: string;
+  /**
+   * UpgradedAt is when the upgrade replaced it.
+   */
+  upgradedAt: string /* RFC 3339 */;
+  /**
+   * LosesData says that going back also puts back the database from then,
+   * so what Bield recorded and what people changed since is gone.
+   */
+  losesData?: boolean;
+}
+/**
+ * Startup answers GET /api/startup while Bield updates its database after an
+ * upgrade. Bield doesn't know who's asking yet, so it says nothing else.
+ */
+export interface Startup {
+  /**
+   * Label says what Bield does now, such as "Saving a copy of the
+   * database".
+   */
+  label: string;
+  /**
+   * Done is how many of the Total parts of the work are finished.
+   */
+  done: number /* int */;
+  total: number /* int */;
+  /**
+   * StartedAt is when Bield began.
+   */
+  startedAt: string /* RFC 3339 */;
 }
 /**
  * HubUpdate is a newer release of Bield than the one running.

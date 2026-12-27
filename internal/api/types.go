@@ -682,6 +682,73 @@ type Hub struct {
 	// Update is a newer release of Bield than the one running, if Bield
 	// found one. It's nil if admins turned the check off.
 	Update *HubUpdate `json:"update,omitempty"`
+	// Upgrade is how the last change of Bield's version went, or how far it
+	// is. It's nil a week after, and if install.sh didn't make it.
+	Upgrade *HubUpgrade `json:"upgrade,omitempty"`
+	// Previous is the version an admin can go back to with POST
+	// /api/rollback, nil if there's none.
+	Previous *HubPrevious `json:"previous,omitempty"`
+}
+
+// HubUpgrade is an upgrade of Bield, or going back to the version before.
+type HubUpgrade struct {
+	// Rollback says it goes back to the version before.
+	Rollback bool `json:"rollback,omitempty"`
+	// From and To are versions, such as v0.13.0.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Step is what it does now, or how it ended.
+	Step UpgradeStep `json:"step"`
+	// Error is why it failed, or why From is back.
+	Error string `json:"error,omitempty" bield:"secret"`
+	// StartedAt is when it began, and UpdatedAt when it got to Step.
+	StartedAt time.Time `json:"startedAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// UpgradeStep is a step of an upgrade.
+type UpgradeStep string
+
+// The steps of an upgrade, in order, and then the ways it ends. Going back
+// skips the download and the backup.
+const (
+	// UpgradeStepRequested means the service on Bield's machine hasn't
+	// started yet.
+	UpgradeStepRequested UpgradeStep = "requested"
+	UpgradeStepDownload  UpgradeStep = "download"
+	UpgradeStepBackup    UpgradeStep = "backup"
+	UpgradeStepInstall   UpgradeStep = "install"
+	// UpgradeStepStart is Bield starting. While it updates its database, it
+	// answers GET /api/startup and nothing else.
+	UpgradeStepStart UpgradeStep = "start"
+	UpgradeStepDone  UpgradeStep = "done"
+	// UpgradeStepFailed means it stopped, and From still runs.
+	UpgradeStepFailed UpgradeStep = "failed"
+	// UpgradeStepReverted means To didn't start, so From was put back.
+	UpgradeStepReverted UpgradeStep = "reverted"
+)
+
+// HubPrevious is the version of Bield from before the last upgrade.
+type HubPrevious struct {
+	Version string `json:"version"`
+	// UpgradedAt is when the upgrade replaced it.
+	UpgradedAt time.Time `json:"upgradedAt"`
+	// LosesData says that going back also puts back the database from then,
+	// so what Bield recorded and what people changed since is gone.
+	LosesData bool `json:"losesData,omitempty"`
+}
+
+// Startup answers GET /api/startup while Bield updates its database after an
+// upgrade. Bield doesn't know who's asking yet, so it says nothing else.
+type Startup struct {
+	// Label says what Bield does now, such as "Saving a copy of the
+	// database".
+	Label string `json:"label"`
+	// Done is how many of the Total parts of the work are finished.
+	Done  int `json:"done"`
+	Total int `json:"total"`
+	// StartedAt is when Bield began.
+	StartedAt time.Time `json:"startedAt"`
 }
 
 // HubUpdate is a newer release of Bield than the one running.

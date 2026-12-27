@@ -116,9 +116,9 @@ It needs `nvidia-smi`, which comes with Nvidia's driver. If you install the driv
 [Uninstalling Bield](uninstalling.md) covers every way of running it, and what Bield leaves on your tailnet and your other machines. For the install script:
 
 ```sh
-sudo systemctl disable --now bield bield-upgrade.path
-sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-upgrade.{path,service} /usr/local/bin/bield
-sudo rm -rf /usr/local/lib/bield /etc/systemd/system/bield.service.d
+sudo systemctl disable --now bield bield-upgrade.path bield-rollback.path
+sudo rm -f /etc/systemd/system/bield.service /etc/systemd/system/bield-{upgrade,rollback}.{path,service} /usr/local/bin/bield
+sudo rm -rf /usr/local/lib/bield /var/lib/bield-upgrade /etc/systemd/system/bield.service.d
 sudo systemctl daemon-reload
 ```
 

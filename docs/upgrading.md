@@ -10,23 +10,25 @@ Bield asks GitHub every 6 hours which release is the latest, the first time a mi
 
 To look right away, an admin clicks **Check for updates** under that switch, in Settings, General, next to the version Bield runs. It says which release is the latest and when Bield asked, and the banner shows a newer one at once. Bield asks GitHub at most once a minute, so a click inside that minute shows the last answer. With **Check for new releases** off, or on a build that isn't a release, such as one built from source, it says so and doesn't ask. Save a change to the switch before you click.
 
-On a machine set up with the install script, the banner has an **Install** button, and `bield upgrade --yes` does the same. Bield can't replace itself: it runs as the `bield` user, which can't write to `/usr/local/bin` or restart services. So the install script also sets up `bield-upgrade`, a service that runs as root. When an admin asks, Bield creates an empty file, `upgrade-requested`, in its data directory. `bield-upgrade.path` sees it and starts `bield-upgrade.service`, which deletes it and runs the copy of the install script that came with the installed release, in `/usr/local/lib/bield`. That saves a backup, installs the latest release after checking it against its checksum, and restarts Bield, which takes about a minute. The page reconnects by itself. The request carries nothing, so all Bield can ask for is the latest release, the same one the install command would pick.
+On a machine set up with the install script, the banner has an **Install** button, and `bield upgrade --yes` does the same. Bield can't replace itself: it runs as the `bield` user, which can't write to `/usr/local/bin` or restart services. So the install script also sets up `bield-upgrade`, a service that runs as root. When an admin asks, Bield creates an empty file, `upgrade-requested`, in its data directory. `bield-upgrade.path` sees it and starts `bield-upgrade.service`, which deletes it and runs the copy of the install script that came with the installed release, in `/usr/local/lib/bield`. That saves a backup, installs the latest release after checking it against its checksum, and restarts Bield, which takes about a minute. The request carries nothing, so all Bield can ask for is the latest release, the same one the install command would pick.
 
-If Bield is still on the old version ten minutes later, the banner says the upgrade didn't finish, and the service's log says why:
+The page shows each step: the download, the backup, the install and the restart. Some releases change how Bield stores its history, and then the first start converts what you have. That takes seconds for most people, and a few minutes with hundreds of machines and months of history. Meanwhile, Bield's address says how far it is, and the page goes back to normal when it's done. Agents try again until then, so their machines have a short gap in their history.
+
+If the new version doesn't start, the install script puts the old one back by itself, with the database it had, and the banner says why. If something else goes wrong, or you don't like the new version, see [Going back](#going-back). The service's log has the details:
 
 ```sh
 journalctl -u bield-upgrade -n 50
 ```
 
-The install script sets this up from v0.9.1, so a machine on an older version needs the install command once more. Bield in Docker or from the release archive shows the banner, with the steps below instead of the button.
+The install script sets this up from v0.9.1, so a machine on an older version needs the install command once more. An upgrade runs the script of the version it starts from, so the steps, and the way back, are there from the first upgrade after the release that added them. Bield in Docker or from the release archive shows the banner, with the steps below instead of the button.
 
 ### By hand
 
-- **Install script:** run the install command again. It saves a backup before it changes anything, replaces the binary and restarts the service. `BIELD_VERSION=v0.2.0` picks a release, and the latest is the default. If that version is already running, it does nothing.
+- **Install script:** run the install command again. It saves a backup before it changes anything, replaces the binary, restarts the service and waits until Bield has started. If it doesn't, the old version comes back. The script stops before it changes anything if the disk is too full: an upgrade that changes the database needs three times its size for a while. `BIELD_VERSION=v0.2.0` picks a release, and the latest is the default. If that version is already running, it does nothing.
 - **Docker:** `docker compose pull && docker compose up -d`, after you [save a backup](#backing-up).
 - **Release archive:** stop Bield, replace the binary with the new one, and start it.
 
-When the new version starts, it applies the database changes it brings, which are numbered files that run in a single transaction, so a failed upgrade leaves the database as it was. Before it does, it copies the database to `bield.db.bak` in the data directory. Each upgrade that changes the database replaces that copy, and one that doesn't leaves it alone, so for a backup you can count on, use `bield backup`.
+When the new version starts, it applies the database changes it brings, which are numbered files that run in a single transaction, so a failed upgrade leaves the database as it was. Its address shows how far it is, in Docker too. Before it does, it copies the database to `bield.db.bak` in the data directory. Each upgrade that changes the database replaces that copy, and one that doesn't leaves it alone, so for a backup you can count on, use `bield backup`.
 
 Bield used to keep every sample of a device's metrics and pings for as long as the history setting said, a week by default. Now it keeps the samples of the last 48 hours, and averages of 5 minutes and of an hour for the rest, up to 90 days. The first start of a version that does this folds the old samples into averages, which takes seconds, and deletes the ones older than 48 hours. Charts of a day or more are made of the averages from then on.
 
@@ -91,11 +93,26 @@ In Docker, [save a backup](#backing-up), and then set the image to `ghcr.io/mana
 
 Bield offers the full release as an update once it's out. To go back to the version you had, see [Rolling back](#rolling-back). [Tell us](https://github.com/manasseh-fikadu/bield/issues/new/choose) if something doesn't work.
 
+## Going back
+
+On a machine set up with the install script, the version from before the last upgrade stays there, so you can go back to it. After an upgrade, admins see a banner with **Go back to** that version for a week, and it stays in [Settings](settings.md#general), General, until the next upgrade. `bield rollback --yes` does the same, and so does this on Bield's machine, if its page doesn't open:
+
+```sh
+sudo bash /usr/local/lib/bield/install.sh --rollback
+```
+
+- If the upgrade didn't change the database, you lose nothing.
+- If it did, the old version can't read it, so the database from before the upgrade comes back too. What Bield recorded and what you changed since then is gone from the dashboard: history, alerts, settings, checks, access and tokens. The dialog says so before you confirm. The newer database moves to `/var/lib/bield/backups/undone-<time>`, and stays there until the next time you go back.
+
+You can go back one version, once. Bield offers the newer release again after that. Like the **Install** button, the request carries nothing: a service that runs as root, `bield-rollback`, puts back the binary that the install script kept in `/var/lib/bield-upgrade`, where Bield can't write. Its log is in `journalctl -u bield-rollback`.
+
+To go back further, or in Docker, do it by hand, as follows.
+
 ## Rolling back
 
-Going back to an older version takes two things, since the older Bield can't read a database that a newer one has changed: the older binary, and a copy of the database from before the upgrade. Anything Bield recorded after the upgrade is lost with it: the history, the alerts and any changes in the activity log.
+Going back to an older version by hand takes two things, since the older Bield can't read a database that a newer one has changed: the older binary, and a copy of the database from before the upgrade. Anything Bield recorded after the upgrade is lost with it: the history, the alerts and any changes in the activity log.
 
-The install script saved the copy before the upgrade, in `/var/lib/bield/backups/bield-before-<new version>-<time>.tar.gz`. Put its database back, and install the old version:
+The install script saves a copy before each upgrade, in `/var/lib/bield/backups/bield-before-<new version>-<time>.tar.gz`. Put its database back, and install the old version:
 
 ```sh
 sudo systemctl stop bield
