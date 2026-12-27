@@ -305,7 +305,7 @@ if [ $# -ge 2 ] && [ "$1" -gt 0 ] 2>/dev/null && [ "$2" -gt 0 ] 2>/dev/null; the
 	if [ -z "$size" ] && command -v xwininfo >/dev/null 2>&1; then
 		size=$(xrun xwininfo -root 2>/dev/null | awk '$1 == "Width:" { w = $2 } $1 == "Height:" { h = $2 } END { if (w && h) print w "x" h }')
 	fi
-	scale=$(echo "$size" | awk -F x -v w="$1" -v h="$2" '$1 > 0 && $2 > 0 {
+	scale=$(echo "$size" | LC_ALL=C awk -F x -v w="$1" -v h="$2" '$1 > 0 && $2 > 0 {
 		f = w / $1
 		if (h / $2 < f) f = h / $2
 		if (f < 0.25) f = 0.25
