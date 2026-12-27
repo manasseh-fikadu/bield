@@ -386,6 +386,7 @@ test('an admin picks the machines whose agents to update, and sees how far it is
 		return now ? route.fulfill({ json: now }) : route.fulfill({ status: 204 });
 	});
 
+	await page.clock.install();
 	await visit(page, '/devices/agents');
 	const main = page.getByRole('main');
 	await main.getByRole('button', { name: 'Update all 2' }).click();
@@ -404,6 +405,11 @@ test('an admin picks the machines whose agents to update, and sees how far it is
 	await expect(progress.getByText('Now v1.9.1')).toBeVisible();
 	await progress.getByRole('button', { name: 'Hide' }).click();
 	await expect(progress).toHaveCount(0);
+
+	// One that starts from the command line or another browser shows up too.
+	now = rollout('running', true);
+	await page.clock.fastForward(15_000);
+	await expect(progress.getByText('Updating agents: 0 of 1 done')).toBeVisible();
 });
 
 test('the threads page counts its rows, and searches and filters them in the URL', async ({

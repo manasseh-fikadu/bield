@@ -88,7 +88,8 @@
 		}
 	}
 
-	const every = $derived(!rollout ? 0 : rollout.running ? 1500 : waits(rollout) ? 15_000 : 0);
+	/** Also without one, since it can start from the command line or another browser. */
+	const every = $derived(rollout?.running ? 1500 : 15_000);
 
 	$effect(() => {
 		if (given) {
@@ -106,10 +107,7 @@
 					// Bield may be restarting. The next round asks again.
 				}
 			);
-		if (!every) {
-			void load();
-			return () => (stopped = true);
-		}
+		void load();
 		const timer = setInterval(load, every);
 		return () => {
 			stopped = true;
