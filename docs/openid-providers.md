@@ -45,6 +45,8 @@ identity_providers:
 
 The claims policy matters. Since version 4.39, Authelia leaves the name, email address and groups out of the ID token, which is where Bield reads them. Then restart Authelia.
 
+`two_factor` asks for a second factor before anyone gets to Bield. Authelia tells people who haven't set one up to register a device first. Use `one_factor` if a password is enough.
+
 ### Set up Bield for Authelia
 
 ```sh
@@ -130,6 +132,15 @@ Without groups, you can list people by their subject ID, in `BIELD_OIDC_ADMIN_SU
 An Authelia subject ID is in Authelia's database, so people get new ones if you start over with an empty one.
 
 An admin's [API tokens](cli.md#api-tokens) keep working after they lose their role, so revoke those too.
+
+## MCP over HTTP
+
+> [!NOTE]
+> [MCP over HTTP](mcp.md#streamable-http) hasn't been tested with Authelia or authentik yet. The settings on this page are for signing in to the dashboard.
+
+It's off unless you set `BIELD_MCP_ENABLED=true`, and it asks more of the provider: a separate client for each MCP client, and access tokens that are signed JWTs made for Bield's `/mcp` address, with the `bield:read` scope and the person's groups. The provider has to be able to issue those.
+
+`bield mcp`, which runs next to the agent, doesn't use the provider. With `BIELD_AUTH_MODE=oidc`, give it an [API token](cli.md#api-tokens) made in Bield's settings.
 
 ## When something goes wrong
 
