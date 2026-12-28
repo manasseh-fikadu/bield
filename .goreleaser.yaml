@@ -101,32 +101,33 @@ release:
     {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale, Headscale or NetBird network and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your network is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release runs Bield on a NetBird network, starts and stops model runners, and lets Codex and Claude Code use the models on your machines.
+    This release watches the hardware of your machines, from every disk to GPUs and RAID, and lets you update many agents at once and go back if an upgrade goes wrong.
 
-    - **NetBird**, on NetBird Cloud or your own server. Bield uses the NetBird on its machine and an access token that can only read. It shows each device with its groups and whether the connection is direct or relayed, and people sign in as who they are in NetBird. See [Bield and NetBird](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/netbird.md).
-    - **Start and stop model runners** that are a systemd service or a Docker container, on the Inference page, with `bield inference start` and `stop`, or over MCP with `--allow-changes`. Thanks to @Epic-Drytu for the commands and the MCP tools. See [Starting and stopping a runner](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#starting-and-stopping-a-runner).
-    - **Codex and Claude Code on your own models.** Bield's `/v1` now has OpenAI's Responses API and Anthropic's Messages API, for runners that have them, such as Ollama, vLLM and llama.cpp's server. See [Codex and Claude Code](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#codex-and-claude-code).
-    - **Runners on an unusual port** are found once an admin adds the port to the machine. See [A runner on another port](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/inference.md#a-runner-on-another-port).
-    - **Disk, load, temperature and battery charts** in a machine's history, as far back as Bield has kept it.
-    - **Hide the features you don't use**, such as Docker, Terminal or VS Code, for everyone. Thanks to @wubeZ. See [Features](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/settings.md#features).
-    - **Guides for opening Bield from outside your network** through [Cloudflare Tunnel](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/cloudflare-tunnel.md) or [Pangolin](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/pangolin.md), and for [signing in with Tinyauth](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/tinyauth.md).
-    - **ZFS's cache no longer counts as used memory** on Linux, so a healthy machine doesn't raise a memory alert. Thanks to @JayChauhan2.
-    - **Behind a proxy**, an upload that the proxy refuses says so and no longer hangs, and the `bield` command says when the proxy answered in Bield's place.
-    - **The map in Home Assistant**: the guide says how to let its links open. Thanks to @jeevanparajuli856.
-    - **A Mac's desktop** opens when you use Bield over plain HTTP. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
+    - **Every disk of a machine**, such as `/data` or `D:`, with its own chart and alert, and what the machine reads from and writes to each drive. See [Which disks](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#which-disks).
+    - **Temperatures, fans and GPUs** of Linux machines, with their history. The Inference page shows how busy the GPUs of a machine with a model runner are, and how much of their memory is free. See [Temperatures and fans](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#temperatures-and-fans) and [GPUs](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#gpus).
+    - **Alerts for RAID, ZFS and drive health** on Linux, when an array or pool loses a drive, or a drive expects to fail, can't read some of its sectors or is worn out. Drive health needs a command run once on each machine. See [RAID and ZFS](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#raid-and-zfs) and [Drive health](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#drive-health).
+    - **Update all agents**, or the ones you pick, on the machines Bield has SSH access to. One goes first, and the others follow if it works. Agents can go back to the version before, and do so by themselves if the new one can't report. See [Updating many agents](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#updating-many-agents).
+    - **Go back from an upgrade** in Settings or with `bield rollback`, and see how far an upgrade is if it has to convert the database. If a new version doesn't start, the install script puts the old one back. An upgrade runs the script of the version it starts from, so this is there from the upgrade after this one. See [Going back](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#going-back).
+    - **Pages that are easier to read.** A machine's charts have numbers on their axes and show the same time together, and the Overview, Checks, Activity, Docker and Alerts pages say more at a glance. You can acknowledge every alert at once, and the Terminal page lists the sessions that are still running.
+    - **Authelia and authentik** have [a guide](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/openid-providers.md), and MCP over HTTP works with both. Bield can ask an OpenID Connect provider for more scopes, and someone who signs in without a role sees the ID to send to an admin. Thanks to @jeevanparajuli856 for those two.
+    - **Docker over Tailscale SSH** works, and Bield says why when it can't use a machine's Docker.
+    - **A Linux machine's desktop** opens when its language writes decimals with a comma. Thanks to @TejasLamba2006. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
 
-    Bield adds a column to its database when it starts, for the extra ports, which needs no action from you. The agents go from 1.7.1 to 1.8.1 on every system, so your machines show **Update agent**.
+    Bield adds tables to its database when it starts, for the new history, which needs no action from you. The agents go from 1.8.1 to 1.9.1 on every system, so your machines show **Update agent**, and most of what's new about hardware needs it. After that, a Linux machine's main disk can look up to 5% fuller, because it no longer counts the space that only root can use, so a disk alert can come sooner.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - The last release candidate on a real tailnet, with every agent on 1.8.1.
-    - NetBird 0.86.0 on its own server, and NetBird 0.85.2 and 0.86.0 on NetBird Cloud: signing in, direct and relayed paths, the management server going away and coming back, OpenID Connect, terminals, files, containers and an agent. The install script ran there on a Debian 13 virtual machine, with an upgrade and a restart.
-    - Starting and stopping Ollama as a systemd service and in Docker, and llama.cpp's server as a systemd user service, through Bield.
-    - Codex 0.180.0 and Claude Code 2.1.358, each for a whole turn on Ollama and on llama.cpp's server through `/v1`. Ollama, llama.cpp's server, vLLM, llama-swap, LocalAI, KoboldCpp and Docker Model Runner answered the Responses and Messages APIs, streamed and not.
-    - Bield behind a real Cloudflare tunnel, with and without Cloudflare Access, and behind Pangolin 1.28.3 with Tinyauth 5.2.0: signing in, the live dashboard, a terminal, a desktop and uploads, one of 2 GB through Pangolin.
-    - The ZFS fix in tests with made-up ZFS files.
+    - The first release candidate on a real tailnet.
+    - The agent's disks on a Debian machine and on a Mac with macOS 27, and its disk speeds against a write of a known size on Debian.
+    - The agent's sensor and GPU code on a Surface Book 2, with an Intel GPU and an Nvidia one that uses `nouveau`.
+    - RAID 1, 5 and 6 arrays and a ZFS mirror (OpenZFS 2.4.5) in a virtual machine, losing drives and getting them back.
+    - The drive health setup in a Debian 13 virtual machine with a SATA and an NVMe drive, and its script on `smartctl` reports from 20 real drives.
+    - Updating and rolling back the agents of three Debian machines at once on a private tailnet, with one that failed on purpose, one that was offline until later, and Bield restarting in the middle.
+    - Upgrading and going back on the same kind of tailnet, with a 448 MB database that had to be converted, and in Debian machines with systemd: three releases that don't start, a full disk, and two upgrades at once.
+    - Authelia 4.39.28 and authentik 2026.11.1: signing in with a browser, roles by group, sessions that renew and end, and MCP over HTTP with Claude Code 2.1.358.
+    - Docker on Unraid 7.4.1 over Tailscale SSH, on a Headscale network.
     - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
