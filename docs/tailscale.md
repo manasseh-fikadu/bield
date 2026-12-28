@@ -76,7 +76,7 @@ If you log Bield in as yourself, its node has your access, and nothing more is n
 }
 ```
 
-The last grant matters even before you use SSH. Tailscale only tells a node about the peers its policy lets it talk to, so Bield can only list and ping the devices it can reach. If a machine's sshd listens on another port, add that port to it. Tagged nodes also don't expire, while a node logged in as a user needs a new login when its key expires (after 180 days by default).
+The last grant matters even before you use SSH. Tailscale only tells a node about the peers its policy lets it talk to, so Bield can only list and ping the devices it can reach. If a machine's sshd listens on another port, add that port to it, and add `tcp:9100` if Bield should read a [node_exporter](node-exporter.md). Tagged nodes also don't expire, while a node logged in as a user needs a new login when its key expires (after 180 days by default).
 
 ### The machine Bield runs on
 

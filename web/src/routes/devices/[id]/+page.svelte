@@ -23,6 +23,7 @@
 	import DeviceCoding from '#lib/coding/DeviceCoding.svelte';
 	import { levelText, limitsOf } from '#lib/device.js';
 	import { arrayKind, arrayState } from '#lib/devices/arrays.js';
+	import { knowsUsage, takesExporter } from '#lib/devices/exporter.js';
 	import { busiest, gpuText } from '#lib/devices/gpus.js';
 	import { driveAsOf, driveState } from '#lib/devices/health.js';
 	import { featuresOf } from '#lib/features.js';
@@ -101,6 +102,9 @@
 		return !(m?.arrays || m?.health || m?.gpus || m?.sensors || m?.fans || hasServices);
 	});
 
+	/** Whether Bield knows what runs on it. */
+	const usage = $derived(!!device && knowsUsage(device));
+
 	let editing = $state(false);
 	// What the AI usage card says, for the link at the top.
 	let glance: Glance | null = $state(null);
@@ -121,7 +125,14 @@
 
 	/** Whether the device's metrics are out of date, from an agent that stopped or a device that's off. */
 	function stale(d: Device): boolean {
-		return d.measuredBy === 'agent' && (!d.online || !!d.agent?.stale);
+		switch (d.measuredBy) {
+			case 'agent':
+				return !d.online || !!d.agent?.stale;
+			case 'node_exporter':
+				return !d.online || !!d.exporter?.stale;
+			default:
+				return false;
+		}
 	}
 
 	const alertLamps: Record<Alert['severity'], Status> = {
@@ -213,6 +224,8 @@
 		{#snippet actions()}
 			{#if device.measuredBy === 'hub'}
 				<span class="font-mono text-[11px] text-fg-faint">measured by the hub</span>
+			{:else if device.measuredBy === 'node_exporter'}
+				<span class="font-mono text-[11px] text-fg-faint">from node_exporter</span>
 			{:else if device.agent?.version}
 				<span class="flex items-center gap-1 font-mono text-[11px] text-fg-faint">
 					<Bot class="size-3" /> agent v{device.agent.version}
@@ -437,9 +450,16 @@
 			</div>
 		{/if}
 	{/each}
-	{#if stale(device) && device.agent}
+	{#if stale(device) && device.measuredBy === 'agent' && device.agent}
 		<p class="border-t border-line px-4 py-2.5 text-[13px] leading-5 text-fg-muted sm:px-6">
 			These numbers are from {ago(device.agent.lastSeen, now)}, the agent's last report.
+		</p>
+	{:else if stale(device) && device.exporter}
+		<p class="border-t border-line px-4 py-2.5 text-[13px] leading-5 text-fg-muted sm:px-6">
+			These numbers are from {ago(device.exporter.lastSeen, now)}, when its node_exporter last
+			answered.{#if device.online && device.exporter.error}
+				Now {device.exporter.error}.
+			{/if}
 		</p>
 	{/if}
 
@@ -452,14 +472,14 @@
 						percent(m.cpu, 1),
 						m.load ? `Load ${m.load[0].toFixed(2)}` : undefined,
 						levelText(m.cpu, limits.cpu),
-						() => showUsage('cpu')
+						usage ? () => showUsage('cpu') : undefined
 					)}
 					{@render stat(
 						'Memory',
 						percent(memory),
 						`${bytes(m.memory?.used)} of ${bytes(m.memory?.total)}`,
 						levelText(memory, limits.memory),
-						() => showUsage('mem')
+						usage ? () => showUsage('mem') : undefined
 					)}
 					{@render stat(
 						'Disk',
@@ -565,6 +585,14 @@
 				)} shows whether it's connected and how the hub reaches it. The agent adds CPU, memory, disk, battery and what's running."
 			>
 				<div class="space-y-3 p-4 text-[13px] text-fg-muted">
+					{#if device.exporter}
+						<p>
+							Bield is set to read this machine's node_exporter, which hasn't answered yet{device
+								.exporter.error
+								? `: ${device.exporter.error}`
+								: ''}.
+						</p>
+					{/if}
 					{#if agentRuns(device.os)}
 						<AdminOnly>
 							{#if device.os.toLowerCase() === 'windows'}
@@ -577,6 +605,12 @@
 								<p>
 									Run one command on {device.name}, or let Bield run it over SSH once it can log in.
 									It installs a small background service for your user, without root.
+								</p>
+							{/if}
+							{#if takesExporter(device) && !device.exporter}
+								<p>
+									If it runs Prometheus's node_exporter already, choose Edit and enter its port, and
+									Bield reads the basics from there.
 								</p>
 							{/if}
 							<AddAgent {device} label="Install the agent" variant="primary" />
@@ -600,7 +634,7 @@
 			<DeviceHistory
 				{device}
 				bind:range
-				onSelect={device.measuredBy ? (ts) => showUsage('cpu', ts) : undefined}
+				onSelect={usage ? (ts) => showUsage('cpu', ts) : undefined}
 			/>
 		</div>
 		<div class="flex shrink-0 flex-col border-t border-line xl:w-72 xl:border-t-0 xl:border-l">
@@ -717,7 +751,7 @@
 		</div>
 	</div>
 
-	{#if device.measuredBy}
+	{#if usage}
 		<RunningNow
 			deviceId={device.id}
 			deviceName={device.name}
@@ -754,7 +788,7 @@
 	<AdminOnly>
 		<DeviceSettingsDialog {device} bind:open={editing} />
 	</AdminOnly>
-	{#if device.measuredBy}
+	{#if usage}
 		<UsagePanel
 			{device}
 			bind:open={usageOpen}

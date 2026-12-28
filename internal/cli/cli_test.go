@@ -279,6 +279,24 @@ func TestRun_devicesSet(t *testing.T) {
 		want(t, cli.ExitUsage, "", `--runner-ports is ports with commas between them or "none", not "all"`)
 	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--runner-ports", "none").want(t, 0, "", "")
 	ports()
+
+	exporter := func(want int) {
+		t.Helper()
+		var d api.Device
+		r := run(t, s, apitest.LaptopIP, "devices", "show", "web-1", "--json")
+		if err := json.Unmarshal([]byte(r.stdout), &d); err != nil || d.Settings.ExporterPort != want {
+			t.Errorf("web-1's node_exporter port = %v, %v, want %v", d.Settings.ExporterPort, err, want)
+		}
+	}
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--exporter-port", "9100").want(t, 0, "", "")
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--notes", "Has an exporter").want(t, 0, "", "")
+	exporter(9100)
+	for _, bad := range []string{"0", "65536", "on"} {
+		run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--exporter-port", bad).
+			want(t, cli.ExitUsage, "", `--exporter-port is a port from 1 to 65535 or "none", not "`+bad+`"`)
+	}
+	run(t, s, apitest.LaptopIP, "devices", "set", "web-1", "--exporter-port", "none").want(t, 0, "", "")
+	exporter(0)
 }
 
 func TestRun_alertsAndEvents(t *testing.T) {

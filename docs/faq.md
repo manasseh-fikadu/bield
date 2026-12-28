@@ -107,7 +107,7 @@ Whoever logs Bield in to Tailscale, and anyone in `BIELD_ADMINS`. If Bield's nod
 
 ### A machine shows no CPU or memory.
 
-Tailscale doesn't report those. Install [the agent](agent.md) on it. Bield measures the machine it runs on by itself, if it's Linux.
+Tailscale doesn't report those. Install [the agent](agent.md) on it, or have Bield read its [node_exporter](node-exporter.md) if it runs one. Bield measures the machine it runs on by itself, if it's Linux.
 
 ### A laptop or phone keeps raising "offline" or "doesn't answer pings" alerts.
 

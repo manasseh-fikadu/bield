@@ -90,6 +90,16 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 				Detail: "It's on the tailnet, but its last heartbeat came " + ago(now.Sub(*a.LastSeen)) + ".",
 			})
 		}
+		if exporterStopped(d) && rules.AgentStopped {
+			detail := "It's online, but its node_exporter hasn't answered yet."
+			if at := d.Exporter.LastSeen; at != nil {
+				detail = "It's online, but its node_exporter last answered " + ago(now.Sub(*at)) + "."
+			}
+			add(alerts.Condition{
+				Key: "exporter:" + d.ID, Source: string(AlertSourceAgent), DeviceID: d.ID, Severity: alerts.Warning,
+				Title: "node_exporter on " + d.Name + " doesn't answer", Detail: detail,
+			})
+		}
 	}
 
 	current := map[string]bool{}
@@ -288,8 +298,9 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		case AlertSourceMetrics:
 			// A device nothing measures, such as one whose agent was revoked,
 			// has no metrics left to wait for. One with an agent that stopped,
-			// or hasn't reported since it enrolled, waits for its next report.
-			return current[deviceID] || (d.MeasuredBy == "" && d.Agent == nil)
+			// or hasn't reported since it enrolled, waits for its next report, and
+			// so does one with a node_exporter that hasn't answered yet.
+			return current[deviceID] || (d.MeasuredBy == "" && d.Agent == nil && d.Settings.ExporterPort == 0)
 		case AlertSourceContainer:
 			return dockerFresh
 		case AlertSourceUnit:
@@ -357,7 +368,7 @@ func ruleOn(r settings.Rules, key string) bool {
 		return r.Relayed
 	case "key-expiry":
 		return r.KeyExpiry
-	case "agent":
+	case "agent", "exporter":
 		return r.AgentStopped
 	case "raid":
 		return r.RAID

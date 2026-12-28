@@ -71,6 +71,9 @@ type machine struct {
 	exitNode          bool
 	tailscaleSSH      bool
 	agent, ssh, hasDk bool
+	// exporter marks a machine without an agent that runs a node_exporter,
+	// which Bield reads.
+	exporter bool
 	// ignoreOffline marks a machine whose absence isn't worth an alert.
 	ignoreOffline bool
 	// name, kind and notes are what an admin set for it.
@@ -418,6 +421,10 @@ func generated(i int, seed uint64) machine {
 		rtt: time.Duration(float64(t.rtt) * (0.5 + pick(11)*1.5)), relay: t.relay, direct: t.relay == "" || pick(12) < 0.5,
 		joined: time.Duration(10+int(pick(13)*400)) * 24 * time.Hour,
 		agent:  t.agent && pick(14) < 0.85, ssh: t.ssh && pick(15) < 0.9, hasDk: t.docker,
+	}
+	if m.os == "linux" && !m.agent {
+		// A node_exporter doesn't say how hot it is, as far as Bield reads it.
+		m.exporter, m.temp = true, 0
 	}
 	if i%2 == 0 {
 		m.owner = alex

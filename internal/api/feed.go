@@ -17,6 +17,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/checks"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/nodeexporter"
 	"github.com/manasseh-fikadu/bield/internal/pricing"
 	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
@@ -60,6 +61,9 @@ type FeedOptions struct {
 	HostChanged <-chan struct{}
 	// Agents holds what agents report. Nil means there are none.
 	Agents *agents.Registry
+	// Exporters reads the node_exporter of the machines that an admin gave a
+	// port for. Nil means there are none.
+	Exporters *nodeexporter.Poller
 	// Checks runs the checks, and keeps the pings of each peer. Nil means
 	// there are none.
 	Checks *checks.Runner
@@ -200,7 +204,7 @@ func NewFeed(opts FeedOptions) *Feed {
 // Run builds a snapshot now, and then each time what Bield knows changes,
 // until ctx ends.
 func (f *Feed) Run(ctx context.Context) {
-	agentsChanged, checksChanged := f.agentsChanged(), f.checksChanged()
+	agentsChanged, exportersRead, checksChanged := f.agentsChanged(), f.exportersRead(), f.checksChanged()
 	heartbeat := time.NewTimer(feedHeartbeat)
 	defer heartbeat.Stop()
 	health := time.NewTicker(healthEvery)
@@ -229,6 +233,7 @@ func (f *Feed) Run(ctx context.Context) {
 		case <-f.opts.TailnetChanged:
 		case <-f.opts.HostChanged:
 		case <-agentsChanged:
+		case <-exportersRead:
 		case <-checksChanged:
 		case <-f.opts.DockerChanged:
 		case <-f.opts.SystemdChanged:
@@ -257,6 +262,23 @@ func (f *Feed) agentsChanged() <-chan struct{} {
 	return f.opts.Agents.Changes()
 }
 
+// exportersRead returns the channel that says Bield read machines'
+// node_exporters, or nil.
+func (f *Feed) exportersRead() <-chan struct{} {
+	if f.opts.Exporters == nil {
+		return nil
+	}
+	return f.opts.Exporters.Changes()
+}
+
+// exportersChanged has Bield read the node_exporters again now, since an admin
+// may have changed which there are.
+func (f *Feed) exportersChanged() {
+	if f.opts.Exporters != nil {
+		f.opts.Exporters.Poke()
+	}
+}
+
 // checksChanged returns the channel that says the checks changed, or nil.
 func (f *Feed) checksChanged() <-chan struct{} {
 	if f.opts.Checks == nil {
@@ -271,7 +293,7 @@ func (f *Feed) measuresHub() bool { return f.opts.Host != nil }
 // drain takes the changes waiting to be heard of.
 func (f *Feed) drain() {
 	for _, ch := range []<-chan struct{}{
-		f.opts.TailnetChanged, f.opts.HostChanged, f.agentsChanged(), f.checksChanged(),
+		f.opts.TailnetChanged, f.opts.HostChanged, f.agentsChanged(), f.exportersRead(), f.checksChanged(),
 		f.opts.DockerChanged, f.opts.SystemdChanged, f.opts.SSHChanged, f.poked,
 	} {
 		select {
@@ -356,8 +378,11 @@ func (f *Feed) build(ctx context.Context) *published {
 	now := time.Now()
 	f.recordPings(ctx, src.tailnet.Pings)
 	src.directAt = f.directPaths(ctx)
-	f.recordMetrics(ctx, src, now)
 	src.settings = f.loadSettings(ctx)
+	if f.opts.Exporters != nil {
+		src.exporters = f.opts.Exporters.Readings()
+	}
+	f.recordMetrics(ctx, src, now)
 	src.enrolled = f.loadEnrollments(ctx)
 	if c := f.opts.Checks; c != nil {
 		c.ObservePings(src.tailnet)
@@ -558,7 +583,14 @@ func (f *Feed) recordMetrics(ctx context.Context, src sources, now time.Time) {
 		add(store.HubID, *h.Sample, nil)
 	}
 	for id, r := range src.agents {
-		add(id, r.Sample, r.Battery)
+		if !src.exporterMeasures(id, now) {
+			add(id, r.Sample, r.Battery)
+		}
+	}
+	for id, r := range src.exporters {
+		if src.exporterMeasures(id, now) {
+			add(id, *r.Sample, nil)
+		}
 	}
 	if len(rows) == 0 {
 		return
