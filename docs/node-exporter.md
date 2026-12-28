@@ -42,7 +42,7 @@ In Docker, node_exporter needs the machine's `/` to see its disks, as [its READM
 
 The history, the charts and the [alerts](settings.md#alerts) about disks, memory and CPU work as they do with an agent. Bield picks the disks [as the agent does](agent.md#which-disks), except that it can't tell a Mac's Time Machine disk from another. The network leaves out loopback, tunnels, bridges, bonds, VLANs and the interfaces of containers and virtual machines, whose traffic goes through a physical one or stays on the machine.
 
-A machine can have both. While its agent reports, its metrics come from the agent. If the agent stops, they come from node_exporter until it's back.
+A machine can have both. While its agent reports, its metrics come from the agent. If the agent stops, they come from node_exporter until it's back. Alerts about what node_exporter doesn't report, such as a failed RAID array, stay open until the agent reports again or you remove it.
 
 ## If it doesn't work
 

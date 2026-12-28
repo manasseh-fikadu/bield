@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -137,6 +138,99 @@ func TestFeed_nodeExporter(t *testing.T) {
 		web = findDevice(t, feed.Latest(), "web")
 		if web.MeasuredBy != api.MeasuredByExporter || web.Metrics.Disk.Used != 10 || web.Agent == nil || !web.Agent.Stale {
 			t.Errorf("web after its agent stopped is measured by %q, %+v, want its node_exporter", web.MeasuredBy, web.Metrics)
+		}
+	})
+}
+
+// A node_exporter that stands in for an agent that stopped only resolves the
+// alerts about what it reports.
+func TestFeed_nodeExporterKeepsAgentAlerts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := checksStore(t)
+		synctest.Wait()
+		status := &tailnet.Status{
+			State: tailnet.StateRunning,
+			Self:  tailnet.Device{ID: "bield", HostName: "bield", Online: true},
+			Peers: []tailnet.Device{{ID: "nas", HostName: "nas", Online: true, IPs: []netip.Addr{netip.MustParseAddr("100.64.0.2")}}},
+		}
+		if err := st.SetDeviceSettings(t.Context(), "nas", store.DeviceSettings{ExporterPort: 9100}); err != nil {
+			t.Fatal(err)
+		}
+		tn := func() tailnet.Snapshot { return tailnet.Snapshot{Status: status, StatusAt: time.Now()} }
+		var disk atomic.Int64
+		disk.Store(10)
+		reg := agents.NewRegistry(st, nil)
+		engine := alerts.NewEngine(st, nil)
+		if err := engine.Load(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		exporters := nodeexporter.New(nodeexporter.Options{Dial: dialExporter(&disk), Tailnet: tn, Ports: st.ExporterPorts})
+		feed := api.NewFeed(api.FeedOptions{Tailnet: tn, Agents: reg, Exporters: exporters, Alerts: engine, Store: st})
+		go exporters.Run(t.Context())
+		go feed.Run(t.Context())
+		beat := func(metrics string) {
+			t.Helper()
+			var hb agents.Heartbeat
+			if err := json.Unmarshal([]byte(`{"v":1,"agentVersion":"9.9.9","metrics":{`+metrics+`}}`), &hb); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := reg.Record(t.Context(), "nas", hb, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		titles := func() []string {
+			var out []string
+			for _, a := range feed.Latest().Alerts {
+				out = append(out, a.Title)
+			}
+			slices.Sort(out)
+			return out
+		}
+
+		broken := `"diskUsed":99,"diskTotal":100,"memUsed":99,"memTotal":100,"disks":[{"mount":"/data","used":99,"total":100}],` +
+			`"zfs":[{"name":"tank","state":"FAULTED"}],` +
+			`"smart":{"v":1,"at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"drives":[{"name":"sda","at":` + strconv.FormatInt(time.Now().Unix(), 10) + `,"passed":false}]}`
+		beat(broken)
+		time.Sleep(5 * time.Second)
+		before := titles()
+		if len(before) != 5 {
+			t.Fatalf("alerts while the agent reports = %q, want those of 2 disks, the memory, the pool and the drive", before)
+		}
+
+		// The node_exporter reports / with room on it, and neither /data, the
+		// memory, the pool nor the drive.
+		time.Sleep(5 * time.Minute)
+		if d := findDevice(t, feed.Latest(), "nas"); d.MeasuredBy != api.MeasuredByExporter {
+			t.Fatalf("nas is measured by %q, want its node_exporter", d.MeasuredBy)
+		}
+		want := slices.DeleteFunc(slices.Clone(before), func(s string) bool { return s == "Disk 99% full on nas" })
+		want = append(want, "Agent on nas stopped reporting")
+		slices.Sort(want)
+		if got := titles(); !slices.Equal(got, want) {
+			t.Errorf("alerts after the agent stopped = %q, want %q", got, want)
+		}
+
+		// The agent is back, and says that all is well.
+		for range 8 {
+			beat(`"diskUsed":10,"diskTotal":100,"memUsed":10,"memTotal":100,"disks":[{"mount":"/data","used":10,"total":100}],"zfs":[{"name":"tank","state":"ONLINE"}]`)
+			time.Sleep(15 * time.Second)
+		}
+		if got := titles(); len(got) != 0 {
+			t.Errorf("alerts after the agent is back = %q, want none", got)
+		}
+
+		// Without its agent, nothing is left to wait for.
+		beat(broken)
+		time.Sleep(5 * time.Minute)
+		if got := titles(); !slices.Equal(got, want) {
+			t.Errorf("alerts after the agent stopped again = %q, want %q", got, want)
+		}
+		if err := reg.Forget(t.Context(), "nas"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(alerts.ResolveAfter + 30*time.Second)
+		if got := titles(); len(got) != 0 {
+			t.Errorf("alerts after the agent was removed = %q, want none", got)
 		}
 	})
 }
