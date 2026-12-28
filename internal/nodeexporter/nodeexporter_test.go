@@ -56,6 +56,9 @@ node_filesystem_avail_bytes{device="tank",fstype="zfs",mountpoint="/tank"} 1000
 node_filesystem_size_bytes{device="tank/media",fstype="zfs",mountpoint="/tank/media"} 1300
 node_filesystem_free_bytes{device="tank/media",fstype="zfs",mountpoint="/tank/media"} 1000
 node_filesystem_avail_bytes{device="tank/media",fstype="zfs",mountpoint="/tank/media"} 1000
+node_filesystem_size_bytes{device="tank/media",fstype="zfs",mountpoint="/srv/media"} 1300
+node_filesystem_free_bytes{device="tank/media",fstype="zfs",mountpoint="/srv/media"} 1000
+node_filesystem_avail_bytes{device="tank/media",fstype="zfs",mountpoint="/srv/media"} 1000
 node_filesystem_size_bytes{device="/dev/sr0",fstype="ext4",mountpoint="/media/full"} 10
 node_filesystem_free_bytes{device="/dev/sr0",fstype="ext4",mountpoint="/media/full"} 0
 node_filesystem_avail_bytes{device="/dev/sr0",fstype="ext4",mountpoint="/media/full"} 0

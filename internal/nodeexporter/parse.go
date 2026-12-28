@@ -301,12 +301,19 @@ func (m metrics) disks() (root *hostmetrics.Usage, others []hostmetrics.Disk) {
 	slices.SortFunc(list, func(a, b *filesystem) int {
 		return cmp.Or(cmp.Compare(len(a.point), len(b.point)), strings.Compare(a.point, b.point))
 	})
-	pools := map[string]int{}
+	pools, datasets := map[string]int{}, map[string]bool{}
 	for _, f := range list {
 		u := f.usage()
 		if u.Total == 0 || f.readOnly || strings.HasPrefix(f.point, "/System/Volumes/") ||
 			clean(f.point) != f.point || !hostmetrics.CountsDisk(f.point, f.kind, f.device) {
 			continue
+		}
+		if f.kind == "zfs" {
+			// A dataset can have more than one mount point, such as a bind mount.
+			if datasets[f.device] {
+				continue
+			}
+			datasets[f.device] = true
 		}
 		if i, ok := pools[f.space()]; ok {
 			// The datasets of a pool each say what they use, and share what's
