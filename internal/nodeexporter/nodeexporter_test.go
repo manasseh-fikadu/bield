@@ -345,6 +345,37 @@ func TestPoller(t *testing.T) {
 	})
 }
 
+// A machine that doesn't answer doesn't hold up the others.
+func TestPoller_slowMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		answer := counting(time.Now())
+		f := newFleet(func(addr string, w http.ResponseWriter) {
+			if strings.HasPrefix(addr, "100.64.0.3:") {
+				time.Sleep(time.Minute)
+				return
+			}
+			answer(addr, w)
+		})
+		f.ports["other"] = 9100
+		p := f.poller()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go p.Run(ctx)
+		time.Sleep(4 * time.Second)
+		if s := p.Readings()["web"].Sample; s == nil || s.CPU == nil {
+			t.Fatalf("web's sample after 4 seconds = %+v, want one with its CPU", s)
+		}
+		for range 8 {
+			time.Sleep(nodeexporter.Interval)
+			if r := p.Readings(); time.Since(r["web"].Sample.At) > nodeexporter.Interval || r["other"].Err == nil {
+				t.Fatalf("web's sample is %v old, and other's error is %v", time.Since(r["web"].Sample.At), r["other"].Err)
+			}
+		}
+		cancel()
+		time.Sleep(time.Hour) // The answers that are still coming.
+	})
+}
+
 // A counter that goes back means the machine booted, which is no traffic.
 func TestPoller_reboot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

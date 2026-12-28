@@ -34,8 +34,6 @@ const (
 	followUp = 3 * time.Second
 	// timeout is how long a machine has to answer.
 	timeout = 10 * time.Second
-	// workers is how many machines Bield asks at once.
-	workers = 64
 	// maxRateGap is the longest time between two answers that rates are worked
 	// out over.
 	maxRateGap = 10 * time.Minute
@@ -100,12 +98,13 @@ type Poller struct {
 	machines map[string]*machine
 }
 
-// A machine is one that Bield asks. Only the round that asks it uses prev and
-// cpu.
+// A machine is one that Bield asks. The Poller's mu guards it.
 type machine struct {
 	reading Reading
-	prev    *scrape
-	cpu     hostmetrics.CPUWindow
+	// busy says that Bield is asking it, so the next round leaves it out.
+	busy bool
+	prev *scrape
+	cpu  hostmetrics.CPUWindow
 }
 
 // New returns a Poller. It asks nothing until Run.
@@ -132,14 +131,14 @@ func New(opts Options) *Poller {
 }
 
 // Run asks the machines now, then every Interval and after each Poke, until
-// ctx ends.
+// ctx ends. Each machine is asked on its own, so a slow one doesn't hold up the
+// others.
 func (p *Poller) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for {
-		wait := Interval
-		if p.round(ctx) {
-			wait = followUp
-		}
-		t := time.NewTimer(wait)
+		p.round(ctx, &wg)
+		t := time.NewTimer(Interval)
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -174,32 +173,26 @@ func (p *Poller) Readings() map[string]Reading {
 	return out
 }
 
-// round asks every machine that's online once, and reports whether one
-// answered for the first time.
-func (p *Poller) round(ctx context.Context) (first bool) {
+// round starts asking every machine that's online and isn't being asked still,
+// in goroutines of wg.
+func (p *Poller) round(ctx context.Context, wg *sync.WaitGroup) {
 	ports, err := p.opts.Ports(ctx)
 	if err != nil {
 		if ctx.Err() == nil && p.portsErr == nil {
 			p.log.Warn("read which machines have a node_exporter", "error", err)
 		}
 		p.portsErr = err
-		return false
+		return
 	}
 	p.portsErr = nil
 	st := p.opts.Tailnet().Status
 	if st == nil {
-		return false
+		return
 	}
 
 	now := time.Now()
-	type target struct {
-		m    *machine
-		id   string
-		addr netip.AddrPort
-	}
-	var targets []target
 	p.mu.Lock()
-	had := len(p.machines)
+	defer p.mu.Unlock()
 	next := map[string]*machine{}
 	for _, d := range st.Peers {
 		port := ports[d.ID]
@@ -216,51 +209,81 @@ func (p *Poller) round(ctx context.Context) (first bool) {
 			m.reading.Since = now
 			continue
 		}
-		targets = append(targets, target{m, d.ID, netip.AddrPortFrom(d.IPs[0], uint16(port))}) //nolint:gosec // G115: the API takes ports up to 65535.
-	}
-	p.machines = next
-	p.mu.Unlock()
-
-	var (
-		wg    sync.WaitGroup
-		slots = make(chan struct{}, workers)
-	)
-	for _, t := range targets {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			s, err := p.fetch(ctx, t.addr)
-			if ctx.Err() != nil {
-				return
-			}
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			was := t.m.reading
-			if err != nil {
-				t.m.reading.Err = err
-				if was.Err == nil {
-					p.log.Warn("read a machine's node_exporter", "device", t.id, "address", t.addr, "error", err)
-				}
-				return
-			}
-			t.m.take(s, p.opts.Window())
-			switch {
-			case was.Sample == nil:
-				first = true
-				p.log.Info("a machine's node_exporter answers", "device", t.id, "address", t.addr)
-			case was.Err != nil:
-				p.log.Info("a machine's node_exporter answers again", "device", t.id, "address", t.addr)
-			}
-		})
-	}
-	wg.Wait()
-	if len(targets) > 0 || had != len(next) {
-		select {
-		case p.changes <- struct{}{}:
-		default:
+		if m.busy {
+			continue
 		}
+		m.busy = true
+		addr := netip.AddrPortFrom(d.IPs[0], uint16(port)) //nolint:gosec // G115: the API takes ports up to 65535.
+		wg.Go(func() { p.ask(ctx, m, d.ID, addr) })
 	}
-	return first
+	gone := len(p.machines) != len(next)
+	p.machines = next
+	if gone {
+		p.changed()
+	}
+}
+
+// ask asks machine m, and again followUp later if it answered for the first
+// time.
+func (p *Poller) ask(ctx context.Context, m *machine, id string, addr netip.AddrPort) {
+	defer func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		m.busy = false
+	}()
+	if !p.askOnce(ctx, m, id, addr) {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(followUp):
+	}
+	p.mu.Lock()
+	current := p.machines[id] == m
+	p.mu.Unlock()
+	if current {
+		p.askOnce(ctx, m, id, addr)
+	}
+}
+
+// askOnce asks machine m, keeps what it says, and reports whether it answered
+// for the first time.
+func (p *Poller) askOnce(ctx context.Context, m *machine, id string, addr netip.AddrPort) (first bool) {
+	s, err := p.fetch(ctx, addr)
+	if ctx.Err() != nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.machines[id] != m {
+		return false // An admin changed its port meanwhile, or it left.
+	}
+	defer p.changed()
+	was := m.reading
+	if err != nil {
+		m.reading.Err = err
+		if was.Err == nil {
+			p.log.Warn("read a machine's node_exporter", "device", id, "address", addr, "error", err)
+		}
+		return false
+	}
+	m.take(s, p.opts.Window())
+	switch {
+	case was.Sample == nil:
+		p.log.Info("a machine's node_exporter answers", "device", id, "address", addr)
+	case was.Err != nil:
+		p.log.Info("a machine's node_exporter answers again", "device", id, "address", addr)
+	}
+	return was.Sample == nil
+}
+
+// changed tells the receiver of Changes that Readings' answer changed.
+func (p *Poller) changed() {
+	select {
+	case p.changes <- struct{}{}:
+	default:
+	}
 }
 
 // take makes s the machine's latest answer, with its rates since the one
