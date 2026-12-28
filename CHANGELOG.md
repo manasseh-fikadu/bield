@@ -24,6 +24,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Changed
 
 - The charts on a machine's page say what they show: each has its latest value and its highest, lines and numbers on its axes, and the time you point at on one shows on all of them. A chart says when its data starts if Bield hasn't watched the machine for the whole range.
+- A machine's page remembers the time range you pick for its charts, for all machines, in that browser ([#380](https://github.com/manasseh-fikadu/bield/issues/380)).
 - The machine Bield runs on is listed once, not twice, and its page links to Bield's own node. The numbers of machines go by that too.
 - The numbers at the top of the Overview open what they count, and say how many checks can't run. On a phone, what needs you comes before the map.
 - The Checks page shows each check's last 24 hours, an hour a bar, next to the uptime of that same time.
