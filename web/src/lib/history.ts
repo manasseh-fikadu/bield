@@ -15,6 +15,16 @@ export const historyRanges: { value: HistoryRange; label: string }[] = [
 	{ value: '90d', label: '90d' }
 ];
 
+export const defaultHistoryRange: HistoryRange = '7d';
+
+/** Where the browser keeps the range picked on a machine's page, one for every machine. */
+export const historyRangeKey = 'bield.devices.historyRange';
+
+/** A range that was kept, or the default if it isn't one, as when a later version dropped it. */
+export function keptHistoryRange(v: unknown): HistoryRange {
+	return historyRanges.find((r) => r.value === v)?.value ?? defaultHistoryRange;
+}
+
 /**
  * The ranges of what the hub doesn't sum up into buckets, such as what a
  * container used, which it keeps for 7 days at most.

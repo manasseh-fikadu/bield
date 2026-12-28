@@ -26,6 +26,7 @@
 	import { busiest, gpuText } from '#lib/devices/gpus.js';
 	import { driveAsOf, driveState } from '#lib/devices/health.js';
 	import { featuresOf } from '#lib/features.js';
+	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import AddAgent from '#lib/devices/AddAgent.svelte';
 	import DeviceActions from '#lib/devices/DeviceActions.svelte';
 	import DeviceHistory from '#lib/devices/DeviceHistory.svelte';
@@ -52,7 +53,12 @@
 		shortDate,
 		shortDuration
 	} from '#lib/format.js';
-	import type { HistoryRange } from '#lib/history.js';
+	import {
+		defaultHistoryRange,
+		historyRangeKey,
+		keptHistoryRange,
+		type HistoryRange
+	} from '#lib/history.js';
 	import { live } from '#lib/live.svelte.js';
 	import { relayName } from '#lib/relays.js';
 	import { statusMeta, type Status } from '#lib/status.js';
@@ -107,7 +113,7 @@
 	// What the VS Code and desktop cards loaded, for the actions at the top.
 	let editor = $state.raw<DeviceEditor | null>(null);
 	let desktop = $state.raw<DeviceDesktop | null>(null);
-	let range: HistoryRange = $state('7d');
+	const range = new Persisted<HistoryRange>(historyRangeKey, defaultHistoryRange);
 	let usageOpen = $state(false);
 	let usageMetric: UsageMetric = $state('cpu');
 	let usageAt = $state<number | null>(null);
@@ -599,7 +605,7 @@
 		<div class="min-w-0 flex-1 px-4 pt-3.5 pb-5 sm:px-6">
 			<DeviceHistory
 				{device}
-				bind:range
+				bind:range={() => keptHistoryRange(range.value), (r) => (range.value = r)}
 				onSelect={device.measuredBy ? (ts) => showUsage('cpu', ts) : undefined}
 			/>
 		</div>
@@ -760,7 +766,7 @@
 			bind:open={usageOpen}
 			bind:metric={usageMetric}
 			bind:at={usageAt}
-			bind:range
+			bind:range={() => keptHistoryRange(range.value), (r) => (range.value = r)}
 		/>
 	{/if}
 {:else if live.snapshot}
