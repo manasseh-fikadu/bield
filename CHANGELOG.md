@@ -42,6 +42,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 - Docker works on machines that Bield reaches with Tailscale SSH, which doesn't forward Docker's system socket. Bield goes through the machine's `docker` command there. If Bield can't use a machine's Docker, the **SSH access** card and Bield's log say why ([#357](https://github.com/manasseh-fikadu/bield/issues/357)).
 - The desktop of a Linux machine opens when its language writes decimals with a comma, such as French. x11vnc stopped with "invalid -scale arg" there ([#375](https://github.com/manasseh-fikadu/bield/issues/375)).
+- Bield shows a change you just made if you ask right after it. While it was still taking the change in, such as after `bield alerts ack 5`, the next command could get what was there before.
 
 ## 0.13.0 - 2026-12-26
 
