@@ -47,6 +47,12 @@
 	});
 	const cols =
 		'grid grid-cols-[minmax(0,1fr)_64px_64px] gap-x-3 sm:grid-cols-[minmax(0,1fr)_80px_80px_96px]';
+
+	/** Splits a container's ID off a name it shares with another, so that a long name can't hide it. */
+	function nameParts(key: string, name: string): [string, string] {
+		const id = ` (${key.replace(/^container:/, '')})`;
+		return name.endsWith(id) ? [name.slice(0, -id.length), id.trim()] : [name, ''];
+	}
 </script>
 
 <section class="mt-6">
@@ -73,9 +79,13 @@
 	{:else}
 		<ul class="mb-2 flex flex-wrap gap-x-4 gap-y-1">
 			{#each series as s (s.key)}
+				{@const [name, id] = nameParts(s.key, s.name)}
 				<li class="flex min-w-0 items-center gap-1.5 text-[12px] text-fg-muted">
 					<span class="size-2 shrink-0 rounded-sm" style:background={colors.get(s.key)}></span>
-					<span class="max-w-40 truncate">{s.name}</span>
+					<span class="flex min-w-0 gap-x-1" title={s.name}>
+						<span class="max-w-40 truncate">{name}</span>
+						{#if id}<span class="shrink-0">{id}</span>{/if}
+					</span>
 				</li>
 			{/each}
 		</ul>
@@ -107,13 +117,17 @@
 				</span>
 			</div>
 			{#each consumers as c (c.key)}
+				{@const [name, id] = nameParts(c.key, c.name)}
 				<div class={[cols, 'items-center border-b border-line px-3 py-2 last:border-0']}>
 					<span class="flex min-w-0 items-center gap-2">
 						<span
 							class="size-2 shrink-0 rounded-sm"
 							style:background={colors.get(c.key) ?? 'transparent'}
 						></span>
-						<span class="truncate text-[13px] text-fg" title={c.name}>{c.name}</span>
+						<span class="flex min-w-0 flex-wrap gap-x-1 text-[13px] text-fg" title={c.name}>
+							<span class="max-w-full truncate">{name}</span>
+							{#if id}<span>{id}</span>{/if}
+						</span>
 						<Badge tone={kindTone(c.kind)} class="hidden sm:inline-flex">{kindLabel(c.kind)}</Badge>
 					</span>
 					<span class="text-right num text-[12.5px] text-fg">
