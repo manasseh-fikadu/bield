@@ -35,6 +35,9 @@ type DeviceSettings struct {
 	// RunnerPorts are ports where the device's agent looks for model runners
 	// besides the usual ones, or nil for none.
 	RunnerPorts []int
+	// ExporterPort is the port of the device's node_exporter, which Bield reads
+	// its metrics from, or 0 not to.
+	ExporterPort int
 }
 
 // IsZero reports whether ds are the defaults.
@@ -70,7 +73,7 @@ func (o ThresholdOverrides) Or(other ThresholdOverrides) ThresholdOverrides {
 func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT device_id, display_name, kind, alert_offline, alert_relayed, alert_pings, notes,
-			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports FROM device_settings`)
+			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports, exporter_port FROM device_settings`)
 	if err != nil {
 		return nil, fmt.Errorf("read device settings: %w", err)
 	}
@@ -90,7 +93,7 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 			offlineM sql.NullInt64
 			ports    string
 		)
-		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM, &ports); err != nil {
+		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM, &ports, &ds.ExporterPort); err != nil {
 			return nil, fmt.Errorf("read device settings: %w", err)
 		}
 		if alert.Valid {
@@ -128,17 +131,18 @@ func (s *Store) SetDeviceSettings(ctx context.Context, deviceID string, ds Devic
 	} else {
 		_, err = s.db.ExecContext(ctx, `
 			INSERT INTO device_settings (device_id, display_name, kind, alert_offline, alert_relayed, alert_pings,
-				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports, exporter_port)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (device_id) DO UPDATE SET display_name = excluded.display_name,
 				kind = excluded.kind, alert_offline = excluded.alert_offline,
 				alert_relayed = excluded.alert_relayed, alert_pings = excluded.alert_pings, notes = excluded.notes,
 				disk_warn = excluded.disk_warn, disk_critical = excluded.disk_critical,
 				memory_warn = excluded.memory_warn, cpu_warn = excluded.cpu_warn,
-				offline_minutes = excluded.offline_minutes, runner_ports = excluded.runner_ports`,
+				offline_minutes = excluded.offline_minutes, runner_ports = excluded.runner_ports,
+				exporter_port = excluded.exporter_port`,
 			deviceID, ds.DisplayName, ds.Kind, nullBool(ds.AlertOffline), nullBool(ds.AlertRelayed),
 			nullBool(ds.AlertPings), ds.Notes,
-			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes), joinPorts(ds.RunnerPorts))
+			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes), joinPorts(ds.RunnerPorts), ds.ExporterPort)
 	}
 	if err != nil {
 		return fmt.Errorf("save device settings: %w", err)
@@ -159,6 +163,31 @@ func (s *Store) RunnerPorts(ctx context.Context, deviceID string) ([]int, error)
 	out, err := parsePorts(ports)
 	if err != nil {
 		return nil, fmt.Errorf("read the ports of model runners: %w", err)
+	}
+	return out, nil
+}
+
+// ExporterPorts returns the ExporterPort of every device that has one, by
+// device ID.
+func (s *Store) ExporterPorts(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT device_id, exporter_port FROM device_settings WHERE exporter_port > 0")
+	if err != nil {
+		return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var (
+			id   string
+			port int
+		)
+		if err := rows.Scan(&id, &port); err != nil {
+			return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
+		}
+		out[id] = port
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
 	}
 	return out, nil
 }

@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter that already runs on it, so it doesn't need the agent for those. It's off until an admin sets the port, in the machine's settings or with `bield devices set <device> --exporter-port 9100` ([docs](docs/node-exporter.md), [#310](https://github.com/manasseh-fikadu/bield/issues/310)).
+
 ### Changed
 
 - The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).

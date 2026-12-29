@@ -109,6 +109,17 @@ func TestSetDeviceSettings(t *testing.T) {
 			want:     api.DeviceSettings{AlertOffline: true, AlertPings: true, RunnerPorts: []int{9000, 9001}},
 			stored:   store.DeviceSettings{RunnerPorts: []int{9000, 9001}},
 		},
+		{
+			name:     "node_exporter",
+			device:   "laptop",
+			body:     `{"exporterPort":9100}`,
+			wantCode: http.StatusOK,
+			want:     api.DeviceSettings{AlertOffline: true, AlertPings: true, ExporterPort: 9100},
+			stored:   store.DeviceSettings{ExporterPort: 9100},
+		},
+		{name: "node_exporter of Bield's own machine", device: "bield", body: `{"exporterPort":9100}`, wantCode: http.StatusBadRequest},
+		{name: "node_exporter port too low", device: "laptop", body: `{"exporterPort":-1}`, wantCode: http.StatusBadRequest},
+		{name: "node_exporter port too high", device: "laptop", body: `{"exporterPort":65536}`, wantCode: http.StatusBadRequest},
 		{name: "port too low", device: "laptop", body: `{"runnerPorts":[0]}`, wantCode: http.StatusBadRequest},
 		{name: "port too high", device: "laptop", body: `{"runnerPorts":[80,65536]}`, wantCode: http.StatusBadRequest},
 		{name: "too many ports", device: "laptop", body: `{"runnerPorts":[1,2,3,4,5,6,7,8,9,10,11]}`, wantCode: http.StatusBadRequest},
@@ -145,7 +156,7 @@ func TestSetDeviceSettings(t *testing.T) {
 			same := func(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 			if stored.DisplayName != tt.stored.DisplayName || stored.Kind != tt.stored.Kind || stored.Notes != tt.stored.Notes ||
 				!same(stored.AlertOffline, tt.stored.AlertOffline) || !same(stored.AlertRelayed, tt.stored.AlertRelayed) ||
-				!same(stored.AlertPings, tt.stored.AlertPings) || !slices.Equal(stored.RunnerPorts, tt.stored.RunnerPorts) {
+				!same(stored.AlertPings, tt.stored.AlertPings) || !slices.Equal(stored.RunnerPorts, tt.stored.RunnerPorts) || stored.ExporterPort != tt.stored.ExporterPort {
 				t.Errorf("stored %+v, want %+v", stored, tt.stored)
 			}
 		})

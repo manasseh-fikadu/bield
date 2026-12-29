@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,15 +91,25 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 				Detail: "It's on the tailnet, but its last heartbeat came " + ago(now.Sub(*a.LastSeen)) + ".",
 			})
 		}
+		if exporterStopped(d) && rules.AgentStopped {
+			detail := "It's online, but its node_exporter hasn't answered yet."
+			if at := d.Exporter.LastSeen; at != nil {
+				detail = "It's online, but its node_exporter last answered " + ago(now.Sub(*at)) + "."
+			}
+			add(alerts.Condition{
+				Key: "exporter:" + d.ID, Source: string(AlertSourceAgent), DeviceID: d.ID, Severity: alerts.Warning,
+				Title: "node_exporter on " + d.Name + " doesn't answer", Detail: detail,
+			})
+		}
 	}
 
-	current := map[string]bool{}
+	current := map[string]machine{}
 	for _, m := range machines {
 		d, ok := byID[m.deviceID]
 		if !ok || !m.current || d.Metrics == nil {
 			continue
 		}
-		current[m.deviceID] = true
+		current[m.deviceID] = m
 		t := src.thresholdsFor(d.ID)
 		metrics := func(kind string, sev alerts.Severity, title, detail string) {
 			add(alerts.Condition{
@@ -288,8 +299,12 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		case AlertSourceMetrics:
 			// A device nothing measures, such as one whose agent was revoked,
 			// has no metrics left to wait for. One with an agent that stopped,
-			// or hasn't reported since it enrolled, waits for its next report.
-			return current[deviceID] || (d.MeasuredBy == "" && d.Agent == nil)
+			// or hasn't reported since it enrolled, waits for its next report, and
+			// so does one with a node_exporter that hasn't answered yet.
+			if m, ok := current[deviceID]; ok {
+				return d.MeasuredBy != MeasuredByExporter || exporterCovers(d, m, key)
+			}
+			return d.MeasuredBy == "" && d.Agent == nil && d.Settings.ExporterPort == 0
 		case AlertSourceContainer:
 			return dockerFresh
 		case AlertSourceUnit:
@@ -307,6 +322,31 @@ func alertConditions(snap Snapshot, machines []machine, src sources, started, no
 		return false
 	}
 	return out, isFresh
+}
+
+// exporterCovers reports whether the metrics of d, which come from its
+// node_exporter, can say that the metrics alert with a key is over. A
+// node_exporter knows less than an agent, so while it stands in for one that
+// stopped, an alert about something it doesn't report waits for the agent.
+func exporterCovers(d Device, m machine, key string) bool {
+	if d.Agent == nil {
+		return true
+	}
+	kind, rest, _ := strings.Cut(key, ":")
+	switch kind {
+	case "cpu":
+		return m.sustained != nil
+	case "memory":
+		return d.Metrics.Memory != nil
+	case "disk":
+		// The disk that holds / has no mount in its key.
+		mount := strings.TrimPrefix(strings.TrimPrefix(rest, d.ID), ":")
+		if mount == "" {
+			return d.Metrics.Disk != nil
+		}
+		return slices.ContainsFunc(d.Metrics.Disks, func(o MountedDisk) bool { return o.Mount == mount })
+	}
+	return false
 }
 
 // relayedCondition returns the alert for d if Bield's pings to it go through
@@ -357,7 +397,7 @@ func ruleOn(r settings.Rules, key string) bool {
 		return r.Relayed
 	case "key-expiry":
 		return r.KeyExpiry
-	case "agent":
+	case "agent", "exporter":
 		return r.AgentStopped
 	case "raid":
 		return r.RAID

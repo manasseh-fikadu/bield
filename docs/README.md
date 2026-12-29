@@ -30,6 +30,7 @@ By default, people sign in with their Tailscale or NetBird identity. To use a lo
 | --- | --- |
 | [A tour of Bield](pages.md) | What each page does |
 | [The agent](agent.md) | Per-machine metrics: what it sends, how to install, update, revoke and remove it |
+| [Metrics from node_exporter](node-exporter.md) | CPU, memory, disks and network from a node_exporter that already runs on a machine, without the agent |
 | [AI usage](coding.md) | Tokens, estimated cost and limits of Claude Code, Codex, OpenCode, Pi and other AI tools, per machine |
 | [Threads](threads.md) | The live sessions of those tools, which ones wait on you, opening and stopping them |
 | [Local inference](inference.md) | The model runners on your machines, such as Ollama and vLLM, and using their models through Bield's OpenAI-compatible `/v1` |

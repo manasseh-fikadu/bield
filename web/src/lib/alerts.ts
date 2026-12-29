@@ -76,6 +76,10 @@ const groupedTitles: { title: RegExp; as: (n: number) => string }[] = [
 	},
 	{ title: / is offline$/, as: (n) => `${n} machines are offline` },
 	{ title: /^Agent on .+ stopped reporting$/, as: (n) => `${n} agents stopped reporting` },
+	{
+		title: /^node_exporter on .+ doesn't answer$/,
+		as: (n) => `${n} node_exporters don't answer`
+	},
 	{ title: / doesn't answer pings$/, as: (n) => `${n} machines don't answer pings` },
 	{ title: / is relayed through /, as: (n) => `${n} machines are relayed` },
 	{ title: / \d+% full on /, as: (n) => `${n} disks are filling up` },

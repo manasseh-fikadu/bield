@@ -133,6 +133,13 @@ func (m mount) counts() bool {
 	return strings.HasPrefix(m.source, "/dev/")
 }
 
+// CountsDisk reports whether what's mounted at point is a disk that a Sample
+// lists besides the one that holds /, by its file system and what it's mounted
+// from. It doesn't know which are read-only, which don't count either.
+func CountsDisk(point, kind, source string) bool {
+	return mount{point: point, kind: kind, source: source}.counts()
+}
+
 // space names what m shares its space with: its ZFS pool, or else the disk.
 func (m mount) space() string {
 	if m.kind == "zfs" {

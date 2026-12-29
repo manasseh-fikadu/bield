@@ -35,6 +35,15 @@ export function agentState(d: Device, now: number): AgentState {
 		};
 	}
 	if (!a) {
+		if (d.exporter) {
+			return {
+				label: 'No agent',
+				status: 'unknown',
+				detail: d.exporter.stale
+					? "its node_exporter doesn't answer"
+					: 'measured by its node_exporter'
+			};
+		}
 		return agentRuns(d.os)
 			? { label: 'Not installed', status: 'unknown' }
 			: { label: 'Not supported', status: 'unknown' };

@@ -22,6 +22,7 @@
 	import { crumb } from '#lib/shell/header.svelte.js';
 	import { networkName, networkPlace } from '#lib/tailnet.js';
 	import type { Status } from '#lib/status.js';
+	import { knowsUsage } from '#lib/devices/exporter.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Card from '#lib/ui/Card.svelte';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -36,7 +37,7 @@
 	const devices = $derived(machinesOf(live.snapshot?.devices ?? []));
 	crumb(() => 'Agents');
 	const now = $derived(live.snapshot ? Date.parse(live.snapshot.generatedAt) : Date.now());
-	const reporting = $derived(devices.filter((d) => d.measuredBy).length);
+	const reporting = $derived(devices.filter(knowsUsage).length);
 
 	let rollouts = $state<AgentRollouts>();
 	const old = $derived(rolloutPicks(devices, 'update').picks.length);

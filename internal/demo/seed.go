@@ -93,6 +93,9 @@ func (d *Demo) seedPeople(ctx context.Context, st *store.Store) error {
 		if m.ignoreOffline {
 			ds.AlertOffline = new(false)
 		}
+		if m.exporter {
+			ds.ExporterPort = exporterPort
+		}
 		if ds.IsZero() {
 			continue
 		}
@@ -233,7 +236,7 @@ func shortSecs(d time.Duration) string { return fmt.Sprintf("%gs", d.Seconds()) 
 // reportsAt reports whether machine m sent metrics at t: a machine with
 // nothing to report doesn't, and one that left the tailnet stopped.
 func (d *Demo) reportsAt(m *machine, t time.Time) bool {
-	if m.index != 0 && !m.agent {
+	if m.index != 0 && !m.agent && !m.exporter {
 		return false
 	}
 	return m.offlineFor == 0 || t.Before(d.start.Add(-m.offlineFor))

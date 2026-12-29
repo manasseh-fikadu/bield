@@ -34,6 +34,8 @@ type counters struct {
 	rx, tx float64
 	// drives are the bytes read from and written to each drive, by name.
 	drives map[string]store.DriveIO
+	// busy and idle are the seconds each CPU was, for a node_exporter.
+	busy, idle float64
 }
 
 // Report plays the machines' agents until ctx ends: each machine that has one

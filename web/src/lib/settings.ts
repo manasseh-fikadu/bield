@@ -33,7 +33,7 @@ export const rules: RuleInfo[] = [
 	{
 		key: 'agentStopped',
 		label: 'Agent stopped',
-		description: "A device's agent has stopped reporting."
+		description: "A device's agent has stopped reporting, or its node_exporter doesn't answer."
 	},
 	{ key: 'disk', label: 'Disk full', description: "A device's disk is filling up." },
 	{
