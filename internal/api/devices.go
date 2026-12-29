@@ -70,13 +70,17 @@ func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {
 // setDeviceSettings answers PUT /api/devices/{id}/settings, which replaces a
 // device's settings, with the settings as they are now.
 func (h *handler) setDeviceSettings(w http.ResponseWriter, r *http.Request) {
-	d, _, ok := h.device(r)
+	d, historyID, ok := h.device(r)
 	if !ok {
 		h.notFound(w, r)
 		return
 	}
 	var body SetDeviceSettings
 	if !h.readJSON(w, r, &body) {
+		return
+	}
+	if body.ExporterPort != 0 && historyID == store.HubID {
+		h.writeJSON(w, r, http.StatusBadRequest, ErrorBody{Error: "Bield doesn't read a node_exporter on the machine it runs on"})
 		return
 	}
 	kind := h.kindOf(d, body.Kind)
@@ -91,6 +95,7 @@ func (h *handler) setDeviceSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	h.log.Info("changed a device's settings", "device", d.ID, "by", callerOf(r).login())
 	h.logAction(r, EventKindDevice, d.ID, "Changed the settings of "+h.deviceName(r, d.ID))
+	h.opts.Feed.exportersChanged()
 	h.opts.Feed.Poke()
 	h.writeJSON(w, r, http.StatusOK, DeviceSettings{
 		DisplayName:  ds.DisplayName,
@@ -101,6 +106,7 @@ func (h *handler) setDeviceSettings(w http.ResponseWriter, r *http.Request) {
 		Thresholds:   newDeviceThresholds(ds.Thresholds),
 		Notes:        ds.Notes,
 		RunnerPorts:  ds.RunnerPorts,
+		ExporterPort: ds.ExporterPort,
 	})
 }
 
@@ -149,13 +155,16 @@ func cleanSettings(s SetDeviceSettings, d tailnet.Device, kind DeviceKind, globa
 	if len(ports) > 0 && (ports[0] < 1 || ports[len(ports)-1] > 65535) {
 		return store.DeviceSettings{}, errors.New("a port is 1-65535")
 	}
+	if s.ExporterPort < 0 || s.ExporterPort > 65535 {
+		return store.DeviceSettings{}, errors.New("a port is 1-65535")
+	}
 	own := store.ThresholdOverrides(s.Thresholds)
 	if err := global.CheckOverrides(own); err != nil {
 		return store.DeviceSettings{}, err
 	}
 	out := store.DeviceSettings{
 		DisplayName: name, Kind: string(s.Kind), Thresholds: own,
-		Notes: strings.TrimRightFunc(s.Notes, unicode.IsSpace), RunnerPorts: ports,
+		Notes: strings.TrimRightFunc(s.Notes, unicode.IsSpace), RunnerPorts: ports, ExporterPort: s.ExporterPort,
 	}
 	if s.AlertOffline != nil && *s.AlertOffline != defaultAlertOffline(d) {
 		out.AlertOffline = s.AlertOffline

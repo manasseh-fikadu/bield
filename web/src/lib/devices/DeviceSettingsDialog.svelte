@@ -1,6 +1,7 @@
 <!--
 	Where admins change a device's display name, kind, alerts, its own alert
-	thresholds, the extra ports for its model runners and notes.
+	thresholds, the extra ports for its model runners, the port of its
+	node_exporter and notes.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -17,6 +18,7 @@
 	import Textarea from '#lib/ui/Textarea.svelte';
 	import { live } from '#lib/live.svelte.js';
 	import NumberInput from '#lib/settings/NumberInput.svelte';
+	import { parseExporterPort, takesExporter } from './exporter.js';
 	import { agentIgnoresPorts, parsePorts, runnerPortsSince } from './runnerPorts.js';
 	import { draftOf, thresholdsOf, thresholdsProblem } from './thresholds.js';
 
@@ -58,6 +60,8 @@
 	let notes = $derived(settings?.notes ?? '');
 	let ports = $derived(settings?.runnerPorts?.join(', ') ?? '');
 	const runnerPorts = $derived(parsePorts(ports));
+	let exporter = $derived(settings?.exporterPort ? String(settings.exporterPort) : '');
+	const exporterPort = $derived(parseExporterPort(exporter));
 	// A threshold that is NaN, an empty field, is the setting's.
 	let diskWarn = $derived(draftOf(settings?.thresholds).diskWarn);
 	let diskCritical = $derived(draftOf(settings?.thresholds).diskCritical);
@@ -92,7 +96,8 @@
 				alertPings,
 				thresholds: thresholdsOf(own),
 				notes,
-				runnerPorts: runnerPorts.ports
+				runnerPorts: runnerPorts.ports,
+				...(exporterPort.port ? { exporterPort: exporterPort.port } : {})
 			});
 			open = false;
 		} catch {
@@ -238,6 +243,21 @@
 				</p>
 			{/if}
 		{/if}
+		{#if takesExporter(device) || settings?.exporterPort}
+			<Field
+				label="node_exporter port"
+				hint="If the machine runs Prometheus's node_exporter, usually on port 9100, Bield reads its CPU, memory, disks and network from there while no agent reports. Leave it empty to turn that off."
+			>
+				<Input bind:value={exporter} inputmode="numeric" placeholder="Off" />
+			</Field>
+			{#if exporterPort.problem}
+				<p class="text-[12.5px] text-red-fg" role="alert">{exporterPort.problem}</p>
+			{:else if device.exporter?.error}
+				<p class="text-[12.5px] text-amber-fg">
+					Bield's last try failed: {device.exporter.error}.
+				</p>
+			{/if}
+		{/if}
 		<Field label="Notes" hint="Viewers can read these too.">
 			<Textarea
 				bind:value={notes}
@@ -253,7 +273,7 @@
 			type="submit"
 			form="{id}-form"
 			loading={saving}
-			disabled={!!problem || !!runnerPorts.problem}
+			disabled={!!problem || !!runnerPorts.problem || !!exporterPort.problem}
 		>
 			Save
 		</Button>

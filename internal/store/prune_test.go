@@ -78,12 +78,12 @@ func TestRetention_numbersUseIndexes(t *testing.T) {
 			if strings.HasPrefix(plan, "SCAN") && !strings.HasPrefix(plan, "SCAN history_") {
 				t.Errorf("%s: plan has %q", table, plan)
 			}
-			if strings.HasPrefix(plan, "SEARCH") && strings.Contains(plan, "_metrics") {
+			if strings.HasPrefix(plan, "SEARCH") && (strings.Contains(plan, "metrics") || strings.Contains(plan, "pings")) {
 				searches++
 			}
 		}
-		if searches != 8 {
-			t.Errorf("%s: the plan looks in %d tables with history, want 8", table, searches)
+		if searches != 12 {
+			t.Errorf("%s: the plan looks in %d tables with history, want 12", table, searches)
 		}
 	}
 }

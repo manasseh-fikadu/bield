@@ -61,7 +61,7 @@ func TestMachine_at(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, m := range newCast(40, 1) {
 		// Nothing measures a phone, so what it would do doesn't matter.
-		if !m.agent && m.index != 0 {
+		if !m.agent && !m.exporter && m.index != 0 {
 			continue
 		}
 		for i := range 3 * 24 * 60 {
@@ -112,5 +112,23 @@ func TestProbe(t *testing.T) {
 	garage := probes[2]
 	if !garage.downAt(start.Add(time.Hour), start) {
 		t.Error("the garage camera should be down for good: its outage has no end")
+	}
+}
+
+func TestMachine_exporterHistory(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	found := false
+	for _, m := range newCast(60, 1) {
+		if !m.exporter {
+			continue
+		}
+		found = true
+		r := m.at(now, now)
+		if d, s, g := m.drivesAt(now, r), m.sensorsAt(now, r), m.gpusAt(now, r); d != nil || s != nil || g != nil || m.battery {
+			t.Errorf("%s has a history that a node_exporter doesn't give: drives %v, sensors %v, GPUs %v, battery %v", m.name, d, s, g, m.battery)
+		}
+	}
+	if !found {
+		t.Fatal("no machine of the demo has a node_exporter")
 	}
 }

@@ -32,7 +32,7 @@ type SensorBucket struct {
 }
 
 var sensorsSeries = series{
-	name: "sensors", raw: "sensor_metrics", rollup: "sensor_metrics_rollup", device: numbered,
+	name: "sensors", raw: "sensor_metrics", rollup: "sensor_metrics_rollup",
 	fine: `INSERT OR REPLACE INTO sensor_metrics_rollup (device, step, ts, sensor, n, value)
 		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, sensor, COUNT(*), AVG(value)
 		FROM sensor_metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS + `, sensor`,

@@ -786,6 +786,47 @@ test('an admin adds ports for model runners, and old agents are named', async ({
 	await expect(dialog).toHaveCount(0);
 });
 
+test('an admin has a machine measured by its node_exporter', async ({ page }) => {
+	await page.route('**/api/stream', async (route) => {
+		const snap = await (await page.request.get('/api/snapshot')).json();
+		const desktop = snap.devices.find((d: { name: string }) => d.name === 'Desktop');
+		delete desktop.agent;
+		desktop.measuredBy = 'node_exporter';
+		desktop.exporter = {
+			lastSeen: new Date().toISOString(),
+			stale: false,
+			error: 'nothing listens on port 9200 at its tailnet address'
+		};
+		desktop.settings.exporterPort = 9200;
+		await route.fulfill({
+			contentType: 'text/event-stream',
+			body: `event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`
+		});
+	});
+	await visit(page, '/devices');
+	const main = page.getByRole('main');
+	await main.getByRole('link', { name: 'Desktop' }).first().click();
+	await expect(main.getByText('from node_exporter')).toBeVisible();
+
+	await main.getByRole('button', { name: 'Edit' }).click();
+	const dialog = page.getByRole('dialog');
+	const port = dialog.getByLabel('node_exporter port');
+	await expect(port).toHaveValue('9200');
+	await expect(dialog.getByText(/last try failed: nothing listens on port 9200/)).toBeVisible();
+	await port.fill('70000');
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+	await port.fill('9100');
+	const saved = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/settings'));
+	await page.route('**/api/devices/*/settings', (route) =>
+		route.fulfill({ json: { displayName: '', exporterPort: 9100 } })
+	);
+	await dialog.getByRole('button', { name: 'Save' }).click();
+	expect((await saved).postDataJSON().exporterPort).toBe(9100);
+	await expect(dialog).toHaveCount(0);
+});
+
 test('a viewer sees no ports, processes, units or containers of runners', async ({
 	page
 }, info) => {

@@ -42,8 +42,6 @@ type series struct {
 	name string
 	// raw and rollup are its tables.
 	raw, rollup string
-	// device is the condition for the rows of the device whose ID is ?2.
-	device string
 	// fine folds samples with ?1 <= ts < ?2 into buckets of FineStep, and
 	// coarse folds those buckets into buckets of CoarseStep.
 	fine, coarse string
@@ -62,27 +60,27 @@ func weighted(col string) string {
 }
 
 var metricsSeries = series{
-	name: "metrics", raw: "metrics", rollup: "metrics_rollup", device: "device_id = ?2",
-	fine: `INSERT OR REPLACE INTO metrics_rollup (device_id, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
-		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*),
+	name: "metrics", raw: "metrics", rollup: "metrics_rollup",
+	fine: `INSERT OR REPLACE INTO metrics_rollup (device, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
+		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*),
 			AVG(cpu), AVG(mem), AVG(disk), AVG(load1), AVG(net_rx), AVG(net_tx), AVG(temp), AVG(battery)
-		FROM metrics WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS,
-	coarse: `INSERT OR REPLACE INTO metrics_rollup (device_id, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
-		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, SUM(n),
+		FROM metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS,
+	coarse: `INSERT OR REPLACE INTO metrics_rollup (device, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
+		SELECT device, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, SUM(n),
 			` + weighted("cpu") + `, ` + weighted("mem") + `, ` + weighted("disk") + `, ` + weighted("load1") + `,
 			` + weighted("net_rx") + `, ` + weighted("net_tx") + `, ` + weighted("temp") + `, ` + weighted("battery") + `
-		FROM metrics_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS,
+		FROM metrics_rollup WHERE ` + everyDevice + ` AND step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + coarseMS,
 }
 
 var pingsSeries = series{
-	name: "pings", raw: "pings", rollup: "pings_rollup", device: "device_id = ?2",
-	fine: `INSERT OR REPLACE INTO pings_rollup (device_id, step, ts, pings, replies, rtt_ms)
-		SELECT device_id, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*), COUNT(rtt_ms), AVG(rtt_ms)
-		FROM pings WHERE ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + fineMS,
-	coarse: `INSERT OR REPLACE INTO pings_rollup (device_id, step, ts, pings, replies, rtt_ms)
-		SELECT device_id, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, SUM(pings), SUM(replies),
+	name: "pings", raw: "pings", rollup: "pings_rollup",
+	fine: `INSERT OR REPLACE INTO pings_rollup (device, step, ts, pings, replies, rtt_ms)
+		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, COUNT(*), COUNT(rtt_ms), AVG(rtt_ms)
+		FROM pings WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS,
+	coarse: `INSERT OR REPLACE INTO pings_rollup (device, step, ts, pings, replies, rtt_ms)
+		SELECT device, ` + coarseS + `, ts / ` + coarseMS + ` * ` + coarseMS + `, SUM(pings), SUM(replies),
 			SUM(rtt_ms * replies) / NULLIF(SUM(replies), 0)
-		FROM pings_rollup WHERE step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device_id, ts / ` + coarseMS,
+		FROM pings_rollup WHERE ` + everyDevice + ` AND step = ` + fineS + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + coarseMS,
 }
 
 var allSeries = []series{metricsSeries, pingsSeries, disksSeries, drivesSeries, sensorsSeries, gpusSeries}
@@ -212,21 +210,25 @@ func (s *Store) AddMetricsRollups(ctx context.Context, rows []MetricsRollup) err
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `
-			INSERT OR REPLACE INTO metrics_rollup (device_id, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
+			INSERT OR REPLACE INTO metrics_rollup (device, step, ts, n, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
+		nums := newNumbers(tx)
 		for _, r := range rows {
-			_, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), r.N,
+			device, err := nums.device(ctx, r.DeviceID, r.At)
+			if err != nil {
+				return err
+			}
+			_, err = stmt.ExecContext(ctx, device, int64(r.Step/time.Second), r.At.UnixMilli(), r.N,
 				nullFloat(r.CPU), nullFloat(r.Mem), nullFloat(r.Disk), nullFloat(r.Load1),
 				nullFloat(r.NetRx), nullFloat(r.NetTx), nullFloat(r.Temp), nullFloat(r.Battery))
 			if err != nil {
 				return err
 			}
 		}
-		nums := newNumbers(tx)
 		if err := addDiskRollups(ctx, nums, rows); err != nil {
 			return err
 		}
@@ -264,15 +266,20 @@ func (s *Store) AddPingRollups(ctx context.Context, rows []PingRollup) error {
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `
-			INSERT OR REPLACE INTO pings_rollup (device_id, step, ts, pings, replies, rtt_ms)
+			INSERT OR REPLACE INTO pings_rollup (device, step, ts, pings, replies, rtt_ms)
 			VALUES (?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
+		nums := newNumbers(tx)
 		for _, r := range rows {
+			device, err := nums.device(ctx, r.DeviceID, r.At)
+			if err != nil {
+				return err
+			}
 			rtt := sql.NullFloat64{Float64: ms(r.RTT), Valid: r.Replies > 0}
-			if _, err := stmt.ExecContext(ctx, r.DeviceID, int64(r.Step/time.Second), r.At.UnixMilli(), r.Pings, r.Replies, rtt); err != nil {
+			if _, err := stmt.ExecContext(ctx, device, int64(r.Step/time.Second), r.At.UnixMilli(), r.Pings, r.Replies, rtt); err != nil {
 				return err
 			}
 		}
@@ -313,7 +320,7 @@ func (s *Store) spanFor(ctx context.Context, sr series, deviceID string, since t
 		return sp
 	}
 	var last sql.NullInt64
-	err := s.db.QueryRowContext(ctx, "SELECT MAX(ts) FROM "+sr.rollup+" WHERE "+sr.device+" AND step = ?1",
+	err := s.db.QueryRowContext(ctx, "SELECT MAX(ts) FROM "+sr.rollup+" WHERE "+numbered+" AND step = ?1",
 		int64(step/time.Second), deviceID).Scan(&last)
 	if err != nil || !last.Valid {
 		return sp

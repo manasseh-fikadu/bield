@@ -24,7 +24,7 @@ Bield raises an alert when a rule's condition is true, and resolves it after the
 | Device offline | A device has left the tailnet. | Minutes offline before an alert (1 to 10080) | 10 | Warning |
 | Relayed connection | A device that was direct is reached through a relay. | | | Warning |
 | Key expiring | A device's Tailscale key is about to expire. | Days left before it does (1 to 365) | 14 | Warning, critical in the last 48 hours |
-| Agent stopped | An [agent](agent.md) hasn't sent a heartbeat for 90 seconds. | | | Warning |
+| Agent stopped | An [agent](agent.md) hasn't sent a heartbeat for 90 seconds, or a [node_exporter](node-exporter.md) that Bield reads hasn't answered for as long. | | | Warning |
 | Disk full | One of a device's disks is filling up. | Warning at, critical at (percent) | 85, 95 | Warning, then critical |
 | RAID and ZFS | A Linux machine's software [RAID array or ZFS pool](agent.md#raid-and-zfs) has lost a drive or stopped working. | | | Warning, critical when it failed or isn't running |
 | Drive health | A drive of a Linux machine that has [drive health](agent.md#drive-health) set up can't read some of its sectors, is worn out or too hot, or says it's failing. | | | Warning, critical when it's failing |
@@ -42,7 +42,7 @@ All fifteen rules are on by default, and the AI usage budget raises nothing unti
 - A device only alerts when it's offline if it has been seen before and its **Alert when offline** switch is on. That switch is on for everything except phones and tablets.
 - A device that is online but misses its pings alerts if its **Alert on missed pings** switch is on. It takes as many missed pings in a row, a minute apart, as the checks' failures before an alert. That switch is on for everything except phones and tablets, which can stay on the tailnet while they sleep and don't answer. With it off, the device's ping check still fails on the Checks page, and the device says it isn't answering pings without needing attention.
 - A device alerts when it's relayed if Bield's last five pings to it, a minute apart, came back through a DERP server or a peer relay, it was direct at some point in the last week, and its **Alert when relayed** switch is on. That switch is on for servers only, since laptops and phones move between networks and some networks only let relays through. A device that has never been direct, such as one behind a strict NAT, doesn't alert. The alert stays open while the device is offline, and resolves a minute after a ping comes back direct. Bield only sees its own connection to each device, so two other machines can be relayed to each other while both are direct to Bield.
-- Disk, memory and CPU alerts need measurements. Bield measures the machine it runs on if that's Linux, and every other machine needs [the agent](agent.md). The CPU figure is the average over the window you set.
+- Disk, memory and CPU alerts need measurements. Bield measures the machine it runs on if that's Linux, and every other machine needs [the agent](agent.md) or a [node_exporter](node-exporter.md). The CPU figure is the average over the window you set.
 - Each [disk of a device](agent.md#which-disks) has an alert of its own, with the same limits. The alert names the disk, unless it's the one that holds `/` or the Windows system drive.
 - Each RAID array and ZFS pool has an alert of its own. A RAID array's stays open until the drive that failed is out of it, even if a spare took over.
 - Each drive has an alert of its own. Bield reads the drives once an hour, so the alert can take that long to open, and to resolve after you replace the drive.
@@ -66,7 +66,7 @@ From the command line, `bield settings set aiBudget.cost=100 aiBudget.window=7d`
 
 ### Per-device thresholds
 
-A device's page has an **Edit** button, which opens its settings: a display name, its type, notes (viewers can read them), [extra ports for model runners](inference.md#a-runner-on-another-port) on a machine with an agent, the **Alert when offline**, **Alert when relayed** and **Alert on missed pings** switches, and thresholds for **Disk warning**, **Disk critical**, **Memory**, **CPU** and **Offline after**. A field you leave empty uses the setting above. A critical disk level below the warning one is raised to the warning one. The CPU window and the other thresholds aren't a device's to change. The disk thresholds are for all of its disks.
+A device's page has an **Edit** button, which opens its settings: a display name, its type, notes (viewers can read them), [extra ports for model runners](inference.md#a-runner-on-another-port) on a machine with an agent, the port of its [node_exporter](node-exporter.md), the **Alert when offline**, **Alert when relayed** and **Alert on missed pings** switches, and thresholds for **Disk warning**, **Disk critical**, **Memory**, **CPU** and **Offline after**. A field you leave empty uses the setting above. A critical disk level below the warning one is raised to the warning one. The CPU window and the other thresholds aren't a device's to change. The disk thresholds are for all of its disks.
 
 ## Notifications
 

@@ -44,6 +44,9 @@ func (m *machine) disksAt(t time.Time) []store.DiskUse {
 // when it is doing r. Most of it follows the network and the CPU, and the first
 // drive does the most.
 func (m *machine) drivesAt(t time.Time, r reading) []store.DriveIO {
+	if m.exporter {
+		return nil // Bield doesn't read disk I/O from a node_exporter
+	}
 	names := m.drives
 	if names == nil {
 		names = []string{"sda"}
