@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,11 @@ const (
 	// coldDelay is how long a container Bield has no counters for waits for
 	// its second sample.
 	coldDelay = time.Second
+	// nameTTL is how long the name of a container that's gone is kept, which is
+	// as long as the usage history that can still show it.
+	nameTTL = 7 * 24 * time.Hour
+	// shortID is how long the short form of a container's ID is.
+	shortID = 12
 	// parallel is how many requests a Host sends at once, which is gentle on
 	// a socket that comes through SSH.
 	parallel = 8
@@ -46,7 +52,15 @@ type Host struct {
 	inspections map[string]inspection
 	counters    map[string]Counters
 	feeds       map[string]*feed
-	closed      bool
+	// names holds the name of each container that was in a list, by its short
+	// ID.
+	names  map[string]seenName
+	closed bool
+}
+
+type seenName struct {
+	name string
+	at   time.Time
 }
 
 type inspection struct {
@@ -65,6 +79,7 @@ func NewHost(client *Client) *Host {
 		info:    newCache[Info](infoTTL),
 		disk:    newCache[*DiskUsage](diskTTL),
 		feeds:   map[string]*feed{},
+		names:   map[string]seenName{},
 	}
 }
 
@@ -85,7 +100,38 @@ func (h *Host) Close() {
 
 // Containers returns every container, as the list says it.
 func (h *Host) Containers(ctx context.Context) ([]RawContainer, error) {
-	return h.list.get(ctx, h.client.List)
+	return h.list.get(ctx, func(ctx context.Context) ([]RawContainer, error) {
+		list, err := h.client.List(ctx)
+		if err == nil {
+			h.noteNames(list)
+		}
+		return list, err
+	})
+}
+
+func (h *Host) noteNames(list []RawContainer) {
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range list {
+		h.names[short(c.ID)] = seenName{name: name(c), at: now}
+	}
+	maps.DeleteFunc(h.names, func(_ string, n seenName) bool { return now.Sub(n.at) > nameTTL })
+}
+
+// Names returns the names of the containers with the given short IDs, by ID, as
+// the lists so far had them, so it knows containers that were removed since. It
+// leaves out those it doesn't know, and asks Docker nothing.
+func (h *Host) Names(ids []string) map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]string, len(ids))
+	for _, id := range ids {
+		if n, ok := h.names[id]; ok {
+			out[id] = n.name
+		}
+	}
+	return out
 }
 
 // An Entry is a container with what's known of it: its entry in the list, its
@@ -313,8 +359,10 @@ func name(c RawContainer) string {
 	if len(c.Names) > 0 {
 		return strings.TrimPrefix(c.Names[0], "/")
 	}
-	return c.ID[:min(len(c.ID), 12)]
+	return short(c.ID)
 }
+
+func short(id string) string { return id[:min(len(id), shortID)] }
 
 // Name returns the container's name.
 func (c RawContainer) Name() string { return name(c) }
