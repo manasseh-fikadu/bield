@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -563,6 +564,78 @@ func TestIsRunner(t *testing.T) {
 		if got := IsRunner("x", tt.name); got != tt.want {
 			t.Errorf("IsRunner(%q) = %t, want %t", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestDescriptions(t *testing.T) {
+	t.Parallel()
+	const show = `echo "systemctl $*" >>"$FAKE/log"
+while [ "$1" != -- ]; do shift; done
+shift
+for unit; do
+	[ -n "$next" ] && echo
+	next=1
+	echo "Id=$unit"
+	case $unit in
+	syncthing.service) echo "Description=Syncthing = file sync" ;;
+	wordy.service) printf 'Description=%0300d\n' 0 ;;
+	blank.service) echo "Description=" ;;
+	*) echo "Description=$unit" ;;
+	esac
+done`
+	const systemctl = "systemctl --user --no-pager show --property=Id,Description -- "
+	for _, tt := range []struct {
+		name      string
+		user      string
+		units     []string
+		systemctl string
+		env       []string
+		want      map[string]string
+		wantRan   []string
+		wantErr   error
+	}{
+		{
+			name: "own services", user: "alice", units: []string{"missing", "syncthing", "blank"}, systemctl: show,
+			want:    map[string]string{"syncthing": "Syncthing = file sync"},
+			wantRan: []string{systemctl + "missing.service syncthing.service blank.service"},
+		},
+		{
+			name: "no user is the SSH user", units: []string{"syncthing"}, systemctl: show,
+			want: map[string]string{"syncthing": "Syncthing = file sync"}, wantRan: []string{systemctl + "syncthing.service"},
+		},
+		{
+			name: "another user's, as root", user: "bob", units: []string{"syncthing"}, systemctl: show, env: []string{"FAKE_UID=0", "FAKE_USER=root"},
+			want:    map[string]string{"syncthing": "Syncthing = file sync"},
+			wantRan: []string{"systemctl --user --machine=bob@ --no-pager show --property=Id,Description -- syncthing.service"},
+		},
+		{name: "another user's, without sudo", user: "bob", units: []string{"syncthing"}, systemctl: show, want: map[string]string{}, wantRan: []string{""}},
+		{
+			name: "names that aren't a unit's", user: "alice", units: []string{"systemd --user", "syncthing"}, systemctl: show,
+			want: map[string]string{"syncthing": "Syncthing = file sync"}, wantRan: []string{systemctl + "syncthing.service"},
+		},
+		{name: "nothing to ask", user: "alice", units: []string{"systemd --user"}, systemctl: show, want: map[string]string{}, wantRan: []string{""}},
+		{
+			name: "a long one", user: "alice", units: []string{"wordy"}, systemctl: show,
+			want: map[string]string{"wordy": strings.Repeat("0", 199) + "…"}, wantRan: []string{systemctl + "wordy.service"},
+		},
+		{name: "no systemd", user: "alice", units: []string{"syncthing"}, wantRan: []string{""}, wantErr: ErrNoSystemd},
+		{name: "bad user", user: "bob; reboot", units: []string{"syncthing"}, systemctl: show, wantRan: []string{""}, wantErr: ErrBadUser},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fakes := map[string]string{"id": fakeID, "sudo": fakeSudo}
+			if tt.systemctl != "" {
+				fakes["systemctl"] = tt.systemctl
+			}
+			m := newMachine(t, fakes, tt.env...)
+			got, err := Descriptions(t.Context(), m, "box", tt.user, tt.units)
+			if !errors.Is(err, tt.wantErr) || !maps.Equal(got, tt.want) {
+				t.Errorf("Descriptions = %q, %v, want %q, %v", got, err, tt.want, tt.wantErr)
+			}
+			if ran := m.log(); !slices.Equal(ran, tt.wantRan) {
+				t.Errorf("ran %q, want %q", ran, tt.wantRan)
+			}
+		})
 	}
 }
 
