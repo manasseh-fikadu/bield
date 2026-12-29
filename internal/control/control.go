@@ -198,6 +198,83 @@ func Unit(ctx context.Context, r Remote, deviceID, unit, user string, action Uni
 	return failure("systemctl "+string(action)+" "+unit, res)
 }
 
+// describeScript prints the Description of each of user $1's units after it, or
+// of the SSH user's if $1 is empty. It prints nothing for another user's units
+// unless it runs as root: it runs because someone opened a page, which is no
+// reason to use sudo.
+const describeScript = `user=$1
+shift
+command -v systemctl >/dev/null 2>&1 || exit 93
+uid=$(id -u)
+if [ -z "$user" ] || [ "$user" = "$(id -un)" ]; then
+	export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+	exec systemctl --user --no-pager show --property=Id,Description -- "$@"
+fi
+[ "$uid" = 0 ] || exit 0
+exec systemctl --user --machine="$user@" --no-pager show --property=Id,Description -- "$@"
+`
+
+// maxDescription is how many characters of a unit's Description are kept.
+const maxDescription = 200
+
+// Descriptions returns what systemd says each of a user's services is, by the
+// name it was given, or of the SSH user's if user is "". It leaves out the ones
+// systemd has no Description for, and names that can't be a unit's.
+func Descriptions(ctx context.Context, r Remote, deviceID, user string, names []string) (map[string]string, error) {
+	if user != "" {
+		if err := checkUser(user); err != nil {
+			return nil, err
+		}
+	}
+	args := []string{user}
+	var asked []string
+	for _, name := range names {
+		if unit, err := UnitName(name); err == nil {
+			asked, args = append(asked, name), append(args, unit)
+		}
+	}
+	if len(asked) == 0 {
+		return map[string]string{}, nil
+	}
+	res, err := r.Exec(ctx, deviceID, describeScript, args...)
+	switch {
+	case err != nil:
+		return nil, err
+	case res.Code == codeNoSystem:
+		return nil, ErrNoSystemd
+	case res.Code != 0:
+		return nil, failure("systemctl show", res)
+	}
+	out := map[string]string{}
+	// systemctl shows the units in the order it was given them, with an empty
+	// line in between.
+	blocks := strings.Split(strings.TrimSpace(string(res.Stdout)), "\n\n")
+	if len(blocks) != len(asked) {
+		return out, nil
+	}
+	for i, block := range blocks {
+		var id, desc string
+		for line := range strings.Lines(block) {
+			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+			switch key {
+			case "Id":
+				id = value
+			case "Description":
+				desc = value
+			}
+		}
+		// A unit without a Description, or that isn't there, has its name.
+		if desc == "" || desc == id || desc == args[i+1] {
+			continue
+		}
+		if r := []rune(desc); len(r) > maxDescription {
+			desc = string(r[:maxDescription-1]) + "…"
+		}
+		out[asked[i]] = desc
+	}
+	return out, nil
+}
+
 // runners matches the names, programs and images of the model runners Bield
 // starts and stops, in lowercase. The agent finds them by names like these.
 var runners = regexp.MustCompile(`ollama|lm-?studio|llmster|vllm|sglang|llama[-_.]?(server|cpp|swap|file)|local-?ai|text-generation-|(^|[/_-])tgi\b|koboldcpp|xinference|mlx[-_]lm|tabbyapi|aphrodite|sonar serve|lmdeploy|model-runner|mlc[-_]llm|lemond|lemonade|/nim/`)

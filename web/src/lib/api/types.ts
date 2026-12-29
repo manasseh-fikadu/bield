@@ -2411,12 +2411,21 @@ export type UsageKind = typeof UsageKindContainer | typeof UsageKindService | ty
  */
 export interface UsageGroup {
   /**
-   * Key is the group's kind and name, as "kind:name". It's the same from
-   * one sample to the next.
+   * Key is the group's kind and name, as "kind:name", where a container's
+   * name is its short ID. It's the same from one sample to the next.
    */
   key: string;
   kind: UsageKind;
+  /**
+   * Name is what to call the group. A container has the name Docker gives
+   * it, or its short ID if Bield can't tell.
+   */
   name: string;
+  /**
+   * Description is what systemd says a user service is, if Bield can ask it
+   * over SSH.
+   */
+  description?: string;
   /**
    * CPU is the group's share of the machine's CPU time, all cores
    * together, in percent, so the groups add up to the machine's CPU.
@@ -2654,6 +2663,9 @@ export interface UsageHistory {
  * in which the group was too small to store counts as zero.
  */
 export interface UsageConsumer {
+  /**
+   * Key, Kind and Name are as in UsageGroup.
+   */
   key: string;
   kind: UsageKind;
   name: string;

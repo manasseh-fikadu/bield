@@ -153,8 +153,7 @@
 		};
 	});
 
-	// Containers are named by their short ID in a sample, and Docker's list
-	// has what an admin needs to stop one.
+	// Docker's list has what an admin needs to stop a container.
 	$effect(() => {
 		if (!open || !admin || !docker) {
 			return;
@@ -273,6 +272,11 @@
 				<span class="truncate text-[13px] font-medium text-fg" title={g.name}>{g.name}</span>
 				<Badge tone={kindTone(g.kind)}>{kindLabel(g.kind)}</Badge>
 			</div>
+			{#if g.description}
+				<div class="mt-0.5 truncate text-[12px] text-fg-subtle" title={g.description}>
+					{g.description}
+				</div>
+			{/if}
 			{@render bar(g[metric])}
 			<div class="mt-1 truncate text-[11.5px] text-fg-subtle">
 				{plural(g.procs, 'process', 'processes')}{#if g.top.length}<span class="text-fg-faint">

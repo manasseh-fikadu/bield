@@ -182,7 +182,17 @@
 								<span class="flex min-w-0 items-center">
 									<span class="w-5 shrink-0"><StatusDot {status} class="block" /></span>
 									<span class="flex min-w-0 items-baseline gap-2.5">
-										<span class="truncate text-[13px] leading-5 font-medium text-fg">{g.name}</span>
+										<span class="truncate text-[13px] leading-5 font-medium text-fg" title={g.name}>
+											{g.name}
+										</span>
+										{#if g.description}
+											<span
+												class="min-w-0 flex-1 basis-0 truncate pr-4 text-[12px] leading-5 text-fg-faint max-sm:hidden"
+												title={g.description}
+											>
+												{g.description}
+											</span>
+										{/if}
 										{#if problem}
 											<span class="text-[12px] leading-5 text-amber">{problem}</span>
 										{/if}

@@ -418,6 +418,8 @@ type handler struct {
 	desktopSessions desktopSessions
 	// diskScans are the scans of folders Bield keeps for a while.
 	diskScans diskScans
+	// units are the descriptions of machines' user services.
+	units unitNotes
 	// rollouts updates the agents of many machines, or takes them back.
 	rollouts *rollouts
 	// limits keep a machine from calling the routes for agents in a loop.

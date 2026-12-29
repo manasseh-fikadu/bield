@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -530,6 +531,49 @@ func TestHost_Name(t *testing.T) {
 	if got, err := h.Name(t.Context(), "gone"); err != nil || got != "web" {
 		t.Errorf("Name(gone) = %q, %v, want the inspected name", got, err)
 	}
+}
+
+// The names of containers that were removed stay, for the history that shows
+// them, but not forever.
+func TestHost_Names(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const web, old = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+		var list atomic.Value
+		list.Store([]map[string]any{
+			{"Id": web + strings.Repeat("0", 52), "Names": []string{"/web"}},
+			{"Id": old + strings.Repeat("0", 52), "Names": []string{"/old"}},
+		})
+		e := newEngine()
+		e.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			reply(w, list.Load())
+			return true
+		}
+		h := docker.NewHost(client(t, e))
+		defer h.Close()
+		check := func(when string, want map[string]string) {
+			t.Helper()
+			if got := h.Names([]string{web, old, "cccccccccccc"}); !maps.Equal(got, want) {
+				t.Errorf("Names() %s = %v, want %v", when, got, want)
+			}
+		}
+		refresh := func(after time.Duration) {
+			t.Helper()
+			time.Sleep(after)
+			if _, err := h.Containers(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		check("before a list", map[string]string{})
+		refresh(0)
+		check("after it", map[string]string{web: "web", old: "old"})
+		list.Store([]map[string]any{{"Id": web + strings.Repeat("0", 52), "Names": []string{"/shop"}}})
+		refresh(time.Minute)
+		check("after a rename and a removal", map[string]string{web: "shop", old: "old"})
+		refresh(8 * 24 * time.Hour)
+		check("a week later", map[string]string{web: "shop"})
+	})
 }
 
 func TestCache_failureIsNotKept(t *testing.T) {
