@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Changed
+
+- The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).
+
 ## 0.14.0 - 2026-12-28
 
 This release watches the hardware of your machines, from every disk to GPUs and RAID, and lets you update many agents at once and go back if an upgrade goes wrong. It also makes the dashboard's charts and pages easier to read, and has a guide for Authelia and authentik. Update the agents to 1.9.1 from the Agents page. Bield adds tables to its database when it starts, which needs no action from you.

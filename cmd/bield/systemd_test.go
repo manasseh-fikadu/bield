@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -23,19 +24,18 @@ func TestServe_tellsSystemd(t *testing.T) {
 	t.Setenv("NOTIFY_SOCKET", socket)
 
 	cfg := testConfig(t, config.Embedded)
-	olderDatabase(t, cfg.DataDir)
+	_, _, steps := olderDatabase(t, cfg.DataDir)
 	log := startServe(t, cfg, fakeTailnet(tailnet.StateRunning))
 	log.waitFor(t, "bield is running")
 
 	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"STATUS=Starting",
-		"STATUS=Updating the database: Saving a copy of the database (1 of 2)",
-		"STATUS=Updating the database: Updating the database (2 of 2)",
-		"STATUS=Running at http",
+	want := []string{"STATUS=Starting"}
+	for i, step := range steps {
+		want = append(want, fmt.Sprintf("STATUS=Updating the database: %s (%d of %d)", step, i+1, len(steps)))
 	}
+	want = append(want, "STATUS=Running at http")
 	buf := make([]byte, 1024)
 	for _, w := range want {
 		n, err := conn.Read(buf)

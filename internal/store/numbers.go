@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// The history of disks, drives, sensors and GPUs has a row for each of them
-// every 30 seconds, so its rows have numbers in place of the device's ID and
-// the name: those of the rows in history_devices and history_names.
+// The history of metrics, round-trip times, disks, drives, sensors and GPUs has
+// a row for each of them once or twice a minute, so its rows have numbers in
+// place of the device's ID and the name of the disk or sensor: those of the
+// rows in history_devices and history_names.
 
 // The kinds of names in history_names, besides those of sensors, which are
 // their SensorKind.
@@ -44,7 +45,7 @@ func expireNumbers(table string) string {
 	old := " AND ts < ?1 + " + strconv.FormatInt(usedEvery.Milliseconds(), 10) + ")"
 	var query strings.Builder
 	query.WriteString("DELETE FROM " + table + " WHERE used_at < ?1")
-	for _, sr := range []series{disksSeries, drivesSeries, sensorsSeries, gpusSeries} {
+	for _, sr := range allSeries {
 		query.WriteString(" AND NOT EXISTS (SELECT 1 FROM " + sr.raw + " WHERE " + everyDevice + old +
 			" AND NOT EXISTS (SELECT 1 FROM " + sr.rollup + " WHERE " + everyDevice + " AND step IN (" + fineS + ", " + coarseS + ")" + old)
 	}

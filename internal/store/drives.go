@@ -25,7 +25,7 @@ type DriveBucket struct {
 // The rows have whole bytes, since SQLite keeps those in less than half the space
 // of a number with a fraction.
 var drivesSeries = series{
-	name: "drives", raw: "drive_metrics", rollup: "drive_metrics_rollup", device: numbered,
+	name: "drives", raw: "drive_metrics", rollup: "drive_metrics_rollup",
 	fine: `INSERT OR REPLACE INTO drive_metrics_rollup (device, step, ts, drive, n, read, write)
 		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, drive, COUNT(*), ROUND(AVG(read)), ROUND(AVG(write))
 		FROM drive_metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS + `, drive`,
