@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,8 +19,9 @@ import (
 )
 
 // olderDatabase makes the database of a Bield that's missing the last
-// migration, and returns a connection to it and the latest version.
-func olderDatabase(t *testing.T, dataDir string) (db *sql.DB, latest int) {
+// migration, and returns a connection to it, the latest version, and what Bield
+// says while it updates it.
+func olderDatabase(t *testing.T, dataDir string) (db *sql.DB, latest int, steps []string) {
 	t.Helper()
 	files, err := filepath.Glob("../../internal/store/migrations/*.sql")
 	if err != nil || len(files) < 2 {
@@ -50,7 +52,20 @@ func olderDatabase(t *testing.T, dataDir string) (db *sql.DB, latest int) {
 		exec(string(body))
 	}
 	exec("PRAGMA user_version = " + strconv.Itoa(latest-1))
-	return db, latest
+	steps = []string{"Saving a copy of the database"}
+	body, err := os.ReadFile(files[latest-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(body)) {
+		if label, ok := strings.CutPrefix(line, "-- step: "); ok {
+			steps = append(steps, strings.TrimSpace(label))
+		}
+	}
+	if len(steps) == 1 {
+		steps = append(steps, "Updating the database")
+	}
+	return db, latest, steps
 }
 
 // While Bield updates the database, everyone who asks hears how far it is, on
@@ -59,7 +74,8 @@ func TestServe_updatesDatabase(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, config.Embedded)
 	cfg.HTTPListen = "127.0.0.1:0"
-	db, latest := olderDatabase(t, cfg.DataDir)
+	db, latest, steps := olderDatabase(t, cfg.DataDir)
+	total := fmt.Sprintf(`"total":%d`, len(steps))
 	// The update waits for this lock, for up to 5 seconds.
 	if _, err := db.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
@@ -70,10 +86,10 @@ func TestServe_updatesDatabase(t *testing.T) {
 
 	client := tn.Client(laptopIP)
 	code, body := getUntil(t, client, tailnettest.URL+"/api/startup", func(_ int, body string) bool {
-		return strings.Contains(body, `"total":2`)
+		return strings.Contains(body, total)
 	})
-	if code != http.StatusOK || !strings.Contains(body, `"label":"Saving a copy of the database","done":0,"total":2`) {
-		t.Errorf("GET /api/startup = %d %s, want the first of 2 parts", code, body)
+	if code != http.StatusOK || !strings.Contains(body, `"label":"Saving a copy of the database","done":0,`+total) {
+		t.Errorf("GET /api/startup = %d %s, want the first of %d parts", code, body, len(steps))
 	}
 	if code, body := get(t, client, tailnettest.URL+"/api/health"); code != http.StatusServiceUnavailable {
 		t.Errorf("GET /api/health = %d %s, want 503", code, body)
@@ -109,7 +125,7 @@ func TestServe_updateFails(t *testing.T) {
 		t.Run("stopped="+strconv.FormatBool(stop), func(t *testing.T) {
 			t.Parallel()
 			cfg := testConfig(t, config.Embedded)
-			db, latest := olderDatabase(t, cfg.DataDir)
+			db, latest, _ := olderDatabase(t, cfg.DataDir)
 			if _, err := db.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
 				t.Fatal(err)
 			}

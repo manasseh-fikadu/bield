@@ -341,9 +341,11 @@ func TestChecks_history(t *testing.T) {
 	c := addStoredCheck(t, st, store.Check{Name: "API", Kind: "tcp", Target: "db:5432", Group: "g", Interval: time.Minute, Timeout: time.Second})
 	// Four results in one 5-minute step.
 	addResults(t, st, c.ID, now.Add(-90*time.Minute).Truncate(5*time.Minute), true, false, true, true)
+	// Two pings in one 1-minute step.
+	pinged := now.Add(-30 * time.Minute).Truncate(time.Minute)
 	err := st.AddPings(t.Context(), []store.Ping{
-		{DeviceID: "laptop", At: now.Add(-30 * time.Minute), Replied: true, RTT: 8 * time.Millisecond},
-		{DeviceID: "laptop", At: now.Add(-30 * time.Minute), Replied: false},
+		{DeviceID: "laptop", At: pinged, Replied: true, RTT: 8 * time.Millisecond},
+		{DeviceID: "laptop", At: pinged.Add(time.Second), Replied: false},
 	})
 	if err != nil {
 		t.Fatal(err)

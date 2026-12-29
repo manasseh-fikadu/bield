@@ -210,24 +210,13 @@ func (s *Store) RecentCheckResults(ctx context.Context, since time.Time, n int) 
 	return out, nil
 }
 
-// pingDevices is a common table expression, devices(id), of the devices
-// that have pings. It finds each in pings_device_ts, one after the other,
-// so a query can read each device's pings since a time from the index,
-// rather than every ping in the table.
-const pingDevices = `devices(id) AS (
-	SELECT (SELECT MIN(device_id) FROM pings)
-	UNION ALL
-	SELECT (SELECT MIN(device_id) FROM pings WHERE device_id > devices.id) FROM devices WHERE devices.id IS NOT NULL
-)`
-
 // RecentPings returns the latest n pings of each device since a time, oldest
 // first, by device ID.
 func (s *Store) RecentPings(ctx context.Context, since time.Time, n int) (map[string][]Ping, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		WITH RECURSIVE `+pingDevices+`
 		SELECT device_id, ts, rtt_ms FROM (
-			SELECT p.*, ROW_NUMBER() OVER (PARTITION BY p.device_id ORDER BY p.ts DESC) AS nth
-			FROM devices JOIN pings p ON p.device_id = devices.id AND p.ts >= ?
+			SELECT d.device_id, p.ts, p.rtt_ms, ROW_NUMBER() OVER (PARTITION BY p.device ORDER BY p.ts DESC) AS nth
+			FROM history_devices d CROSS JOIN pings p ON p.device = d.id AND p.ts >= ?
 		) WHERE nth <= ? ORDER BY device_id, ts`,
 		since.UnixMilli(), n)
 	if err != nil {
@@ -279,10 +268,9 @@ func (s *Store) Tallies(ctx context.Context, since time.Time, size time.Duration
 		return nil, nil, fmt.Errorf("count the checks' results: %w", err)
 	}
 	pings, err = readTallies(ctx, s.db, `
-		WITH RECURSIVE `+pingDevices+`
-		SELECT p.device_id, p.ts / ?1 * ?1 AS span, COUNT(*), COUNT(p.rtt_ms)
-		FROM devices JOIN pings p ON p.device_id = devices.id AND p.ts >= ?2
-		GROUP BY p.device_id, span`, step, since.UnixMilli())
+		SELECT d.device_id, p.ts / ?1 * ?1 AS span, COUNT(*), COUNT(p.rtt_ms)
+		FROM history_devices d CROSS JOIN pings p ON p.device = d.id AND p.ts >= ?2
+		GROUP BY d.id, span`, step, since.UnixMilli())
 	if err != nil {
 		return nil, nil, fmt.Errorf("count the pings: %w", err)
 	}

@@ -275,6 +275,12 @@ describe('groupAlerts', () => {
 	const read = (alerts: Alert[]) =>
 		groupAlerts(alerts).map((g) => [g.title, g.alerts.map((a) => a.id)]);
 
+	test('node_exporters that stopped have a heading of their own', () => {
+		expect(
+			read(['a', 'b', 'c'].map((n, i) => titled(i, `node_exporter on ${n} doesn't answer`)))
+		).toEqual([["3 node_exporters don't answer", [0, 1, 2]]]);
+	});
+
 	test('three of a kind go under one heading, where the first was', () => {
 		expect(
 			read([

@@ -32,6 +32,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/metrics"
+	"github.com/manasseh-fikadu/bield/internal/nodeexporter"
 	"github.com/manasseh-fikadu/bield/internal/notify"
 	"github.com/manasseh-fikadu/bield/internal/oidc"
 	"github.com/manasseh-fikadu/bield/internal/release"
@@ -384,6 +385,9 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	threadStore := threads.NewStore()
 	// The model runners that agents report, and the demo's made-up ones.
 	inferenceStore := inference.NewStore()
+	exporters := nodeexporter.New(nodeexporter.Options{
+		Dial: node.Dial, Tailnet: poller.Snapshot, Ports: st.ExporterPorts, Window: cpuWindow, Logger: logger,
+	})
 	feedOpts := api.FeedOptions{
 		Version:        buildVersion(),
 		Releases:       releases,
@@ -393,6 +397,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Tailnet:        poller.Snapshot,
 		TailnetChanged: poller.Changes(),
 		Agents:         registry,
+		Exporters:      exporters,
 		Threads:        threadStore,
 		Checks:         runner,
 		Alerts:         engine,
@@ -489,6 +494,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		logger.Info("shutting down")
 		return quit(nil)
 	}
+	wg.Go(func() { exporters.Run(ctx) })
 	if clients != nil {
 		wg.Go(func() { clients.Run(ctx, feed.Poke) })
 	}

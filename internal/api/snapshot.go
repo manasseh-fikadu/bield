@@ -14,6 +14,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/checks"
 	"github.com/manasseh-fikadu/bield/internal/docker"
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
+	"github.com/manasseh-fikadu/bield/internal/nodeexporter"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -33,6 +34,9 @@ type sources struct {
 	// agents holds what agents reported, by device ID, or store.HubID for
 	// the machine Bield runs on.
 	agents map[string]agents.Report
+	// exporters holds what Bield read from machines' node_exporters, by device
+	// ID.
+	exporters map[string]nodeexporter.Reading
 	// settings holds the settings of the devices that have any, by ID.
 	settings map[string]store.DeviceSettings
 	// directAt holds when each device last answered a ping directly, by ID.
@@ -68,6 +72,25 @@ type sources struct {
 	threads *threads.Store
 }
 
+// exporterOf returns what Bield read from the node_exporter of the device with
+// an ID, if an admin still has it read that port.
+func (s sources) exporterOf(id string) (nodeexporter.Reading, bool) {
+	r, ok := s.exporters[id]
+	return r, ok && r.Port == s.settings[id].ExporterPort
+}
+
+// exporterMeasures reports whether the metrics of the device with an ID come
+// from its node_exporter. An agent knows more, so while one reports, they come
+// from the agent, and after it stopped, from whichever said something last.
+func (s sources) exporterMeasures(id string, now time.Time) bool {
+	e, ok := s.exporterOf(id)
+	if !ok || e.Sample == nil {
+		return false
+	}
+	a, ok := s.agents[id]
+	return !ok || (a.Stale(now) && e.Sample.At.After(a.ReceivedAt))
+}
+
 // A machine is a device that Bield measures, once for each machine. The
 // machine Bield runs on can be two nodes, and only Bield's own counts.
 type machine struct {
@@ -76,7 +99,8 @@ type machine struct {
 	// knows it.
 	sustained *float64
 	// current reports whether its metrics say what's true now: Bield's
-	// own, while it can measure, or its agent's, while it reports.
+	// own, while it can measure, or its agent's or node_exporter's, while it
+	// reports.
 	current bool
 }
 
@@ -156,6 +180,11 @@ func newSnapshot(src sources, now time.Time) (Snapshot, []machine) {
 		}
 		if e, ok := enrolled[id]; ok {
 			dev.enrollment = &e
+		}
+		if id != store.HubID {
+			if r, ok := src.exporterOf(id); ok {
+				dev.exporter, dev.exporterMeasures = &r, src.exporterMeasures(id, now)
+			}
 		}
 		device, m := newDevice(s, dev, now)
 		if src.ssh != nil && ssh.Supported(d, dev.self) {
@@ -265,6 +294,10 @@ type deviceInput struct {
 	agent      *agents.Report
 	hubAgent   agents.Hub
 	enrollment *store.Enrollment
+	// exporter is what Bield read from the device's node_exporter, if it reads
+	// it, and exporterMeasures says the device's metrics come from it.
+	exporter         *nodeexporter.Reading
+	exporterMeasures bool
 	// thresholds are the device's own, or else the settings'.
 	thresholds settings.Thresholds
 	rules      settings.Rules
@@ -347,6 +380,22 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 		}
 		m.current = d.Online && !a.Stale(now)
 	}
+	if e := in.exporter; e != nil {
+		out.Exporter = &Exporter{Stale: d.Online && e.Stale(now)}
+		if e.Sample != nil {
+			out.Exporter.LastSeen = timePtr(e.Sample.At)
+		}
+		if e.Err != nil {
+			out.Exporter.Error = e.Err.Error()
+		}
+		if in.exporterMeasures {
+			out.MeasuredBy, out.Metrics, out.Info = MeasuredByExporter, newMetrics(*e.Sample), newInfo(e.Info)
+			m = machine{deviceID: d.ID, current: d.Online && e.Fresh(now)}
+			if m.current {
+				m.sustained = e.Sample.CPUSustained
+			}
+		}
+	}
 	model := ""
 	if out.Info != nil {
 		model = out.Info.Model
@@ -364,6 +413,7 @@ func newDevice(s tailnet.Snapshot, in deviceInput, now time.Time) (Device, machi
 		Thresholds:   newDeviceThresholds(in.settings.Thresholds),
 		Notes:        in.settings.Notes,
 		RunnerPorts:  in.settings.RunnerPorts,
+		ExporterPort: in.settings.ExporterPort,
 	}
 	if !validKind(out.Settings.Kind) {
 		out.Settings.Kind = ""
@@ -513,6 +563,9 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	if d.Agent != nil && d.Agent.Stale && rules.AgentStopped {
 		reasons = append(reasons, "Agent stopped reporting")
 	}
+	if exporterStopped(d) && rules.AgentStopped {
+		reasons = append(reasons, "node_exporter doesn't answer")
+	}
 	if len(reasons) > 0 {
 		return StatusAttention, strings.Join(reasons, " · ")
 	}
@@ -541,6 +594,12 @@ func deviceStatus(network Network, d Device, sustained *float64, t settings.Thre
 	case PathKindOffline:
 	}
 	return StatusOnline, "Online"
+}
+
+// exporterStopped reports whether d is online and its node_exporter doesn't
+// answer, which only matters while no agent reports either.
+func exporterStopped(d Device) bool {
+	return d.Exporter != nil && d.Exporter.Stale && (d.MeasuredBy != MeasuredByAgent || d.Agent.Stale)
 }
 
 func (d MountedDisk) usage() *Usage { return &Usage{Used: d.Used, Total: d.Total} }

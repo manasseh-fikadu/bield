@@ -15,7 +15,7 @@ It's for trying Bield, for screenshots, for the landing page's live demo, and fo
 The demo doesn't swap out any of Bield. Its checks, alerts, notifications, Docker pages and SSH layer run as they do on a real tailnet, against stand-ins for what's outside Bield:
 
 - The tailnet is the same fake the tests use (`internal/tailnet/tailnettest`), kept up to date with each machine's state and round-trip times.
-- Each machine's agent sends real heartbeats and process lists, as `agent.sh` does.
+- Each machine's agent sends real heartbeats and process lists, as `agent.sh` does. In a demo with more than 12 machines, some Linux machines have a [node_exporter](node-exporter.md) instead, which Bield reads as it would a real one.
 - Each machine's sshd is the fake the tests use (`internal/ssh/sshtest`). It lets in Bield's key and serves a made-up Docker Engine, so Bield finds Docker the way it does on a real machine.
 - The checks' targets and the places notifications go to are in-memory servers, and `systemctl` answers for the machine Bield pretends to run on.
 

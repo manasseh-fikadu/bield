@@ -1356,7 +1356,8 @@ export interface Device {
   measuredBy?: MeasuredBy;
   /**
    * Metrics are the device's latest metrics, if Bield measures it. Bield
-   * measures its own machine on Linux. Other machines need the agent.
+   * measures its own machine on Linux. Other machines need the agent, or a
+   * node_exporter.
    */
   metrics?: Metrics;
   /**
@@ -1369,6 +1370,11 @@ export interface Device {
    * device itself.
    */
   agent?: Agent;
+  /**
+   * Exporter is the device's node_exporter, if an admin has Bield read it.
+   * Bield measures the device with it while no agent reports.
+   */
+  exporter?: Exporter;
   settings: DeviceSettings;
   /**
    * SSH is how Bield logs in to the device, if it can: Linux, macOS and
@@ -1401,9 +1407,34 @@ export const MeasuredByHub = "hub";
  */
 export const MeasuredByAgent = "agent";
 /**
+ * MeasuredByExporter means Bield reads its metrics from the
+ * node_exporter on it.
+ */
+export const MeasuredByExporter = "node_exporter";
+/**
  * The ways Bield measures a device.
  */
-export type MeasuredBy = typeof MeasuredByHub | typeof MeasuredByAgent;
+export type MeasuredBy = typeof MeasuredByHub | typeof MeasuredByAgent | typeof MeasuredByExporter;
+/**
+ * Exporter is a device's node_exporter, which an admin has Bield read every 15
+ * seconds.
+ */
+export interface Exporter {
+  /**
+   * LastSeen is when it last answered. It's missing if it hasn't since Bield
+   * started, or since an admin set its port.
+   */
+  lastSeen?: string /* RFC 3339 */;
+  /**
+   * Stale reports whether the device is online, but its node_exporter
+   * stopped answering, or never did.
+   */
+  stale?: boolean;
+  /**
+   * Error is why Bield's latest try failed, if it did.
+   */
+  error?: string;
+}
 /**
  * Agent is a device's agent, which sends a heartbeat with the machine's
  * metrics every 15 seconds.
@@ -1939,6 +1970,11 @@ export interface DeviceSettings {
    * besides the usual ones, while finding them is on. It needs agent 1.8.0.
    */
   runnerPorts?: number /* int */[];
+  /**
+   * ExporterPort is the port of the device's node_exporter, which Bield reads
+   * its metrics from. It's missing if Bield doesn't.
+   */
+  exporterPort?: number /* int */;
 }
 /**
  * DeviceThresholds are thresholds that an admin set for one device. One that
@@ -1986,6 +2022,11 @@ export interface SetDeviceSettings {
    * RunnerPorts are at most 10, and none if they're left out.
    */
   runnerPorts?: number /* int */[];
+  /**
+   * ExporterPort is 0 or left out to not read a node_exporter. The machine
+   * Bield runs on can't have one.
+   */
+  exporterPort?: number /* int */;
 }
 /**
  * DeviceHistory is the response to GET /api/devices/{id}/history?range=,
