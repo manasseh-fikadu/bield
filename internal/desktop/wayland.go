@@ -31,6 +31,10 @@ import "strings"
 // else can. It exits with its first argument if the server stops as it
 // starts, and with its second if it doesn't listen in 30 seconds.
 //
+// cleanup kills a server that's still there 2 seconds after it's told to
+// stop, since x11vnc can hang in its own signal handler and keep a core busy
+// from then on.
+//
 //nolint:dupword // sh ends nested ifs with fi and fi.
 const startWayland = `serve() {
 	died=$1 late=$2
@@ -52,11 +56,26 @@ const startWayland = `serve() {
 	rm -f "$sock"
 	cat >/dev/null
 }
+cleanup() {
+	trap '' HUP INT TERM
+	if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then
+		i=0
+		while kill -0 "$pid" 2>/dev/null; do
+			if [ "$i" -ge 10 ]; then
+				kill -KILL "$pid" 2>/dev/null
+				break
+			fi
+			sleep 0.2 2>/dev/null || sleep 1
+			i=$((i + 1))
+		done
+	fi
+	rm -rf "$dir"
+}
 rundir() {
 	umask 077
 	dir=$(mktemp -d /tmp/bield-desktop.XXXXXX) || exit 1
 	pid=''
-	trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; fi; rm -rf "$dir"' EXIT
+	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
 }
 start_gnome() {
