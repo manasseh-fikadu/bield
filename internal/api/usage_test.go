@@ -141,3 +141,41 @@ func TestUsage_descriptions(t *testing.T) {
 		t.Errorf("asked systemd %d times, want 1", n)
 	}
 }
+
+// Only root can ask about another user's services, so Bield asks again once an
+// admin has it log in as root. It remembers whose they are while they're too
+// small for a sample to list their processes.
+func TestUsage_descriptionsOfAnotherUser(t *testing.T) {
+	t.Parallel()
+	e := newSSHEnv(t, testStore(t), nil)
+	e.setUp(t)
+	e.sshd.Handle(func(x *sshtest.Exec) int {
+		if x.User == "root" && strings.Contains(x.Command, "Id,Description") && strings.Contains(x.Command, "bob") {
+			_, _ = fmt.Fprint(x.Stdout, "Id=syncthing.service\nDescription=Syncthing file sync\n")
+		}
+		return 0
+	})
+	recordUsage(t, e, "laptop", "bob", syncKey)
+	check := func(when, want string) {
+		t.Helper()
+		if _, err := e.opts.SSH.Check(t.Context(), "laptop"); err != nil {
+			t.Fatal(err)
+		}
+		var u api.DeviceUsage
+		get(t, e.h, "/api/devices/laptop/usage", phoneIP, &u)
+		if u.Sample == nil || len(u.Sample.Groups) != 1 || u.Sample.Groups[0].Description != want {
+			t.Errorf("%s: %+v, want the description %q", when, u.Sample, want)
+		}
+	}
+	check("as alice", "")
+	if _, err := e.opts.SSH.SetUp(t.Context(), "laptop", "root", 22, alice); err != nil {
+		t.Fatal(err)
+	}
+	check("as root", "Syncthing file sync")
+	kind, name := usage.SplitKey(syncKey)
+	e.opts.Usage.Record(t.Context(), "laptop", usage.Sample{
+		At: time.Now(), Source: usage.SourceAgent,
+		Groups: []usage.Group{{Key: syncKey, Kind: kind, Name: name, Mem: 1, Procs: 1}},
+	})
+	check("without its process", "Syncthing file sync")
+}

@@ -25,6 +25,9 @@ const (
 	// describeRetry how long a lookup that failed isn't tried again.
 	describedFor  = 10 * time.Minute
 	describeRetry = time.Minute
+	// ownerKept is how long Bield remembers whose a service is once samples
+	// stop saying it.
+	ownerKept = 24 * time.Hour
 )
 
 // nameGroups gives the containers in a sample the names Docker has for them,
@@ -124,9 +127,10 @@ func (h *handler) describeUnits(ctx context.Context, deviceID, historyID string,
 	for _, g := range s.Groups {
 		if g.Kind == UsageKindUserService {
 			// The sample only lists the biggest processes. Without one that says
-			// whose service it is, it's taken for the SSH user's, as when an
-			// admin stops it.
-			units[g.Key] = unitID{device: historyID, user: cmp.Or(users[g.Key], a.User), name: g.Name}
+			// whose service it is, it's whose it was before, or else it's taken
+			// for the SSH user's, as when an admin stops it.
+			user := cmp.Or(h.units.owner(historyID, g.Name, users[g.Key]), a.User)
+			units[g.Key] = unitID{device: historyID, login: a.User, user: user, name: g.Name}
 		}
 	}
 	if len(units) == 0 || a.State != ssh.StateOK {
@@ -137,7 +141,9 @@ func (h *handler) describeUnits(ctx context.Context, deviceID, historyID string,
 	})
 }
 
-type unitID struct{ device, user, name string }
+// unitID is a user's service on a device. What Bield can find out about it
+// depends on login, the SSH user.
+type unitID struct{ device, login, user, name string }
 
 // unitNotes keeps what systemd says of user services, so that a page that asks
 // every few seconds costs the machine one lookup every describedFor. The zero
@@ -147,11 +153,40 @@ type unitNotes struct {
 	notes map[unitID]unitNote
 	// looking has the lookups that are under way, which close their channel.
 	looking map[unitID]chan struct{}
+	// owners has the users that samples said services belong to, by device and
+	// name.
+	owners map[[2]string]unitOwner
+}
+
+type unitOwner struct {
+	user  string
+	until time.Time
 }
 
 type unitNote struct {
 	text  string
 	until time.Time
+}
+
+// owner returns whose service name is on a device: said, if the sample said it,
+// or else what an earlier one said. It's empty if none has.
+func (n *unitNotes) owner(device, name, said string) string {
+	now := time.Now()
+	key := [2]string{device, name}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if said == "" {
+		if o := n.owners[key]; now.Before(o.until) {
+			return o.user
+		}
+		return ""
+	}
+	if n.owners == nil {
+		n.owners = map[[2]string]unitOwner{}
+	}
+	maps.DeleteFunc(n.owners, func(_ [2]string, o unitOwner) bool { return !now.Before(o.until) })
+	n.owners[key] = unitOwner{user: said, until: now.Add(ownerKept)}
+	return said
 }
 
 // get returns the descriptions of units, by the same keys. look finds the ones
