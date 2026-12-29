@@ -425,6 +425,72 @@ func TestSnapshotRoute_fresh(t *testing.T) {
 	}
 }
 
+// Someone who asks while the snapshot with a change is being built waits for
+// it, instead of getting the one from before the change.
+func TestSnapshotRoute_freshDuringBuild(t *testing.T) {
+	t.Parallel()
+	tn, st := testTailnet(), testStore(t)
+	opts := withStore(t, tn, st, api.Options{})
+	building, finish := make(chan struct{}), make(chan struct{})
+	var hold atomic.Bool
+	opts.Feed = api.NewFeed(api.FeedOptions{
+		Store: st, Tailnet: opts.Snapshot,
+		SSH: func() map[string]ssh.Access {
+			if hold.CompareAndSwap(true, false) {
+				close(building)
+				<-finish
+			}
+			return nil
+		},
+	})
+	h := api.New(opts)
+	online := func() bool {
+		var snap api.Snapshot
+		// Not get, which can't end the test from another goroutine.
+		if rec := serve(h, newRequest(t, http.MethodGet, "/api/snapshot", laptopIP)); json.Unmarshal(rec.Body.Bytes(), &snap) != nil {
+			t.Errorf("GET /api/snapshot = %d %s", rec.Code, rec.Body)
+		}
+		return slices.ContainsFunc(snap.Devices, func(d api.Device) bool { return d.ID == "phone" && d.Online })
+	}
+	setOnline := func(on bool) {
+		status, err := tn.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := *status
+		next.Peers = slices.Clone(next.Peers)
+		for i := range next.Peers {
+			next.Peers[i].Online = on
+		}
+		tn.SetStatus(next)
+		opts.Feed.Poke()
+	}
+	setOnline(false)
+	if online() {
+		t.Fatal("phone is online at first, want it offline")
+	}
+
+	setOnline(true)
+	hold.Store(true)
+	first, second := make(chan bool, 1), make(chan bool, 1)
+	go func() { first <- online() }()
+	<-building
+	go func() { second <- online() }()
+	select {
+	case on := <-second:
+		t.Errorf("a request during the build got phone online = %v before the build was done", on)
+		close(finish)
+	case <-time.After(100 * time.Millisecond):
+		close(finish)
+		if !<-second {
+			t.Error("a request during the build says phone is offline, want the change in it")
+		}
+	}
+	if !<-first {
+		t.Error("the request that built the snapshot says phone is offline, want it online")
+	}
+}
+
 // A feed that starts after a request built the first snapshot doesn't build
 // another at once, which a client of the stream would get as a second event.
 func TestStream_feedStartedAfterTheFirstSnapshot(t *testing.T) {

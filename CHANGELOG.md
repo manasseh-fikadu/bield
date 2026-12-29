@@ -4,6 +4,14 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Changed
+
+- The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).
+
+## 0.14.0 - 2026-12-28
+
+This release watches the hardware of your machines, from every disk to GPUs and RAID, and lets you update many agents at once and go back if an upgrade goes wrong. It also makes the dashboard's charts and pages easier to read, and has a guide for Authelia and authentik. Update the agents to 1.9.1 from the Agents page. Bield adds tables to its database when it starts, which needs no action from you.
+
 ### Added
 
 - Bield watches every disk of a machine, such as `/data`, `/mnt/backup` or `D:`. Before, it only watched the one that holds `/`, or the Windows system drive. Each has a chart in the machine's history and the same alerts, and the machine's **Disks** list shows them without SSH too, on Windows as well. Read-only disks and network shares are left out. On other machines than Bield's own, this needs agent 1.9.0, so update the agents from the Agents page. A disk that's already over your limits alerts once its machine reports it ([#335](https://github.com/manasseh-fikadu/bield/issues/335)).
@@ -24,12 +32,12 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Changed
 
 - The charts on a machine's page say what they show: each has its latest value and its highest, lines and numbers on its axes, and the time you point at on one shows on all of them. A chart says when its data starts if Bield hasn't watched the machine for the whole range.
+- A machine's page remembers the time range you pick for its charts, for all machines, in that browser ([#380](https://github.com/manasseh-fikadu/bield/issues/380)).
 - The machine Bield runs on is listed once, not twice, and its page links to Bield's own node. The numbers of machines go by that too.
 - The numbers at the top of the Overview open what they count, and say how many checks can't run. On a phone, what needs you comes before the map.
 - The Checks page shows each check's last 24 hours, an hour a bar, next to the uptime of that same time.
 - The Activity page is by day, and an event that repeats is one line that opens.
 - On the Docker page, each group says how many of its containers are up, with those that aren't first, and the list of machines says the same for each.
-- The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).
 - Speeds are in KB/s and MB/s everywhere, a machine's home relay shows its city, and the browser's tab says which page it is.
 
 ### Fixed
@@ -43,6 +51,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - A model runner that Bield started shows as running as soon as its agent finds it answering. If the agent isn't root and the runner is another user's service, such as `ollama.service`, it said Starting for a minute and a half at least. Update the agent too, so that this also works when you start a runner right after stopping it ([#349](https://github.com/manasseh-fikadu/bield/issues/349)).
 - Docker works on machines that Bield reaches with Tailscale SSH, which doesn't forward Docker's system socket. Bield goes through the machine's `docker` command there. If Bield can't use a machine's Docker, the **SSH access** card and Bield's log say why ([#357](https://github.com/manasseh-fikadu/bield/issues/357)).
 - The desktop of a Linux machine opens when its language writes decimals with a comma, such as French. x11vnc stopped with "invalid -scale arg" there ([#375](https://github.com/manasseh-fikadu/bield/issues/375)).
+- Bield shows a change you just made if you ask right after it. While it was still taking the change in, such as after `bield alerts ack 5`, the next command could get what was there before.
 
 ## 0.13.0 - 2026-12-26
 
