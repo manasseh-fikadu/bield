@@ -1,10 +1,18 @@
 # Bield and Headscale
 
-[Headscale](https://github.com/juanfont/headscale) is an open source control server that Tailscale's own clients can log in to instead of Tailscale's. Bield works with it in both [modes](tailscale.md). Bield only talks to the Tailscale client, so what changes is what the control server tells that client. This page covers what to do differently, and what you'll see. It was tried against Headscale 0.29.7.
+[Headscale](https://github.com/juanfont/headscale) is an open source control server that Tailscale's own clients can log in to instead of Tailscale's. Bield works with it in both [modes](tailscale.md). Bield only talks to the Tailscale client, so what changes is what the control server tells that client. This page covers what to do differently, and what you'll see.
 
 ### Dashboard sign-in
 
 Headscale enrollment and [dashboard OIDC](configuration.md#openid-connect) are independent. You can use the same issuer with a separate Bield client, or two different issuers. A Headscale login alone cannot open the dashboard in OIDC-only mode.
+
+## Headscale version
+
+Use Headscale 0.29.8 or newer. On an older one, a node with Tailscale 1.106 or newer can't connect to nodes with an older Tailscale. In embedded mode that includes Bield itself, which has had Tailscale 1.106 since Bield 0.8.1. In host mode, it depends on the machine's own Tailscale.
+
+You can tell by a machine that shows as online and answers `tailscale ping`, while everything else between it and Bield times out: SSH, the agent, and Bield's page when you open it from there.
+
+Older versions of Headscale tell each node that all the others have its own version of Tailscale. Tailscale 1.106 then uses a new WireGuard handshake with nodes that don't know it. Headscale 0.29.8 [fixed that](https://github.com/juanfont/headscale/pull/3724). If you can't upgrade Headscale yet, all your nodes need Tailscale 1.106 or newer.
 
 ## Embedded mode
 
@@ -77,9 +85,14 @@ Tried against Headscale 0.29.7 with a user with an email and one without, a tagg
 - Tailscale SSH with an `accept` rule, and with a rule that refuses, which Bield's rule fixes
 - Key expiry, and the warning for it
 
+Tried against Headscale 0.29.8, with Bield on Tailscale 1.106 and a machine on 1.104:
+
+- Embedded mode, logged in with a pre-auth key
+- Opening Bield from the machine, SSH with Bield's key, and enrolling an agent
+
 Not tried:
 
 - Logging in with OIDC, where a user's login comes from your identity provider. Bield accepts any login without spaces, so it should work, and the tests include a login that is a URL.
 - A Headscale behind HTTPS, and one with only its embedded DERP server, which needs HTTPS to work
 - Tailscale SSH rules with the `check` action
-- Other Headscale versions
+- Headscale versions other than these two

@@ -159,7 +159,7 @@ bield checks --failing --json
 - `bield mcp` joins the same way, on its first tool call, and stays joined while it runs.
 - The tailnet's access rules decide what the node reaches, so let its tag reach Bield's port. A node that sees no machine at all says so.
 
-Tried against Headscale 0.29.7 from a Debian container with no Tailscale in it. It hasn't been tried with a Tailscale auth key yet.
+With Headscale, use [0.29.8 or newer](headscale.md#headscale-version). This was tried against Headscale 0.29.7 from a Debian container with no Tailscale in it. It hasn't been tried with a Tailscale auth key yet.
 
 ## Who did it
 
