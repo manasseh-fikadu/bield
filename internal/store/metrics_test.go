@@ -179,10 +179,10 @@ func TestStore_prunesMetricsAndUsage(t *testing.T) {
 
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
-		if got := firstColumn(t, s.DB(), "SELECT device_id FROM metrics"); len(got) != 0 {
+		if got := firstColumn(t, s.DB(), "SELECT d.device_id FROM metrics JOIN history_devices d ON d.id = device"); len(got) != 0 {
 			t.Errorf("raw metrics after an hour = %q, want none, since they're all older than two days", got)
 		}
-		if got := firstColumn(t, s.DB(), "SELECT DISTINCT device_id FROM metrics_rollup"); !slices.Equal(got, []string{"kept"}) {
+		if got := firstColumn(t, s.DB(), "SELECT DISTINCT d.device_id FROM metrics_rollup JOIN history_devices d ON d.id = device"); !slices.Equal(got, []string{"kept"}) {
 			t.Errorf("metrics buckets after an hour = %q, want only the one that's under a week old", got)
 		}
 		rows, err := s.UsageSince(t.Context(), "laptop", time.Time{})
@@ -198,4 +198,31 @@ func TestStore_prunesMetricsAndUsage(t *testing.T) {
 			t.Errorf("minutes with detail = %q, want %q", withDetail, want)
 		}
 	})
+}
+
+// After a restart, Bield stores an agent's latest report again if it's recent,
+// and what it loads has no network speeds.
+func TestStore_AddMetrics_sameMoment(t *testing.T) {
+	t.Parallel()
+	s := openQuiet(t)
+	at := time.Now().Truncate(time.Minute)
+	for _, row := range []store.MetricsRow{
+		{DeviceID: "nas", At: at, CPU: new(5.5), NetRx: new(87522.0), NetTx: new(8271.0)},
+		{DeviceID: "nas", At: at, CPU: new(5.5)},
+		{DeviceID: "pc", At: at, CPU: new(9.0)},
+	} {
+		if err := s.AddMetrics(t.Context(), []store.MetricsRow{row}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.MetricsHistory(t.Context(), "nas", at, time.Minute)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("MetricsHistory() = %+v, %v, want one bucket", got, err)
+	}
+	if b := got[0]; b.CPU == nil || *b.CPU != 5.5 || b.NetRx == nil || *b.NetRx != 87522 || b.NetTx == nil || *b.NetTx != 8271 {
+		t.Errorf("bucket = %+v, want the first report's", b)
+	}
+	if n := count(t, s, "SELECT COUNT(*) FROM metrics"); n != 2 {
+		t.Errorf("%d samples, want one for each device", n)
+	}
 }

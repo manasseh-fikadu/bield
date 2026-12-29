@@ -249,14 +249,19 @@ func (s *Store) AddPings(ctx context.Context, pings []Ping) error {
 		return nil
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, "INSERT INTO pings (ts, device_id, rtt_ms) VALUES (?, ?, ?)")
+		stmt, err := tx.PrepareContext(ctx, "INSERT INTO pings (ts, device, rtt_ms) VALUES (?, ?, ?) ON CONFLICT (device, ts) DO NOTHING")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
+		nums := newNumbers(tx)
 		for _, p := range pings {
+			device, err := nums.device(ctx, p.DeviceID, p.At)
+			if err != nil {
+				return err
+			}
 			rtt := sql.NullFloat64{Float64: ms(p.RTT), Valid: p.Replied}
-			if _, err := stmt.ExecContext(ctx, p.At.UnixMilli(), p.DeviceID, rtt); err != nil {
+			if _, err := stmt.ExecContext(ctx, p.At.UnixMilli(), device, rtt); err != nil {
 				return err
 			}
 			if p.Replied && p.Direct {
@@ -329,7 +334,7 @@ func (s *Store) RTTHistory(ctx context.Context, deviceID string, since time.Time
 		var err error
 		out, err = s.rttBuckets(ctx, `
 			SELECT ts / ?1 * ?1 AS bucket, SUM(pings), SUM(replies), COALESCE(SUM(rtt_ms * replies) / NULLIF(SUM(replies), 0), 0)
-			FROM pings_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
+			FROM pings_rollup WHERE `+numbered+` AND step = ?3 AND ts >= ?4 AND ts < ?5
 			GROUP BY bucket ORDER BY bucket`,
 			size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(sp.step).UnixMilli(), sp.cut.UnixMilli())
 		if err != nil {
@@ -338,7 +343,7 @@ func (s *Store) RTTHistory(ctx context.Context, deviceID string, since time.Time
 	}
 	raw, err := s.rttBuckets(ctx, `
 		SELECT ts / ?1 * ?1 AS bucket, COUNT(*), COUNT(rtt_ms), COALESCE(AVG(rtt_ms), 0)
-		FROM pings WHERE device_id = ?2 AND ts >= ?3
+		FROM pings WHERE `+numbered+` AND ts >= ?3
 		GROUP BY bucket ORDER BY bucket`,
 		size.Milliseconds(), deviceID, sp.cut.UnixMilli())
 	if err != nil {

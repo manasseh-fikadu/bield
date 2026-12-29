@@ -141,10 +141,10 @@ func TestStore_prunesPingsOnceTheyAreSummedUp(t *testing.T) {
 		time.Sleep(store.PruneInterval)
 		synctest.Wait()
 		// Raw pings go after two days, once they're in buckets, which last a week.
-		if got := firstColumn(t, s.DB(), "SELECT device_id FROM pings"); len(got) != 0 {
+		if got := firstColumn(t, s.DB(), "SELECT d.device_id FROM pings JOIN history_devices d ON d.id = device"); len(got) != 0 {
 			t.Errorf("raw pings after an hour = %q, want none", got)
 		}
-		if got := firstColumn(t, s.DB(), "SELECT DISTINCT device_id FROM pings_rollup"); !reflect.DeepEqual(got, []string{"kept"}) {
+		if got := firstColumn(t, s.DB(), "SELECT DISTINCT d.device_id FROM pings_rollup JOIN history_devices d ON d.id = device"); !reflect.DeepEqual(got, []string{"kept"}) {
 			t.Errorf("ping buckets after an hour = %q, want only the one that's under a week old", got)
 		}
 	})

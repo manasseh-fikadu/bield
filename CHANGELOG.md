@@ -6,6 +6,18 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter that already runs on it, so it doesn't need the agent for those. It's off until an admin sets the port, in the machine's settings or with `bield devices set <device> --exporter-port 9100` ([docs](docs/node-exporter.md), [#310](https://github.com/manasseh-fikadu/bield/issues/310)).
+
+### Changed
+
+- The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).
+
+## 0.14.0 - 2026-12-28
+
+This release watches the hardware of your machines, from every disk to GPUs and RAID, and lets you update many agents at once and go back if an upgrade goes wrong. It also makes the dashboard's charts and pages easier to read, and has a guide for Authelia and authentik. Update the agents to 1.9.1 from the Agents page. Bield adds tables to its database when it starts, which needs no action from you.
+
+### Added
+
 - Bield watches every disk of a machine, such as `/data`, `/mnt/backup` or `D:`. Before, it only watched the one that holds `/`, or the Windows system drive. Each has a chart in the machine's history and the same alerts, and the machine's **Disks** list shows them without SSH too, on Windows as well. Read-only disks and network shares are left out. On other machines than Bield's own, this needs agent 1.9.0, so update the agents from the Agents page. A disk that's already over your limits alerts once its machine reports it ([#335](https://github.com/manasseh-fikadu/bield/issues/335)).
 - A machine's page shows what it reads from and writes to its disks, now and over time, with a chart for each physical drive. `bield devices show` and `bield devices history` have it too. This also needs agent 1.9.0 ([#336](https://github.com/manasseh-fikadu/bield/issues/336)).
 - A Linux machine's page shows all of its temperature sensors, such as those of the CPU, the drives and the motherboard, and how fast its fans turn, with their history. `bield devices show` and `bield devices history` have them too. The **Temperature** tile is the CPU's on more machines, such as those with an AMD CPU. This also needs agent 1.9.0 ([#337](https://github.com/manasseh-fikadu/bield/issues/337)).
@@ -17,7 +29,6 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 - `BIELD_OIDC_EXTRA_SCOPES` adds scopes to the ones Bield asks for when people sign in with OpenID Connect. Some providers, such as Tinyauth, only send a person's groups to an app that asks for the `groups` scope ([#329](https://github.com/manasseh-fikadu/bield/issues/329)).
 - **Update all** on the Agents page updates the agents of the machines you pick, if Bield has SSH access to them. One goes first, and the others follow if it works. Bield does it by itself, so you can close the page, and a machine that's offline is done when it's back. `bield agents update --all` does the same ([docs](docs/agent.md#updating-many-agents)).
 - Agents can go back to the version before, all of them, the ones you pick or one, from the Agents page or with `bield agents rollback`. That works from the update to 1.9.1 on. If a new agent can't report, the old one comes back by itself.
-- Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter that already runs on it, so it doesn't need the agent for those. It's off until an admin sets the port, in the machine's settings or with `bield devices set <device> --exporter-port 9100` ([docs](docs/node-exporter.md), [#310](https://github.com/manasseh-fikadu/bield/issues/310)).
 - The rarer actions of a machine on the Agents page are in a menu.
 - **Acknowledge all** on the Alerts page acknowledges every open alert, and three or more of the same kind share a card.
 - The Terminal page lists the sessions that are still running on your machines, with a button to go back to each.
@@ -25,6 +36,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Changed
 
 - The charts on a machine's page say what they show: each has its latest value and its highest, lines and numbers on its axes, and the time you point at on one shows on all of them. A chart says when its data starts if Bield hasn't watched the machine for the whole range.
+- A machine's page remembers the time range you pick for its charts, for all machines, in that browser ([#380](https://github.com/manasseh-fikadu/bield/issues/380)).
 - The machine Bield runs on is listed once, not twice, and its page links to Bield's own node. The numbers of machines go by that too.
 - The numbers at the top of the Overview open what they count, and say how many checks can't run. On a phone, what needs you comes before the map.
 - The Checks page shows each check's last 24 hours, an hour a bar, next to the uptime of that same time.

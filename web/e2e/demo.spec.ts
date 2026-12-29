@@ -199,6 +199,27 @@ test("a device page's charts say their values and share the time pointed at", as
 	expect(problems).toEqual([]);
 });
 
+test('a device page remembers the time range of its charts', async ({ page }) => {
+	const problems = await visit(page, '/devices');
+	await deviceLink(page, 'NAS').click();
+
+	const hour = page
+		.getByRole('radiogroup', { name: 'Time range' })
+		.getByRole('radio', { name: '1h', exact: true });
+	await expect(hour).not.toBeChecked();
+	await hour.click();
+	await expect(hour).toBeChecked();
+
+	await page.reload();
+	await expect(hour).toBeChecked();
+
+	await page.goto('/devices');
+	await deviceLink(page, 'MacBook Pro').click();
+	await expect(page.getByRole('heading', { name: 'MacBook Pro' }).first()).toBeVisible();
+	await expect(hour).toBeChecked();
+	expect(problems).toEqual([]);
+});
+
 test('a device page shows every disk and its history', async ({ page }) => {
 	const problems = await visit(page, '/devices');
 	await deviceLink(page, 'NAS').click();

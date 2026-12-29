@@ -27,7 +27,7 @@ type GPUBucket struct {
 }
 
 var gpusSeries = series{
-	name: "gpus", raw: "gpu_metrics", rollup: "gpu_metrics_rollup", device: numbered,
+	name: "gpus", raw: "gpu_metrics", rollup: "gpu_metrics_rollup",
 	fine: `INSERT OR REPLACE INTO gpu_metrics_rollup (device, step, ts, gpu, usage, usage_n, mem, mem_n, power, power_n, temp, temp_n)
 		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, gpu,
 			AVG(usage), COUNT(usage), AVG(mem), COUNT(mem), AVG(power), COUNT(power), AVG(temp), COUNT(temp)
