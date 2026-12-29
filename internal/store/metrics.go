@@ -39,28 +39,34 @@ type MetricsRow struct {
 	GPUs []GPUValue
 }
 
-// AddMetrics records rows for their devices' history.
+// AddMetrics records rows for their devices' history. A row for a moment that the
+// device already has one of is left out: after a restart, Bield gets an agent's
+// latest report again, without its network speeds.
 func (s *Store) AddMetrics(ctx context.Context, rows []MetricsRow) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `
-			INSERT INTO metrics (ts, device_id, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			INSERT INTO metrics (ts, device, cpu, mem, disk, load1, net_rx, net_tx, temp, battery)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device, ts) DO NOTHING`)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
+		nums := newNumbers(tx)
 		for _, r := range rows {
-			_, err := stmt.ExecContext(ctx, r.At.UnixMilli(), r.DeviceID,
+			device, err := nums.device(ctx, r.DeviceID, r.At)
+			if err != nil {
+				return err
+			}
+			_, err = stmt.ExecContext(ctx, r.At.UnixMilli(), device,
 				nullFloat(r.CPU), nullFloat(r.Mem), nullFloat(r.Disk), nullFloat(r.Load1),
 				nullFloat(r.NetRx), nullFloat(r.NetTx), nullFloat(r.Temp), nullFloat(r.Battery))
 			if err != nil {
 				return err
 			}
 		}
-		nums := newNumbers(tx)
 		if err := addDisks(ctx, nums, rows); err != nil {
 			return err
 		}
@@ -106,7 +112,7 @@ func (s *Store) MetricsHistory(ctx context.Context, deviceID string, since time.
 		out, err = s.metricsBuckets(ctx, `
 			SELECT ts / ?1 * ?1 AS bucket, `+weighted("cpu")+`, `+weighted("mem")+`, `+weighted("disk")+`, `+weighted("load1")+`,
 				`+weighted("net_rx")+`, `+weighted("net_tx")+`, `+weighted("temp")+`, `+weighted("battery")+`
-			FROM metrics_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
+			FROM metrics_rollup WHERE `+numbered+` AND step = ?3 AND ts >= ?4 AND ts < ?5
 			GROUP BY bucket ORDER BY bucket`,
 			size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(sp.step).UnixMilli(), sp.cut.UnixMilli())
 		if err != nil {
@@ -116,7 +122,7 @@ func (s *Store) MetricsHistory(ctx context.Context, deviceID string, since time.
 	raw, err := s.metricsBuckets(ctx, `
 		SELECT ts / ?1 * ?1 AS bucket, AVG(cpu), AVG(mem), AVG(disk), AVG(load1),
 			AVG(net_rx), AVG(net_tx), AVG(temp), AVG(battery)
-		FROM metrics WHERE device_id = ?2 AND ts >= ?3
+		FROM metrics WHERE `+numbered+` AND ts >= ?3
 		GROUP BY bucket ORDER BY bucket`,
 		size.Milliseconds(), deviceID, sp.cut.UnixMilli())
 	if err != nil {

@@ -23,7 +23,7 @@ type DiskBucket struct {
 }
 
 var disksSeries = series{
-	name: "disks", raw: "disk_metrics", rollup: "disk_metrics_rollup", device: numbered,
+	name: "disks", raw: "disk_metrics", rollup: "disk_metrics_rollup",
 	fine: `INSERT OR REPLACE INTO disk_metrics_rollup (device, step, ts, mount, n, used)
 		SELECT device, ` + fineS + `, ts / ` + fineMS + ` * ` + fineMS + `, mount, COUNT(*), AVG(used)
 		FROM disk_metrics WHERE ` + everyDevice + ` AND ts >= ?1 AND ts < ?2 GROUP BY device, ts / ` + fineMS + `, mount`,

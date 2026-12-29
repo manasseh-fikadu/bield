@@ -107,7 +107,7 @@ Whoever logs Bield in to Tailscale, and anyone in `BIELD_ADMINS`. If Bield's nod
 
 ### A machine shows no CPU or memory.
 
-Tailscale doesn't report those. Install [the agent](agent.md) on it. Bield measures the machine it runs on by itself, if it's Linux.
+Tailscale doesn't report those. Install [the agent](agent.md) on it, or have Bield read its [node_exporter](node-exporter.md) if it runs one. Bield measures the machine it runs on by itself, if it's Linux.
 
 ### A laptop or phone keeps raising "offline" or "doesn't answer pings" alerts.
 
@@ -152,7 +152,7 @@ They're in the database as text, and the database file is readable only by Bield
 
 ### How much does it cost to run?
 
-With 12 devices it uses about 0.4% of a core and 59 MB of memory. With 200 devices and 90 days of history, about 3% of a core and 129 MB, and a database of 580 MB. The numbers are from a small VPS. See [the benchmark](benchmark.md).
+With 12 devices it uses about 0.4% of a core and 59 MB of memory. With 200 devices and 90 days of history, about 3% of a core and 129 MB, and a database of 506 MB. The numbers are from a small VPS. See [the benchmark](benchmark.md).
 
 ## Alerts and notifications
 

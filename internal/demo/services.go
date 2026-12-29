@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -122,6 +123,13 @@ func (s *services) dial(ctx context.Context, network, addr string) (net.Conn, er
 		return serveHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		})), nil
+	}
+	if port == strconv.Itoa(exporterPort) {
+		for _, m := range s.d.machines {
+			if m.exporter && m.offlineFor == 0 && m.ip4.String() == host {
+				return serveHTTP(s.d.nodeExporter(m)), nil
+			}
+		}
 	}
 	p, ok := s.byAddr[key]
 	if !ok {

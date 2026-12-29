@@ -35,6 +35,9 @@ type DeviceSettings struct {
 	// RunnerPorts are ports where the device's agent looks for model runners
 	// besides the usual ones, or nil for none.
 	RunnerPorts []int
+	// ExporterPort is the port of the device's node_exporter, which Bield reads
+	// its metrics from, or 0 not to.
+	ExporterPort int
 }
 
 // IsZero reports whether ds are the defaults.
@@ -70,7 +73,7 @@ func (o ThresholdOverrides) Or(other ThresholdOverrides) ThresholdOverrides {
 func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT device_id, display_name, kind, alert_offline, alert_relayed, alert_pings, notes,
-			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports FROM device_settings`)
+			disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports, exporter_port FROM device_settings`)
 	if err != nil {
 		return nil, fmt.Errorf("read device settings: %w", err)
 	}
@@ -90,7 +93,7 @@ func (s *Store) DeviceSettings(ctx context.Context) (map[string]DeviceSettings, 
 			offlineM sql.NullInt64
 			ports    string
 		)
-		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM, &ports); err != nil {
+		if err := rows.Scan(&id, &ds.DisplayName, &ds.Kind, &alert, &relayed, &pings, &ds.Notes, &diskW, &diskC, &memory, &cpu, &offlineM, &ports, &ds.ExporterPort); err != nil {
 			return nil, fmt.Errorf("read device settings: %w", err)
 		}
 		if alert.Valid {
@@ -128,17 +131,18 @@ func (s *Store) SetDeviceSettings(ctx context.Context, deviceID string, ds Devic
 	} else {
 		_, err = s.db.ExecContext(ctx, `
 			INSERT INTO device_settings (device_id, display_name, kind, alert_offline, alert_relayed, alert_pings,
-				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				notes, disk_warn, disk_critical, memory_warn, cpu_warn, offline_minutes, runner_ports, exporter_port)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (device_id) DO UPDATE SET display_name = excluded.display_name,
 				kind = excluded.kind, alert_offline = excluded.alert_offline,
 				alert_relayed = excluded.alert_relayed, alert_pings = excluded.alert_pings, notes = excluded.notes,
 				disk_warn = excluded.disk_warn, disk_critical = excluded.disk_critical,
 				memory_warn = excluded.memory_warn, cpu_warn = excluded.cpu_warn,
-				offline_minutes = excluded.offline_minutes, runner_ports = excluded.runner_ports`,
+				offline_minutes = excluded.offline_minutes, runner_ports = excluded.runner_ports,
+				exporter_port = excluded.exporter_port`,
 			deviceID, ds.DisplayName, ds.Kind, nullBool(ds.AlertOffline), nullBool(ds.AlertRelayed),
 			nullBool(ds.AlertPings), ds.Notes,
-			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes), joinPorts(ds.RunnerPorts))
+			nullFloat(t.DiskWarn), nullFloat(t.DiskCritical), nullFloat(t.MemoryWarn), nullFloat(t.CPUWarn), nullInt(t.OfflineMinutes), joinPorts(ds.RunnerPorts), ds.ExporterPort)
 	}
 	if err != nil {
 		return fmt.Errorf("save device settings: %w", err)
@@ -159,6 +163,31 @@ func (s *Store) RunnerPorts(ctx context.Context, deviceID string) ([]int, error)
 	out, err := parsePorts(ports)
 	if err != nil {
 		return nil, fmt.Errorf("read the ports of model runners: %w", err)
+	}
+	return out, nil
+}
+
+// ExporterPorts returns the ExporterPort of every device that has one, by
+// device ID.
+func (s *Store) ExporterPorts(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT device_id, exporter_port FROM device_settings WHERE exporter_port > 0")
+	if err != nil {
+		return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var (
+			id   string
+			port int
+		)
+		if err := rows.Scan(&id, &port); err != nil {
+			return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
+		}
+		out[id] = port
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the ports of node_exporter: %w", err)
 	}
 	return out, nil
 }
@@ -220,14 +249,19 @@ func (s *Store) AddPings(ctx context.Context, pings []Ping) error {
 		return nil
 	}
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, "INSERT INTO pings (ts, device_id, rtt_ms) VALUES (?, ?, ?)")
+		stmt, err := tx.PrepareContext(ctx, "INSERT INTO pings (ts, device, rtt_ms) VALUES (?, ?, ?) ON CONFLICT (device, ts) DO NOTHING")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
+		nums := newNumbers(tx)
 		for _, p := range pings {
+			device, err := nums.device(ctx, p.DeviceID, p.At)
+			if err != nil {
+				return err
+			}
 			rtt := sql.NullFloat64{Float64: ms(p.RTT), Valid: p.Replied}
-			if _, err := stmt.ExecContext(ctx, p.At.UnixMilli(), p.DeviceID, rtt); err != nil {
+			if _, err := stmt.ExecContext(ctx, p.At.UnixMilli(), device, rtt); err != nil {
 				return err
 			}
 			if p.Replied && p.Direct {
@@ -300,7 +334,7 @@ func (s *Store) RTTHistory(ctx context.Context, deviceID string, since time.Time
 		var err error
 		out, err = s.rttBuckets(ctx, `
 			SELECT ts / ?1 * ?1 AS bucket, SUM(pings), SUM(replies), COALESCE(SUM(rtt_ms * replies) / NULLIF(SUM(replies), 0), 0)
-			FROM pings_rollup WHERE device_id = ?2 AND step = ?3 AND ts >= ?4 AND ts < ?5
+			FROM pings_rollup WHERE `+numbered+` AND step = ?3 AND ts >= ?4 AND ts < ?5
 			GROUP BY bucket ORDER BY bucket`,
 			size.Milliseconds(), deviceID, int64(sp.step/time.Second), since.Truncate(sp.step).UnixMilli(), sp.cut.UnixMilli())
 		if err != nil {
@@ -309,7 +343,7 @@ func (s *Store) RTTHistory(ctx context.Context, deviceID string, since time.Time
 	}
 	raw, err := s.rttBuckets(ctx, `
 		SELECT ts / ?1 * ?1 AS bucket, COUNT(*), COUNT(rtt_ms), COALESCE(AVG(rtt_ms), 0)
-		FROM pings WHERE device_id = ?2 AND ts >= ?3
+		FROM pings WHERE `+numbered+` AND ts >= ?3
 		GROUP BY bucket ORDER BY bucket`,
 		size.Milliseconds(), deviceID, sp.cut.UnixMilli())
 	if err != nil {

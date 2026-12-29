@@ -42,6 +42,15 @@ function device(
 
 const reporting: Agent = { version: '1.3.0', lastSeen: minutesAgo(0), enrolledAt: minutesAgo(60) };
 
+test.each([
+	{ stale: false, detail: 'measured by its node_exporter' },
+	{ stale: true, detail: "its node_exporter doesn't answer" }
+])('agentState of a machine with a node_exporter, stale: $stale', ({ stale, detail }) => {
+	const d = { ...device('linux', undefined, { measuredBy: 'node_exporter' }), exporter: { stale } };
+	expect(agentState(d, now)).toEqual({ label: 'No agent', status: 'unknown', detail });
+	expect(agentState({ ...d, agent: reporting, measuredBy: 'agent' }, now).label).toBe('Reporting');
+});
+
 describe('agentState', () => {
 	test.each<{ name: string; device: Device; label: string; status: Status; detail?: string }>([
 		{

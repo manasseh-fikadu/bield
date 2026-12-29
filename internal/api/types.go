@@ -925,14 +925,18 @@ type Device struct {
 	// doesn't measure the device.
 	MeasuredBy MeasuredBy `json:"measuredBy,omitempty"`
 	// Metrics are the device's latest metrics, if Bield measures it. Bield
-	// measures its own machine on Linux. Other machines need the agent.
+	// measures its own machine on Linux. Other machines need the agent, or a
+	// node_exporter.
 	Metrics *Metrics `json:"metrics,omitempty"`
 	// Info is what the machine is, if Bield measures it.
 	Info *DeviceInfo `json:"info,omitempty"`
 	// Agent is the device's agent, if one enrolled or reported. Bield
 	// measures the device with it once it reports, unless it measures the
 	// device itself.
-	Agent    *Agent         `json:"agent,omitempty"`
+	Agent *Agent `json:"agent,omitempty"`
+	// Exporter is the device's node_exporter, if an admin has Bield read it.
+	// Bield measures the device with it while no agent reports.
+	Exporter *Exporter      `json:"exporter,omitempty"`
 	Settings DeviceSettings `json:"settings"`
 	// SSH is how Bield logs in to the device, if it can: Linux, macOS and
 	// FreeBSD machines. Only admins get it.
@@ -957,7 +961,23 @@ const (
 	MeasuredByHub MeasuredBy = "hub"
 	// MeasuredByAgent means the device's agent reports its metrics.
 	MeasuredByAgent MeasuredBy = "agent"
+	// MeasuredByExporter means Bield reads its metrics from the
+	// node_exporter on it.
+	MeasuredByExporter MeasuredBy = "node_exporter"
 )
+
+// Exporter is a device's node_exporter, which an admin has Bield read every 15
+// seconds.
+type Exporter struct {
+	// LastSeen is when it last answered. It's missing if it hasn't since Bield
+	// started, or since an admin set its port.
+	LastSeen *time.Time `json:"lastSeen,omitempty"`
+	// Stale reports whether the device is online, but its node_exporter
+	// stopped answering, or never did.
+	Stale bool `json:"stale,omitempty"`
+	// Error is why Bield's latest try failed, if it did.
+	Error string `json:"error,omitempty" bield:"secret"`
+}
 
 // Agent is a device's agent, which sends a heartbeat with the machine's
 // metrics every 15 seconds.
@@ -1315,6 +1335,9 @@ type DeviceSettings struct {
 	// RunnerPorts are ports where the device's agent looks for model runners
 	// besides the usual ones, while finding them is on. It needs agent 1.8.0.
 	RunnerPorts []int `json:"runnerPorts,omitempty" bield:"secret"`
+	// ExporterPort is the port of the device's node_exporter, which Bield reads
+	// its metrics from. It's missing if Bield doesn't.
+	ExporterPort int `json:"exporterPort,omitempty" bield:"secret"`
 }
 
 // DeviceThresholds are thresholds that an admin set for one device. One that
@@ -1346,6 +1369,9 @@ type SetDeviceSettings struct {
 	Notes      string           `json:"notes,omitempty"`
 	// RunnerPorts are at most 10, and none if they're left out.
 	RunnerPorts []int `json:"runnerPorts,omitempty"`
+	// ExporterPort is 0 or left out to not read a node_exporter. The machine
+	// Bield runs on can't have one.
+	ExporterPort int `json:"exporterPort,omitempty"`
 }
 
 // DeviceHistory is the response to GET /api/devices/{id}/history?range=,
