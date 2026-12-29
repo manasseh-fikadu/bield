@@ -20,7 +20,7 @@ const (
 // deviceUsage answers GET /api/devices/{id}/usage, with the device's latest
 // sample, or with ?at=, the stored minute nearest that time.
 func (h *handler) deviceUsage(w http.ResponseWriter, r *http.Request) {
-	_, historyID, ok := h.device(r)
+	d, historyID, ok := h.device(r)
 	if !ok {
 		h.notFound(w, r)
 		return
@@ -53,6 +53,7 @@ func (h *handler) deviceUsage(w http.ResponseWriter, r *http.Request) {
 	out := DeviceUsage{Interval: int(interval / time.Second)}
 	if ok {
 		out.Sample = newUsageSample(s)
+		h.nameGroups(r.Context(), d.ID, historyID, out.Sample)
 	}
 	h.writeJSON(w, r, http.StatusOK, out)
 }
@@ -73,15 +74,16 @@ func (h *handler) usageHistory(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "read a device's usage history", err)
 		return
 	}
+	names := h.containerNames(r.Context(), historyID, historyContainers(hist))
 	out := UsageHistory{
 		From: from, To: to, Step: step.Milliseconds(), Minutes: hist.Minutes,
 		Consumers: make([]UsageConsumer, len(hist.Consumers)),
-		CPU:       newUsageSeries(hist.CPU),
-		Mem:       newUsageSeries(hist.Mem),
+		CPU:       newUsageSeries(hist.CPU, names),
+		Mem:       newUsageSeries(hist.Mem, names),
 	}
 	for i, c := range hist.Consumers {
 		out.Consumers[i] = UsageConsumer{
-			Key: c.Key, Kind: UsageKind(c.Kind), Name: c.Name,
+			Key: c.Key, Kind: UsageKind(c.Kind), Name: shownName(c.Kind, c.Name, names),
 			CPUAvg: c.CPUAvg, CPUPeak: c.CPUPeak, MemAvg: c.MemAvg, MemPeak: c.MemPeak,
 		}
 	}
@@ -117,14 +119,14 @@ func newUsageSample(s usage.Sample) *UsageSample {
 	return out
 }
 
-func newUsageSeries(series []usage.Series) []UsageSeries {
+func newUsageSeries(series []usage.Series, names map[string]string) []UsageSeries {
 	out := make([]UsageSeries, len(series))
 	for i, s := range series {
 		points := make([]Point, len(s.Points))
 		for j, p := range s.Points {
 			points[j] = Point{TS: p.At.UnixMilli(), V: new(p.V)}
 		}
-		out[i] = UsageSeries{Key: s.Key, Kind: UsageKind(s.Kind), Name: s.Name, Points: points}
+		out[i] = UsageSeries{Key: s.Key, Kind: UsageKind(s.Kind), Name: shownName(s.Kind, s.Name, names), Points: points}
 	}
 	return out
 }

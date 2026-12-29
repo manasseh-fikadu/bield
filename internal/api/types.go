@@ -1634,11 +1634,16 @@ const (
 
 // UsageGroup is the processes of one service, container, app or the like.
 type UsageGroup struct {
-	// Key is the group's kind and name, as "kind:name". It's the same from
-	// one sample to the next.
+	// Key is the group's kind and name, as "kind:name", where a container's
+	// name is its short ID. It's the same from one sample to the next.
 	Key  string    `json:"key"`
 	Kind UsageKind `json:"kind"`
-	Name string    `json:"name"`
+	// Name is what to call the group. A container has the name Docker gives
+	// it, or its short ID if Bield can't tell.
+	Name string `json:"name"`
+	// Description is what systemd says a user service is, if Bield can ask it
+	// over SSH.
+	Description string `json:"description,omitempty"`
 	// CPU is the group's share of the machine's CPU time, all cores
 	// together, in percent, so the groups add up to the machine's CPU.
 	CPU float64 `json:"cpu"`
@@ -1801,6 +1806,7 @@ type UsageHistory struct {
 // UsageConsumer is what a group of processes used over a range. A minute
 // in which the group was too small to store counts as zero.
 type UsageConsumer struct {
+	// Key, Kind and Name are as in UsageGroup.
 	Key  string    `json:"key"`
 	Kind UsageKind `json:"kind"`
 	Name string    `json:"name"`

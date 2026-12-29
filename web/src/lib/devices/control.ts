@@ -37,7 +37,7 @@ export function needsSSH(target: ControlTarget): boolean {
 }
 
 /**
- * The container a usage group is. A group is named by the container's short
+ * The container a usage group is. The group's key has the container's short
  * ID, which the list of containers has in full.
  */
 export function containerOf(

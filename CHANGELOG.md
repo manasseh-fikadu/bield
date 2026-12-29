@@ -10,6 +10,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Changed
 
+- What's running on a machine shows containers by their name instead of their short ID, now and in the history, if Bield can read the machine's Docker. User services show their systemd description next to their name, if Bield has SSH access to the machine. `bield devices usage` has the container names too ([#386](https://github.com/manasseh-fikadu/bield/issues/386)).
 - The history of metrics and round-trip times takes about half the space in Bield's database. Bield converts the history you have when it first starts, which takes seconds for most people, and a minute or two with hundreds of machines and months of history. The database file doesn't get smaller then, but Bield fills the free space in it before the file grows again ([#363](https://github.com/manasseh-fikadu/bield/issues/363)).
 
 ## 0.14.0 - 2026-12-28
