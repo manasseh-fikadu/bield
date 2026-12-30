@@ -316,7 +316,7 @@ umask 077
 dir=$(mktemp -d /tmp/bield-desktop.XXXXXX) || exit 1
 sock=$dir/rfb.sock
 pid=''
-trap 'if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; fi; rm -rf "$dir"' EXIT
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 set -- -unixsock "$sock" -rfbport 0 -rfbportv6 0 -display "$d" -once -q -nopw -norc -noremote -ncache 0
 if [ -n "$xa" ]; then set -- "$@" -auth "$xa"; fi

@@ -441,6 +441,64 @@ printf 'xwininfo: Window id: 0x5a5 (the root window) (has no name)\n\n  Width: 3
 	}
 }
 
+func TestStartScript_hungServer(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := u.Username
+	ps, _ := waylandProcess(t, "sway")
+	hung := func(server string) string {
+		return strings.Replace(server, "#!/bin/sh\n", "#!/bin/sh\ntrap '' TERM\n", 1)
+	}
+	for _, tt := range []struct {
+		name string
+		m    machine
+	}{
+		{"x11vnc", machine{loginctl: true, sessions: map[string]string{"2": session(me, "x11", ":7", true)}, tools: map[string]string{"x11vnc": hung(fakeX11VNC)}}},
+		{"wayvnc", machine{loginctl: true, sessions: map[string]string{"2": waylandSession(me, "sway")}, tools: map[string]string{"ps": ps, "wayvnc": hung(fakeWayVNC)}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			cmd, _, out, in, stderr := runStart(t, ctx, tt.m)
+			path, ok := strings.CutPrefix(readLine(t, out), "socket=")
+			if !ok {
+				t.Fatalf("the script didn't say where it listens; stderr: %s", stderr)
+			}
+			var d net.Dialer
+			conn, err := d.DialContext(ctx, "unix", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if _, err := io.ReadFull(conn, make([]byte, 12)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(in, "connected\n"); err != nil {
+				t.Fatal(err)
+			}
+			_ = in.Close()
+			// A server that still runs keeps the connection open, and also the
+			// script's stderr, which Wait would wait for.
+			_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+			if _, err := conn.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {
+				_ = conn.Close()
+				t.Error("the server still runs after the desktop closed")
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Errorf("the script: %v; stderr: %s", err, stderr)
+			}
+			if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the folder is still there: %v", err)
+			}
+		})
+	}
+}
+
 // readLine reads a line from r, or fails the test after a while.
 func readLine(t *testing.T, r *bufio.Reader) string {
 	t.Helper()
