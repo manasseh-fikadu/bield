@@ -31,20 +31,21 @@
 	</head>
 	<body>
 		<a
-			href="#cloud"
+			href="pricing/"
 			class="group block animate-appear border-b border-line bg-sheet px-5 py-3 text-center text-[14px] leading-5.5 text-fg-muted transition-colors hover:text-fg lg:px-20"
 		>
 			<span
 				class="mr-2 inline-block size-1.5 rounded-full bg-lamp align-[2px] shadow-[0_0_8px_1px_rgb(221_231_243/0.6)]"
 				aria-hidden="true"
 			></span>
-			<span class="font-medium text-fg">Bield Cloud is coming.</span>
+			<span class="font-medium text-fg">Bield Cloud is open.</span>
 			<span class="max-md:hidden"
-				>Outside monitoring, SMS and call alerts, status pages and AI spend across a team.</span
+				>Optional add-ons that watch your hub from outside. Bield itself stays free and open
+				source.</span
 			>
 			<span
 				class="whitespace-nowrap text-fg underline decoration-track underline-offset-2 transition-colors group-hover:decoration-fg"
-				>Join the waitlist →</span
+				>See the plans →</span
 			>
 		</a>
 		<div class="mx-auto max-w-[1600px] overflow-clip">
@@ -748,17 +749,30 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 									id="cloud"
 									class="scroll-mt-10 text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:text-[44px] xl:leading-12"
 								>
-									Bield Cloud is on the way.
+									Bield Cloud watches your hub from outside.
 								</h2>
 								<p class="text-[17px] leading-6.75 text-fg-muted">
-									Bield stays free, and nothing it does today will move behind a payment. Bield
-									Cloud adds what a hub inside your tailnet can’t do for itself, starting with
-									watching it from the outside.
+									Bield is free and open source, and always will be. Bield Cloud is optional add-ons
+									for what a hub inside your tailnet can’t do for itself, such as telling you that
+									it’s down.
 								</p>
 								<p class="text-[17px] leading-6.75 text-fg-muted">
-									Nothing is for sale yet. Tell us what you’d use and what you’d pay for. Your
-									answers decide what gets built first, and we’ll email you when it’s ready.
+									Cloud Free emails you when your hub goes down. Watch tells you sooner, on any
+									channel, and checks your sites, ports and DNS from three regions. It’s $9 a month
+									for each hub, and free for the first 30 days, without a card.
 								</p>
+								<div class="flex flex-wrap gap-2.5">
+									<a
+										href="https://bield-cloud.tinkerloft.app/plan"
+										class="flex h-10 press items-center justify-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85"
+										>Start the 30-day trial</a
+									>
+									<a
+										href="pricing/"
+										class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
+										>See the plans</a
+									>
+								</div>
 								<p class="text-[14px] leading-5.5 text-fg-faint">
 									The hub only ever connects out to Bield Cloud. Terminals, files, logs and secrets
 									stay in your tailnet.
@@ -772,27 +786,9 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 							>
 								<fieldset class="flex flex-col gap-2.5">
 									<legend class="pb-2.5 text-[14px] leading-5.5 text-fg-faint">
-										What would you use? Pick any.
+										These come later. Which would you use? Pick any, and we’ll email you when it’s
+										ready.
 									</legend>
-									<label
-										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
-									>
-										<input
-											type="checkbox"
-											name="plans"
-											value="watch"
-											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
-										/>
-										<span class="flex flex-col gap-1">
-											<span class="text-[16px] leading-6 font-medium text-fg">Watch</span>
-											<span class="text-[14px] leading-5.5 text-fg-muted"
-												>Notices when your hub itself goes down, because it stops checking in.
-												Checks your sites, ports and DNS from several regions outside your tailnet.
-												Alerts by email, text or phone call, and passes an alert on when nobody
-												answers. Public status pages on your own domain.</span
-											>
-										</span>
-									</label>
 									<label
 										class="flex cursor-pointer gap-3 rounded-[10px] border border-line bg-sheet px-4 py-3.5 transition-colors hover:border-line-strong has-checked:border-track has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-blue/70"
 									>
@@ -803,7 +799,13 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 											class="mt-1 size-3.5 shrink-0 accent-lamp focus-visible:outline-none"
 										/>
 										<span class="flex flex-col gap-1">
-											<span class="text-[16px] leading-6 font-medium text-fg">Team</span>
+											<span class="text-[16px] leading-6 font-medium text-fg"
+												>Team
+												<span
+													class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
+													>Later</span
+												></span
+											>
 											<span class="text-[14px] leading-5.5 text-fg-muted"
 												>AI coding spend across every machine your team uses, from Claude Code,
 												Codex, Gemini CLI and the rest, by person, project and tool. Monthly budgets
@@ -870,7 +872,7 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 										name="wants"
 										rows="3"
 										maxlength="1000"
-										placeholder="What you’d watch, how many machines, what’s missing today"
+										placeholder="What you’d use it for, how many machines or people, what’s missing today"
 										class="resize-y rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
 									></textarea>
 								</label>
@@ -882,7 +884,7 @@ make build      <span class="text-fg-faint"># needs Go 1.27.3, Node 22.17 and Bu
 										name="pay"
 										rows="3"
 										maxlength="1000"
-										placeholder="Per month, per hub or per person, whatever fits how you’d buy it"
+										placeholder="Per month, per machine or per person, whatever fits how you’d buy it"
 										class="resize-y rounded-[8px] border border-line-strong bg-sheet px-3.5 py-2.5 text-[15px] leading-5.5 text-fg transition-colors placeholder:text-fg-faint hover:border-track"
 									></textarea>
 								</label>
