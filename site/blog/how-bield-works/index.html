@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>How Bield works · Bield</title>
+		<meta
+			name="description"
+			content="How Bield joins a tailnet as its own node, finds the path to each machine, decides when one has gone quiet, stores 90 days of history and opens a shell in a browser tab."
+		/>
+		<link rel="icon" href="/favicon.svg" />
+		<link rel="canonical" href="@site/blog/how-bield-works/" />
+		<meta property="og:type" content="article" />
+		<meta property="og:site_name" content="Bield" />
+		<meta property="og:title" content="How Bield works · Bield" />
+		<meta
+			property="og:description"
+			content="How Bield joins a tailnet as its own node, finds the path to each machine, decides when one has gone quiet, stores 90 days of history and opens a shell in a browser tab."
+		/>
+		<meta property="og:url" content="@site/blog/how-bield-works/" />
+		<meta property="og:image" content="@site/social.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script type="module" src="/src/blog/main.ts"></script>
+	</head>
+	<body>
+		<div class="mx-auto max-w-[1600px]">
+			<header class="px-5 lg:px-20">
+				<nav class="flex h-19 items-center justify-between" aria-label="Main">
+					<a href="../../" class="flex items-center gap-2.5">
+						<svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true">
+							<path
+								d="M2.5 10.5 10 3l7.5 7.5"
+								fill="none"
+								stroke="var(--color-fg)"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+							<circle cx="10" cy="13.5" r="3" fill="var(--color-amber)" />
+						</svg>
+						<span class="text-[17px] leading-5.5 font-semibold tracking-[-0.015em] text-fg"
+							>Bield</span
+						>
+					</a>
+					<div class="flex items-center gap-4 text-[14px] leading-5 text-fg-muted sm:gap-7">
+						<a href="../../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="../../pricing/" class="transition-colors hover:text-fg">Pricing</a>
+						<a href="../../changelog/" class="transition-colors hover:text-fg">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="flex items-center gap-2 transition-colors hover:text-fg"
+						>
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+								<use href="#github" />
+							</svg>
+							<span class="max-sm:sr-only">GitHub</span>
+							<!-- @stars -->
+						</a>
+					</div>
+				</nav>
+			</header>
+
+			<main class="post">
+				<nav class="crumbs" aria-label="Breadcrumb">
+					<span>Blog</span><span aria-hidden="true">/</span><span>Engineering</span>
+				</nav>
+				<header>
+					<time datetime="2026-12-30">Dec 30, 2026</time>
+					<h1>How Bield works</h1>
+					<p class="by">
+						<a href="https://github.com/manasseh-fikadu" rel="author">Minase Fikadu</a> · 14 min
+						read
+					</p>
+				</header>
+				<div class="body">
+					<figure class="wide" data-fig="fleet" style="margin-top: 0">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="Eight machines send heartbeats to Bield, two of them through a relay, and Bield draws what each one reports."
+							></canvas>
+						</div>
+						<figcaption>
+							A made-up tailnet. Each dot is a heartbeat with the machine’s CPU in it. Click a
+							machine to unplug it, and again to plug it back in.
+						</figcaption>
+					</figure>
+					<nav class="toc" aria-label="Contents">
+						<h2>Contents</h2>
+						<ol>
+							<li><a href="#node">A node of its own</a></li>
+							<li><a href="#path">Which path a packet takes</a></li>
+							<li><a href="#silence">Two sources, and what each one knows</a></li>
+							<li><a href="#alerts">Alerts come from state</a></li>
+							<li><a href="#history">90 days without 52 million rows</a></li>
+							<li><a href="#shell">A shell in a browser tab</a></li>
+							<li><a href="#identity">Who’s asking</a></li>
+							<li><a href="#cost">What it costs, and where it stops</a></li>
+						</ol>
+					</nav>
+					<p>
+						Bield is a dashboard for the machines on a tailnet. It’s one Go binary that shows how
+						each machine is doing, says when something breaks, and opens a shell there from the
+						browser.
+					</p>
+					<p>
+						Most of what it measures is easy to get and easy to misread. A ping that came back
+						through a relay may be the first packet on a path that had gone idle. A heartbeat that’s
+						40 seconds late usually means nothing. One CPU sample at 97% means even less. A monitor
+						that takes each of these at face value wakes you up for nothing, and after a week you
+						stop reading its messages.
+					</p>
+					<p>
+						This post goes through how Bield joins the network, finds the path to each machine,
+						decides that one has gone quiet, opens and closes alerts, keeps 90 days of history and
+						gets you a shell. The machines in the figures are made up. The rules and the numbers are
+						the ones in the code, with the default settings.
+					</p>
+					<h2 id="node">
+						<a href="#node" aria-label="Link to this section">#</a>A node of its own
+					</h2>
+					<p>
+						Bield doesn’t use the Tailscale that’s installed on the host. It has a node inside the
+						process, with <a href="https://tailscale.com/kb/1244/tsnet">tsnet</a>:
+					</p>
+					<pre><code>srv := &amp;tsnet.Server{
+	Dir:        opts.Dir,
+	Hostname:   opts.Hostname,
+	ControlURL: opts.ControlURL, <i>// a Headscale server, if you run one</i>
+}
+<i>// …</i>
+ln, err := srv.Listen("tcp", ":443")</code></pre>
+					<p class="from">
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/internal/tailnet/embedded.go"
+							>internal/tailnet/embedded.go</a
+						>
+					</p>
+					<p>
+						That node has its own WireGuard key, tailnet address, MagicDNS name and certificate. Its
+						TCP/IP stack runs in userspace, so there’s no TUN device and no root, and a container
+						needs no published port. The dashboard is served on the tailnet only. Until the node has
+						joined, there’s also a login page on the host’s loopback address. If you’d rather not
+						have a second node on the machine, <code>--tailscale=host</code> talks to the local
+						<code>tailscaled</code> over its socket instead.
+					</p>
+					<p>
+						The node’s own API already knows a lot: every peer, who owns it, its tags, when its key
+						expires, when it was last seen. Bield reads that every 10 seconds. What it can’t read
+						there is how far away a machine is right now, so once a minute it pings every peer
+						that’s online, at most 16 at a time, and gives each one 5 seconds.
+					</p>
+					<h2 id="path">
+						<a href="#path" aria-label="Link to this section">#</a>Which path a packet takes
+					</h2>
+					<p>
+						Round-trip time alone doesn’t say much about a tailnet, because it depends on the path.
+						90 ms to a server in the next city probably means the connection is on a relay, and then
+						the thing to look at is a firewall, not your ISP.
+					</p>
+					<p>
+						Two machines behind NAT can’t just send to each other, since neither router expects the
+						packet. Tailscale starts every connection on DERP, a relay that both sides reach with an
+						outbound TCP connection, and uses it to set up something better.
+					</p>
+					<figure class="wide" data-fig="nat">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="Two machines behind NAT routers, with a DERP relay above them. Packets show how they set up a direct path in five steps."
+							></canvas>
+							<div class="steps" role="group" aria-label="Steps">
+								<button type="button" data-step="relay">relay</button
+								><button type="button" data-step="endpoints">endpoints</button
+								><button type="button" data-step="punch">punch</button
+								><button type="button" data-step="direct">direct</button
+								><button type="button" data-step="idle">idle</button>
+							</div>
+							<p class="says" data-says aria-live="polite"></p>
+							<div class="controls">
+								<button type="button" class="btn" data-back>Back</button
+								><button type="button" class="btn" data-play>Pause</button
+								><button type="button" class="btn" data-next>Next</button
+								><label class="check push"
+									><input type="checkbox" data-hard /><span>Symmetric NAT on the right</span></label
+								>
+							</div>
+						</div>
+						<figcaption>
+							Each router’s table lists what it lets in. A row appears when a packet goes out, and
+							only the peer in that row can answer. The addresses are from the ranges set aside for
+							documentation.
+						</figcaption>
+					</figure>
+					<p>
+						A symmetric NAT gives the same socket a different outside port for every destination.
+						The port that the STUN server reported is then not the one the peer sees, and if the
+						other router filters by port, the packets keep missing. That connection stays on the
+						relay. It’s private either way, since WireGuard encrypts from one machine to the other
+						and DERP passes on ciphertext, but every packet takes the detour.
+					</p>
+					<h3 id="pong">
+						<a href="#pong" aria-label="Link to this section">#</a>The first pong can’t be trusted
+					</h3>
+					<p>
+						To label a machine as direct or relayed, the obvious approach is to ping it once and
+						look at how the pong arrived. That’s often wrong. Tailscale doesn’t keep checking a path
+						that nobody uses, so the first ping over an idle one goes through DERP while the better
+						path is found again. A dashboard that pings once a minute mostly meets idle paths.
+					</p>
+					<p>
+						On a real tailnet, a peer relay that had been idle for a minute answered three pings
+						through DERP, a second apart, before the fourth came through the peer relay. So Bield
+						keeps going for as long as the pongs come through DERP, up to four more times:
+					</p>
+					<pre><code>res, err := ping(ctx)
+for i := 0; i &lt; derpRetries &amp;&amp; err == nil &amp;&amp; res.DERPRegion != ""; i++ {
+	select {
+	case &lt;-ctx.Done():
+		return res, nil
+	case &lt;-time.After(derpRetryPause): <i>// one second</i>
+	}
+	again, againErr := ping(ctx)
+	if againErr != nil {
+		<i>// The pong through DERP still says how the peer was reached.</i>
+		break
+	}
+	res = again
+}</code></pre>
+					<p class="from">
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/internal/tailnet/localapi.go"
+							>internal/tailnet/localapi.go</a
+						>
+					</p>
+					<figure class="wide" data-fig="pong">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="Bield, a machine, and three ways between them: DERP, a peer relay and a direct path. Pings go through whichever is open."
+							></canvas>
+							<ol class="tries">
+								<li data-try><span>at once</span><b>…</b><i></i></li>
+								<li data-try><span>+1 s</span><b>…</b><i></i></li>
+								<li data-try><span>+2 s</span><b>…</b><i></i></li>
+								<li data-try><span>+3 s</span><b>…</b><i></i></li>
+								<li data-try><span>+4 s</span><b>…</b><i></i></li>
+							</ol>
+							<dl class="pair">
+								<div>
+									<dt>Going by the first pong</dt>
+									<dd data-first>waiting</dd>
+								</div>
+								<div>
+									<dt>What Bield shows</dt>
+									<dd data-bield>waiting</dd>
+								</div>
+							</dl>
+							<div class="controls">
+								<div class="pick" role="radiogroup" aria-label="The path">
+									<label
+										><input type="radio" name="path" value="peer" checked /><span
+											>Idle peer relay</span
+										></label
+									><label
+										><input type="radio" name="path" value="direct" /><span
+											>Idle direct path</span
+										></label
+									><label
+										><input type="radio" name="path" value="busy" /><span>Path in use</span></label
+									><label
+										><input type="radio" name="path" value="derp" /><span
+											>Really relayed</span
+										></label
+									>
+								</div>
+								<button type="button" class="btn push" data-again>Ping again</button>
+							</div>
+						</div>
+						<figcaption>
+							Bield stops at the first pong that didn’t come through DERP. The round trips are
+							examples, and slowed down here.
+						</figcaption>
+					</figure>
+					<p>
+						A relayed result still isn’t an alert. Bield counts relayed results in a row, one a
+						minute, and speaks up at five. It only does so for a machine that had a direct path at
+						some point in the last week, because one that has always been relayed hasn’t lost
+						anything. A direct reply sets the count back to zero. A ping with no reply leaves it
+						alone, since it says nothing about the path.
+					</p>
+					<h2 id="silence">
+						<a href="#silence" aria-label="Link to this section">#</a>Two sources, and what each one
+						knows
+					</h2>
+					<p>
+						Tailscale can say that a machine is reachable. It doesn’t know that its disk is full.
+						For that there’s an agent, a script that runs on Bash 3.2 and later (or PowerShell on
+						Windows) and posts JSON every 15 seconds. If a machine already runs node_exporter, Bield
+						can read the basics from that instead.
+					</p>
+					<p>
+						The agent sends counters and leaves the arithmetic to the hub. For network traffic and
+						disk I/O, a heartbeat has the bytes since boot, and Bield divides the difference by the
+						time between two arrivals. That keeps the script short and puts the awkward cases in one
+						place:
+					</p>
+					<pre><code>func (c counters) since(prev counters) (in, out float64, ok bool) {
+	gap := c.at.Sub(prev.at)
+	if gap &lt;= 0 || gap &gt;= maxRateGap || c.in &lt; prev.in || c.out &lt; prev.out {
+		return 0, 0, false <i>// a reboot, a new interface, or too long ago</i>
+	}
+	in, out = (c.in-prev.in)/gap.Seconds(), (c.out-prev.out)/gap.Seconds()
+	<i>// …</i>
+}</code></pre>
+					<p class="from">
+						<a href="https://github.com/manasseh-fikadu/bield/blob/main/internal/agents/agents.go"
+							>internal/agents/agents.go</a
+						>
+					</p>
+					<p>
+						A counter that went backwards means the machine rebooted. The honest answer is that
+						there’s no rate for that interval, so the chart gets a gap instead of a spike.
+					</p>
+					<p>
+						The two sources together say more than either does alone. Every heartbeat moves a
+						deadline to 90 seconds from now, which is six missed beats. If the deadline passes, the
+						question is whether Tailscale still sees the machine.
+					</p>
+					<figure class="wide" data-fig="beats">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="Four machines on a line of time. Each heartbeat moves that machine’s deadline 90 seconds ahead."
+							></canvas>
+							<div class="controls">
+								<button type="button" class="btn" data-row="1" data-trouble="agent">
+									Kill homelab’s agent</button
+								><button type="button" class="btn" data-row="3" data-trouble="power">
+									Unplug pi-garage</button
+								><span class="hint push">9× real time. Click a row to stop its agent.</span>
+							</div>
+						</div>
+						<figcaption>
+							The height of each heartbeat is the CPU it reported. The flag is the deadline.
+						</figcaption>
+					</figure>
+					<div class="scroll">
+						<table>
+							<thead>
+								<tr>
+									<th>Tailscale says</th>
+									<th>Last heartbeat</th>
+									<th>What Bield concludes</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td>online</td>
+									<td>under 90 s ago</td>
+									<td>The numbers are current.</td>
+								</tr>
+								<tr>
+									<td>online</td>
+									<td>over 90 s ago</td>
+									<td>The agent stopped. The machine is up, so this is its own alert.</td>
+								</tr>
+								<tr>
+									<td>offline</td>
+									<td>any</td>
+									<td>
+										The machine is gone. That’s one alert after 10 minutes, and none about the
+										agent.
+									</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<p>
+						The agent runs nothing that Bield sends back. A reply can only turn on optional
+						readings, such as finding model servers. To enrol, an admin makes a code that works for
+						one machine and for one hour. The machine trades it for a secret, and Bield refuses that
+						secret from any other node on the tailnet.
+					</p>
+					<h2 id="alerts">
+						<a href="#alerts" aria-label="Link to this section">#</a>Alerts come from state
+					</h2>
+					<p>
+						The usual way to build alerting is to react to changes: the CPU went over 90%, so send a
+						message; it went back under, so send another. This breaks in two ways. A value that
+						hovers around the limit sends a message each time it crosses. And if the process
+						restarts between the two crossings, nothing ever closes the alert.
+					</p>
+					<p>
+						In Bield, rules don’t open anything. On each pass, they return the full set of
+						conditions that hold right now, each with a key like <code>disk:nas</code>. The engine
+						compares that set with the open alerts, which are in the database. A new key opens an
+						alert, and a key that’s missing is a candidate for closing. This is the part that
+						decides:
+					</p>
+					<pre><code>if !fresh(key, a.Source, a.DeviceID) {
+	<i>// Without fresh data, Bield can't say it's gone.</i>
+	o.missingSince = time.Time{}
+	continue
+}
+if o.missingSince.IsZero() {
+	o.missingSince = now
+}
+if now.Sub(o.missingSince) &lt; ResolveAfter { <i>// one minute</i>
+	continue
+}
+a.ResolvedAt = o.missingSince</code></pre>
+					<p class="from">
+						<a href="https://github.com/manasseh-fikadu/bield/blob/main/internal/alerts/alerts.go"
+							>internal/alerts/alerts.go</a
+						>
+					</p>
+					<p>
+						A condition can be missing from the set because the problem went away, or because the
+						agent died and nobody is measuring. Those look the same to a simple rule, which then
+						closes an alert about a machine that may still be in trouble. Bield only counts absence
+						while the data is fresh.
+					</p>
+					<p>
+						The CPU rule also works on the average of the last 5 minutes. Here are 90 minutes of a
+						CPU. Draw on the chart to change it.
+					</p>
+					<figure class="wide" data-fig="signal">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="A chart of 90 minutes of CPU use that you can draw on, with the alerts that a rule on each sample and Bield would open."
+							></canvas>
+							<p class="says short" data-says aria-live="polite"></p>
+							<div class="controls">
+								<div class="pick" role="radiogroup" aria-label="Example">
+									<label
+										><input type="radio" name="signal" value="flapping" checked /><span
+											>Flapping</span
+										></label
+									><label
+										><input type="radio" name="signal" value="backup" /><span
+											>Backup job</span
+										></label
+									><label
+										><input type="radio" name="signal" value="silent" /><span
+											>Agent dies halfway</span
+										></label
+									>
+								</div>
+								<div class="push"></div>
+								<div class="pick" role="radiogroup" aria-label="Pointer">
+									<label
+										><input type="radio" name="pen" value="draw" checked /><span>Draw</span></label
+									><label><input type="radio" name="pen" value="erase" /><span>Erase</span></label>
+								</div>
+							</div>
+						</div>
+						<figcaption>
+							The thin line is each 15-second sample, and the thick one is the average that Bield’s
+							rule reads. Erasing stops the heartbeats. In the hatched part, the last one is more
+							than 90 seconds old.
+						</figcaption>
+					</figure>
+					<p>
+						Messages are a separate step with its own rules. A channel that fails is tried again
+						after 30 seconds, 2 minutes and 10 minutes. During quiet hours, warnings wait and
+						critical alerts go out. A warning that opens and resolves within the same night is never
+						sent.
+					</p>
+					<h2 id="history">
+						<a href="#history" aria-label="Link to this section">#</a>90 days without 52 million
+						rows
+					</h2>
+					<p>
+						Bield stores a row of metrics for each machine every 30 seconds, in SQLite. With 200
+						machines and 90 days, that’s 52 million rows. SQLite can hold them, but a chart of a
+						quarter would read 259,200 rows to draw a line a thousand pixels wide.
+					</p>
+					<p>
+						So every 5 minutes, samples whose time is over are folded into 5-minute buckets, and
+						those into buckets of an hour. The second fold has one trap. An average of averages is
+						wrong when the buckets have different numbers of samples, which happens each time a
+						machine sleeps or restarts. Every bucket keeps its count, and the hour is weighted by
+						it:
+					</p>
+					<pre><code>INSERT OR REPLACE INTO metrics_rollup (device, step, ts, n, cpu, …)
+SELECT device, 3600, ts / 3600000 * 3600000, SUM(n),
+       SUM(cpu * n) / NULLIF(SUM(CASE WHEN cpu IS NOT NULL THEN n END), 0), …
+FROM metrics_rollup
+WHERE device IN (SELECT id FROM history_devices)
+  AND step = 300 AND ts &gt;= ?1 AND ts &lt; ?2
+GROUP BY device, ts / 3600000</code></pre>
+					<p class="from">
+						<a href="https://github.com/manasseh-fikadu/bield/blob/main/internal/store/rollup.go"
+							>internal/store/rollup.go</a
+						>
+					</p>
+					<p>
+						<code>INSERT OR REPLACE</code> makes it safe to fold the same window twice, so a crash
+						halfway costs nothing. Raw samples are deleted after 48 hours, and never before they’re
+						in a bucket.
+					</p>
+					<figure class="wide" data-fig="tiers">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="Raw samples arriving, folded into five-minute buckets, and those into buckets of an hour."
+							></canvas>
+							<div class="pair stack">
+								<div>
+									<span>Rows for one machine</span>
+									<div class="bar" data-bar-rows></div>
+									<p>with buckets <b data-rows></b></p>
+									<p>if all of it were raw <b data-raw></b></p>
+								</div>
+								<div>
+									<span>Time to read them</span>
+									<div class="bar" data-bar-ms></div>
+									<p>now <b data-after></b></p>
+									<p>before <b data-before></b></p>
+								</div>
+							</div>
+							<div class="controls">
+								<div class="pick" role="radiogroup" aria-label="Range">
+									<label
+										><input type="radio" name="range" value="24 hours" /><span
+											>24 hours</span
+										></label
+									><label
+										><input type="radio" name="range" value="7 days" /><span>7 days</span></label
+									><label
+										><input type="radio" name="range" value="30 days" /><span>30 days</span></label
+									><label
+										><input type="radio" name="range" value="90 days" checked /><span
+											>90 days</span
+										></label
+									>
+								</div>
+								<span class="hint push">The lit row is what that chart reads.</span>
+							</div>
+						</div>
+						<figcaption>
+							Times are from
+							<a href="../../docs/benchmark/" class="underline underline-offset-2">the benchmark</a
+							>, with 200 machines in the database, on a VPS with four 2 GHz cores. “Before” is how
+							Bield first did it: buckets for the older part, but still every raw row of the last 48
+							hours.
+						</figcaption>
+					</figure>
+					<p>
+						That database is 506 MB. A chart of 90 days reads 2,160 buckets, one of a week reads
+						168, and both add the few raw samples that aren’t in a bucket yet.
+					</p>
+					<h2 id="shell">
+						<a href="#shell" aria-label="Link to this section">#</a>A shell in a browser tab
+					</h2>
+					<p>
+						Bield has an Ed25519 key of its own, and logs in to machines over SSH through its
+						tailnet node. Commands, files and Docker for one machine share a connection, which
+						closes after 10 idle minutes. Each terminal gets its own, so that a busy shell can’t
+						hold up the rest of the page.
+					</p>
+					<p>
+						Keystrokes go to the hub as JSON on a WebSocket, and output comes back as binary frames.
+						A program can write much faster than a browser can draw. Run <code>yes</code>, or
+						<code>cat</code> the wrong file, and a naive bridge queues gigabytes for a tab that will
+						never catch up. Bield lets output get 1 MiB ahead of what xterm.js says it has drawn,
+						and then stops reading. Everything upstream already knows how to wait:
+					</p>
+					<figure class="wide" data-fig="pipe">
+						<div class="panel">
+							<canvas
+								role="img"
+								aria-label="A program’s output going through a PTY, an SSH window and Bield’s window to a browser. When the browser stops drawing, each buffer fills in turn."
+							></canvas>
+							<div class="controls">
+								<div class="pick" role="radiogroup" aria-label="How fast the browser draws">
+									<label
+										><input type="radio" name="screen" value="fast" checked /><span
+											>Browser keeps up</span
+										></label
+									><label
+										><input type="radio" name="screen" value="slow" /><span
+											>Slow browser</span
+										></label
+									><label
+										><input type="radio" name="screen" value="frozen" /><span
+											>Frozen tab</span
+										></label
+									>
+								</div>
+								<button type="button" class="btn push" data-stop>Press ^C</button>
+							</div>
+						</div>
+						<figcaption>
+							Freeze the tab and watch the buffers fill from right to left until the program itself
+							is blocked. The speeds are made up. The 1 MiB and 2 MiB windows are real.
+						</figcaption>
+					</figure>
+					<p>
+						No part of this kills the program or drops output. The kernel suspends
+						<code>yes</code> in <code>write()</code>, as it would on a slow serial line. Keys travel
+						the other way and don’t queue behind the output, so <code>^C</code> still arrives.
+					</p>
+					<p>
+						A terminal can open in tmux instead, with <code>tmux new-session -A -s "$1"</code>,
+						which attaches to the session or creates it. If the laptop sleeps or Bield restarts,
+						tmux on the machine still has the shell. Names and paths are always passed to a fixed
+						script as quoted arguments, and never pasted into it.
+					</p>
+					<p>
+						Docker needs no agent and no TCP port either. Bield asks sshd to forward
+						<code>/var/run/docker.sock</code> and speaks the Docker API over that channel. The key
+						it uses is tied down in <code>authorized_keys</code>:
+					</p>
+					<pre
+						class="wrap"
+					><code>from="100.101.0.1",no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA… bield@bield</code></pre>
+					<h2 id="identity">
+						<a href="#identity" aria-label="Link to this section">#</a>Who’s asking
+					</h2>
+					<p>
+						A page that can open a shell on every machine has to know who’s on the other end. On a
+						tailnet, the network knows. WireGuard drops a packet from a tailnet address unless it
+						was encrypted with that node’s key, so Bield takes the address of the connection and
+						asks Tailscale who that is. By default there’s no password, cookie or session, and no
+						header that changes the answer.
+					</p>
+					<p>
+						That proves which machine is calling. It doesn’t prove that its owner meant to. A
+						browser on your laptop runs other people’s pages, and their requests come from your
+						address too. So a few checks come before the identity:
+					</p>
+					<figure class="wide" data-fig="guard">
+						<div class="panel">
+							<div class="cases" role="radiogroup" aria-label="Request" data-cases></div>
+							<div class="inspect">
+								<div class="request">
+									<code class="raw" data-request></code>
+									<p class="status" data-status></p>
+									<p class="because" data-says aria-live="polite"></p>
+								</div>
+								<ol class="checks" data-checks></ol>
+							</div>
+						</div>
+						<figcaption>
+							The same checks, in the same order, as <code>guard</code> in
+							<a
+								class="underline underline-offset-2"
+								href="https://github.com/manasseh-fikadu/bield/blob/main/internal/api/auth.go"
+								>internal/api/auth.go</a
+							>, for a Bield with the default sign-in.
+						</figcaption>
+					</figure>
+					<p>
+						Long-lived connections need one more thing. A terminal can stay open for days after the
+						request that was checked, so Bield looks at the caller’s role again every 10 seconds,
+						and closes the terminal and the live stream if it changed.
+					</p>
+					<h2 id="cost">
+						<a href="#cost" aria-label="Link to this section">#</a>What it costs, and where it stops
+					</h2>
+					<div class="scroll">
+						<table>
+							<thead>
+								<tr>
+									<th></th>
+									<th>12 machines</th>
+									<th>200 machines</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td>Nobody looking</td>
+									<td>0.4% of a core, 59 MB</td>
+									<td>3.2% of a core, 126 MB</td>
+								</tr>
+								<tr>
+									<td>10 browsers open</td>
+									<td>0.7% of a core</td>
+									<td>4.6% of a core</td>
+								</tr>
+								<tr>
+									<td>One snapshot, as JSON</td>
+									<td>30 KB</td>
+									<td>334 KB</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<p>
+						Ten open browsers add little, because a snapshot is built and compressed once and every
+						browser gets the same bytes. These numbers come from Bield’s demo mode with 7 days of
+						history, so they leave out what a real tailnet adds, such as encryption and the HTTP
+						request around each heartbeat.
+					</p>
+					<p>Some limits come with the design:</p>
+					<ul>
+						<li>
+							<strong>The hub is a single point of trust.</strong> Bield can log in to your
+							machines, so whoever controls Bield controls them. Give it a machine you’d give your
+							SSH keys to.
+						</li>
+						<li>
+							<strong>It’s one process with one database.</strong> There’s no failover, and when the
+							hub is down, nothing is watching. Run a check on Bield from somewhere else.
+						</li>
+						<li>
+							<strong>It sees your tailnet from one place.</strong> Paths and round trips are
+							measured from the hub. Two other machines may reach each other in a different way.
+						</li>
+					</ul>
+					<p>
+						To try it without installing anything, <code>bield serve --demo</code> runs the whole
+						app on a made-up tailnet of 12 machines. The
+						<a href="../../docs/install/">install guide</a> has the rest, and all of the code is
+						<a href="https://github.com/manasseh-fikadu/bield">on GitHub</a>.
+					</p>
+				</div>
+				<footer class="end">
+					<p>Filed under: Engineering</p>
+					<h2>Read next</h2>
+					<ul>
+						<li>
+							<a href="../../docs/tailscale/">Bield on Tailscale <span>Docs</span></a>
+						</li>
+						<li>
+							<a href="../../docs/agent/">What the agent reads and sends <span>Docs</span></a>
+						</li>
+						<li>
+							<a href="https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md"
+								>The threat model <span>GitHub</span></a
+							>
+						</li>
+					</ul>
+				</footer>
+			</main>
+
+			<footer class="px-5 pb-12 lg:px-20">
+				<div
+					class="flex flex-wrap justify-between gap-x-7 gap-y-3 border-t border-line pt-4.5 text-[14px] leading-5"
+				>
+					<nav class="flex flex-wrap gap-x-7 gap-y-2 text-fg-muted" aria-label="Footer">
+						<a
+							href="https://github.com/manasseh-fikadu/bield"
+							class="transition-colors hover:text-fg"
+							>GitHub</a
+						>
+						<a href="../../docs/" class="transition-colors hover:text-fg">Docs</a>
+						<a href="../../changelog/" class="transition-colors hover:text-fg">Changelog</a>
+						<a
+							href="https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md"
+							class="transition-colors hover:text-fg"
+							>Security</a
+						>
+						<a href="../../pricing/" class="transition-colors hover:text-fg">Pricing</a>
+						<a href="../../terms/" class="transition-colors hover:text-fg">Terms</a>
+						<a href="../../privacy/" class="transition-colors hover:text-fg">Privacy</a>
+						<a href="../../refunds/" class="transition-colors hover:text-fg">Refunds</a>
+					</nav>
+					<p class="text-fg-faint">
+						AGPL-3.0. The agent is MIT. Not affiliated with Tailscale, Headscale or NetBird.
+					</p>
+				</div>
+			</footer>
+		</div>
+
+		<svg class="hidden" aria-hidden="true">
+			<symbol id="github" viewBox="0 0 16 16">
+				<path
+					fill="currentColor"
+					d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+				/>
+			</symbol>
+		</svg>
+	</body>
+</html>

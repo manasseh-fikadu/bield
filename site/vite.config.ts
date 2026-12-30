@@ -150,6 +150,7 @@ export default defineConfig({
 			input: {
 				main: resolve(import.meta.dirname, 'index.html'),
 				changelog: resolve(import.meta.dirname, 'changelog/index.html'),
+				blog: resolve(import.meta.dirname, 'blog/how-bield-works/index.html'),
 				pricing: resolve(import.meta.dirname, 'pricing/index.html'),
 				terms: resolve(import.meta.dirname, 'terms/index.html'),
 				privacy: resolve(import.meta.dirname, 'privacy/index.html'),
