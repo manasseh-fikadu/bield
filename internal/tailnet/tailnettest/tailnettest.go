@@ -238,6 +238,13 @@ func (t *Tailnet) ListenPort(ctx context.Context, port int) (net.Listener, strin
 	return ln, URL + ":" + strconv.Itoa(port), nil
 }
 
+// ListenPacket listens on a free UDP port of this machine's loopback address,
+// whichever port it's asked for.
+func (t *Tailnet) ListenPacket(ctx context.Context, _ int) (net.PacketConn, error) {
+	var lc net.ListenConfig
+	return lc.ListenPacket(ctx, "udp4", "127.0.0.1:0")
+}
+
 // Close closes the listeners.
 func (t *Tailnet) Close() error {
 	t.mu.Lock()

@@ -160,6 +160,34 @@ func (h *Host) ListenPort(ctx context.Context, port int) (net.Listener, string, 
 	return ln, appURL("http", hostForURL(st), port), nil
 }
 
+// ListenPacket listens on the machine's tailnet IPv4 address.
+func (h *Host) ListenPacket(ctx context.Context, port int) (net.PacketConn, error) {
+	st, err := waitRunning(ctx, h.lc, func(ipn.State) {})
+	if err != nil {
+		return nil, err
+	}
+	return listenPacketOn(ctx, st.TailscaleIPs, port)
+}
+
+func listenPacketOn(ctx context.Context, ips []netip.Addr, port int) (net.PacketConn, error) {
+	addr, err := packetAddr(ips, port)
+	if err != nil {
+		return nil, err
+	}
+	var lc net.ListenConfig
+	return lc.ListenPacket(ctx, "udp4", addr)
+}
+
+// packetAddr returns the address ListenPacket listens on.
+func packetAddr(ips []netip.Addr, port int) (string, error) {
+	for _, ip := range ips {
+		if ip.Is4() {
+			return netip.AddrPortFrom(ip, uint16(port)).String(), nil //nolint:gosec // G115: the callers' ports are in range.
+		}
+	}
+	return "", errors.New("this node has no IPv4 address on the tailnet")
+}
+
 // listenOn listens on port of each of ips, as one listener. An IP it can't
 // listen on is skipped, unless it can't listen on any.
 func listenOn(ctx context.Context, ips []netip.Addr, port int, log *slog.Logger) (net.Listener, error) {
