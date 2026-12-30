@@ -101,33 +101,28 @@ release:
     {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale, Headscale or NetBird network and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your network is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release watches the hardware of your machines, from every disk to GPUs and RAID, and lets you update many agents at once and go back if an upgrade goes wrong.
+    This release makes desktops on Linux much faster, and lets Bield read metrics from node_exporter.
 
-    - **Every disk of a machine**, such as `/data` or `D:`, with its own chart and alert, and what the machine reads from and writes to each drive. See [Which disks](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#which-disks).
-    - **Temperatures, fans and GPUs** of Linux machines, with their history. The Inference page shows how busy the GPUs of a machine with a model runner are, and how much of their memory is free. See [Temperatures and fans](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#temperatures-and-fans) and [GPUs](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#gpus).
-    - **Alerts for RAID, ZFS and drive health** on Linux, when an array or pool loses a drive, or a drive expects to fail, can't read some of its sectors or is worn out. Drive health needs a command run once on each machine. See [RAID and ZFS](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#raid-and-zfs) and [Drive health](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#drive-health).
-    - **Update all agents**, or the ones you pick, on the machines Bield has SSH access to. One goes first, and the others follow if it works. Agents can go back to the version before, and do so by themselves if the new one can't report. See [Updating many agents](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/agent.md#updating-many-agents).
-    - **Go back from an upgrade** in Settings or with `bield rollback`, and see how far an upgrade is if it has to convert the database. If a new version doesn't start, the install script puts the old one back. An upgrade runs the script of the version it starts from, so this is there from the upgrade after this one. See [Going back](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#going-back).
-    - **Pages that are easier to read.** A machine's charts have numbers on their axes and show the same time together, and the Overview, Checks, Activity, Docker and Alerts pages say more at a glance. You can acknowledge every alert at once, and the Terminal page lists the sessions that are still running.
-    - **Authelia and authentik** have [a guide](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/openid-providers.md), and MCP over HTTP works with both. Bield can ask an OpenID Connect provider for more scopes, and someone who signs in without a role sees the ID to send to an admin. Thanks to @jeevanparajuli856 for those two.
-    - **Docker over Tailscale SSH** works, and Bield says why when it can't use a machine's Docker.
-    - **A Linux machine's desktop** opens when its language writes decimals with a comma. Thanks to @TejasLamba2006. The [changelog](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/CHANGELOG.md) has the rest.
+    - **Faster desktops on Linux**, with X11 or a virtual desktop. The screen comes as video, straight from the machine to your browser, or through Bield when they can't reach each other. On a laptop with a 3000×2000 screen and a round trip of 200 to 700 ms, a key press took 0.33 seconds to show instead of 1, and scrolling text moved at 18 pictures a second instead of 1. Press **Make it faster** on a machine's **Desktop** card. VNC stays for the rest. See [Faster: video](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#faster-video).
+    - **node_exporter**: Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter it already runs, without the agent. It's off until an admin sets the port. Thanks to @wubeZ. See [Metrics from node_exporter](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/node-exporter.md).
+    - **Containers by name** instead of their short ID in what's running on a machine, if Bield can read its Docker, and user services with their description. Thanks to @adamshidler-byte for the idea.
+    - **Half the space** for the history of metrics and round-trip times in Bield's database.
+    - **Closing a desktop** no longer leaves x11vnc running on the machine, where it could keep a CPU core busy.
 
-    Bield adds tables to its database when it starts, for the new history, which needs no action from you. The agents go from 1.8.1 to 1.9.1 on every system, so your machines show **Update agent**, and most of what's new about hardware needs it. After that, a Linux machine's main disk can look up to 5% fuller, because it no longer counts the space that only root can use, so a disk alert can come sooner.
+    Bield converts the history in its database when it starts, and is down while it does. That takes seconds for most people, and a minute or two with hundreds of machines and months of history. It needs free disk space for a while: more than twice the size of the database in the biggest test. If you come from 0.14.0, you can [go back](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#going-back) in Settings or with `bield rollback`.
+
+    The agent is unchanged, so your machines need no update. If your tailnet has a strict policy, video needs UDP port 4709 of Bield, and 4720 to 4739 of the machines.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - The first release candidate on a real tailnet.
-    - The agent's disks on a Debian machine and on a Mac with macOS 27, and its disk speeds against a write of a known size on Debian.
-    - The agent's sensor and GPU code on a Surface Book 2, with an Intel GPU and an Nvidia one that uses `nouveau`.
-    - RAID 1, 5 and 6 arrays and a ZFS mirror (OpenZFS 2.4.5) in a virtual machine, losing drives and getting them back.
-    - The drive health setup in a Debian 13 virtual machine with a SATA and an NVMe drive, and its script on `smartctl` reports from 20 real drives.
-    - Updating and rolling back the agents of three Debian machines at once on a private tailnet, with one that failed on purpose, one that was offline until later, and Bield restarting in the middle.
-    - Upgrading and going back on the same kind of tailnet, with a 448 MB database that had to be converted, and in Debian machines with systemd: three releases that don't start, a full disk, and two upgrades at once.
-    - Authelia 4.39.28 and authentik 2026.11.1: signing in with a browser, roles by group, sessions that renew and end, and MCP over HTTP with Claude Code 2.1.358.
-    - Docker on Unraid 7.4.1 over Tailscale SSH, on a Headscale network.
+    - A desktop as video on a Surface Book 2 with GNOME on X11, over a real tailnet, next to the same desktop through VNC.
+    - Video in containers with Chromium and a real X server: installing it, typing, the clipboard, the mouse, resizing and reconnecting, both straight from the machine and through Bield, and going back to VNC with UDP blocked.
+    - The database conversion on copies of databases with up to 200 machines and 90 days of history, where every stored row and every answer was the same as before, and on a copy of real history, where only two repeated samples weren't kept. It was also killed halfway and run on a full disk, and the next start finished the job.
+    - Metrics from a real node_exporter on Linux in Docker, and from 1.13.1 on macOS.
+    - Container names and service descriptions on a Debian machine.
+    - Closing a desktop with a hung x11vnc 0.9.16 in an Ubuntu 22.04 container.
     - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).

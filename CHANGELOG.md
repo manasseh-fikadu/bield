@@ -4,6 +4,8 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+## 0.14.1 - 2026-12-30
+
 ### Added
 
 - Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter that already runs on it, so it doesn't need the agent for those. It's off until an admin sets the port, in the machine's settings or with `bield devices set <device> --exporter-port 9100` ([docs](docs/node-exporter.md), [#310](https://github.com/manasseh-fikadu/bield/issues/310)).
