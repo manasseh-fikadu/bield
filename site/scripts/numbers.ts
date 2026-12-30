@@ -46,7 +46,7 @@ export async function readNumbers(repo: string, token = '', get: Fetch = fetch):
 
 export function renderStars({ stars }: Numbers): string {
 	return stars
-		? `<span class="tabular-nums max-[359px]:hidden"><span class="max-sm:hidden" aria-hidden="true">★ </span><span data-stars>${short(stars)}</span><span class="sr-only"> stars</span></span>`
+		? `<span class="tabular-nums max-[379px]:hidden"><span class="max-sm:hidden" aria-hidden="true">★ </span><span data-stars>${short(stars)}</span><span class="sr-only"> stars</span></span>`
 		: '';
 }
 
