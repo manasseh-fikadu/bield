@@ -24,6 +24,9 @@
 // it the same way, and signs in to it with a VNC password (see OpenVNC).
 //
 // The browser speaks RFB, the VNC protocol, with noVNC, to all but those.
+//
+// With bield-desktop on a Linux machine, its X11 or virtual desktop comes as
+// video instead (see OpenVideo), and through VNC when that doesn't work.
 package desktop
 
 import (
@@ -83,6 +86,7 @@ func (r sshRemote) Start(ctx context.Context, deviceID, script string, args ...s
 type Manager struct {
 	remote Remote
 	log    *slog.Logger
+	video  VideoRelease
 }
 
 // NewManager returns a Manager that reaches machines through remote. A nil
@@ -91,7 +95,7 @@ func NewManager(remote Remote, log *slog.Logger) *Manager {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Manager{remote: remote, log: log}
+	return &Manager{remote: remote, log: log, video: PinnedVideo()}
 }
 
 // State says whether a machine's desktop can open.

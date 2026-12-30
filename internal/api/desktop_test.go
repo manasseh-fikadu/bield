@@ -50,6 +50,10 @@ type fakeDesktop struct {
 	vstarted         bool
 	stops, purges    int
 	virtualInstalled string
+	// video is the version of bield-desktop installed, and videoCode how the
+	// next install of it ends.
+	video     string
+	videoCode int
 }
 
 // virtualStatus is a server with no desktop and nothing installed for a
@@ -72,6 +76,23 @@ func (f *fakeDesktop) handle(x *sshtest.Exec) int {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		_, _ = io.WriteString(x.Stdout, f.status)
+	case strings.Contains(cmd, `exec "$bin" -display`):
+		return f.sendVideo(x)
+	case strings.Contains(cmd, `echo "Downloading $url"`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.videoCode != 0 {
+			_, _ = io.WriteString(x.Stdout, "This machine couldn't download bield-desktop.\n")
+			return f.videoCode
+		}
+		f.video = testVideo.Version
+		f.status += "video=" + f.video + "\n"
+		_, _ = io.WriteString(x.Stdout, "Installed bield-desktop "+f.video+"\n")
+	case strings.Contains(cmd, `rm -rf "$videos"`):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.status = strings.Replace(f.status, "video="+f.video+"\n", "", 1)
+		f.video = ""
 	case strings.Contains(cmd, "-unixsock"):
 		f.mu.Lock()
 		f.starts++
@@ -285,21 +306,28 @@ func (e *desktopEnv) messages(t *testing.T) []string {
 	return out
 }
 
+// serve serves the API on the tailnet, once.
+func (e *desktopEnv) serve(t *testing.T) {
+	t.Helper()
+	if e.served {
+		return
+	}
+	ln, _, err := e.tn.Listen(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: e.h, ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	e.served = true
+}
+
 // dialDesktop serves e on its tailnet, and opens the laptop's desktop as
 // alice, from one of Bield's pages, as noVNC does: the stream of a
 // WebSocket's binary messages. query, if any, goes on the URL.
 func dialDesktop(t *testing.T, e *desktopEnv, query ...string) (net.Conn, *websocket.Conn) {
 	t.Helper()
-	if !e.served {
-		ln, _, err := e.tn.Listen(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		srv := &http.Server{Handler: e.h, ReadHeaderTimeout: time.Second}
-		go func() { _ = srv.Serve(ln) }()
-		t.Cleanup(func() { _ = srv.Close() })
-		e.served = true
-	}
+	e.serve(t)
 	client := e.tn.Client(laptopIP)
 	t.Cleanup(client.CloseIdleConnections)
 	u := "ws://" + bieldHost + "/api/devices/laptop/desktop/connect"

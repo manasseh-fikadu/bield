@@ -12,13 +12,21 @@
 	import {
 		getDesktop,
 		installDesktop,
+		installDesktopVideo,
+		removeDesktopVideo,
 		removeDesktopVNC,
 		removeVirtualDesktop,
 		setDesktop,
 		setDesktopVNC,
 		stopDesktop
 	} from '#lib/api/client.js';
-	import type { Device, DesktopInstall, DesktopRemove, DeviceDesktop } from '#lib/api/types.js';
+	import type {
+		Device,
+		DesktopInstall,
+		DesktopRemove,
+		DesktopVideoInstall,
+		DeviceDesktop
+	} from '#lib/api/types.js';
 	import { ago, bytes } from '#lib/format.js';
 	import { buttonClass } from '#lib/ui/button.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -48,13 +56,16 @@
 	const deviceId = $derived(device.id);
 
 	let loadError = $state<string | null>(null);
-	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | 'vnc' | null>(null);
+	let busy = $state<'toggle' | 'install' | 'stop' | 'remove' | 'vnc' | 'video' | null>(null);
 	let confirmOff = $state(false);
 	let installOpen = $state(false);
 	let installed = $state.raw<DesktopInstall | null>(null);
 	let stopOpen = $state(false);
 	let removeOpen = $state(false);
 	let removed = $state.raw<DesktopRemove | null>(null);
+	let videoOpen = $state(false);
+	let videoInstalled = $state.raw<DesktopVideoInstall | null>(null);
+	let removeVideoOpen = $state(false);
 	let vncOpen = $state(false);
 	let forgetVNCOpen = $state(false);
 	/** The VNC password being typed, which is cleared once it's sent. */
@@ -67,12 +78,15 @@
 	const windows = $derived(desktop?.session === 'windows');
 	/** A Windows machine whose desktop opens through its VNC server, as on Windows Home. */
 	const windowsVNC = $derived(windows && desktop?.vnc !== undefined);
+	const video = $derived(desktop?.video);
 	const through = $derived(
-		windowsVNC
-			? 'Its VNC server, over SSH'
-			: desktop?.protocol === 'guacamole'
-				? `${server} over RDP, through guacd`
-				: `${server} over ${desktop?.protocol === 'rdp' ? 'RDP' : 'VNC'}`
+		video?.state === 'ready'
+			? `Video, or ${server} over VNC`
+			: windowsVNC
+				? 'Its VNC server, over SSH'
+				: desktop?.protocol === 'guacamole'
+					? `${server} over RDP, through guacd`
+					: `${server} over ${desktop?.protocol === 'rdp' ? 'RDP' : 'VNC'}`
 	);
 	const vncGuide = 'https://manasseh-fikadu.github.io/bield/docs/desktop/#windows-home-tightvnc';
 
@@ -182,6 +196,37 @@
 		try {
 			await removeDesktopVNC(id);
 			forgetVNCOpen = false;
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function installVideo() {
+		const id = deviceId;
+		busy = 'video';
+		videoInstalled = null;
+		try {
+			videoInstalled = await installDesktopVideo(id);
+			if (videoInstalled.ok) {
+				videoOpen = false;
+			}
+		} catch {
+			// The client showed the error as a toast.
+		} finally {
+			busy = null;
+		}
+		void load(id);
+	}
+
+	async function removeVideo() {
+		const id = deviceId;
+		busy = 'video';
+		try {
+			await removeDesktopVideo(id);
+			removeVideoOpen = false;
 		} catch {
 			// The client showed the error as a toast.
 		} finally {
@@ -364,6 +409,28 @@
 						{/if}
 					</div>
 				{/if}
+				{#if video?.state === 'ready'}
+					<p class="text-[12px] text-fg-subtle">
+						It comes as video from bield-desktop {video.installed}, straight from the device if this
+						browser reaches it over UDP.
+						<button
+							type="button"
+							class="underline underline-offset-4 hover:text-fg-muted"
+							onclick={() => (removeVideoOpen = true)}
+						>
+							Remove bield-desktop
+						</button>
+					</p>
+				{:else if video}
+					<p>
+						{video.state === 'outdated'
+							? `This Bield needs bield-desktop ${video.version}, and the device has ${video.installed}, so the desktop comes through VNC until it's updated.`
+							: 'The desktop can come as video, which is faster than VNC, with a small program on the device.'}
+					</p>
+					<Button onclick={() => ((videoInstalled = null), (videoOpen = true))}>
+						{video.state === 'outdated' ? 'Update bield-desktop' : 'Make it faster'}
+					</Button>
+				{/if}
 				{#if desktop.server === 'GNOME Remote Desktop' && desktop.state === 'ready'}
 					<p class="text-[12px] text-fg-subtle">
 						Opening it signs in with the user name and password set in GNOME's Desktop Sharing,
@@ -505,6 +572,49 @@
 		Every program open on it closes, and what isn't saved is lost. It starts again the next time
 		someone opens the desktop.
 	</p>
+</Dialog>
+
+<Dialog
+	bind:open={videoOpen}
+	title="{video?.state === 'outdated' ? 'Update' : 'Install'} bield-desktop on {device.name}?"
+>
+	<div class="space-y-3 text-[13px] text-fg-muted">
+		<p>
+			The device downloads bield-desktop {video?.version} from Bield's releases on GitHub, checks its
+			SHA-256, and keeps it in the home folder of the user Bield logs in as. It needs no root, and only
+			runs while a desktop is open.
+		</p>
+		<p class="text-[12px] text-fg-subtle">
+			The video uses UDP. Where that's blocked, the desktop still opens through VNC.
+		</p>
+		{#if videoInstalled && !videoInstalled.ok}
+			<p class="text-red-fg" role="alert">The install failed.</p>
+		{/if}
+		{#if videoInstalled?.output}
+			<pre
+				class="max-h-48 overflow-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-fg-muted">{videoInstalled.output}</pre>
+		{/if}
+	</div>
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (videoOpen = false)}>Cancel</Button>
+		<Button variant="primary" loading={busy === 'video'} onclick={installVideo}>
+			{videoInstalled && !videoInstalled.ok
+				? 'Try again'
+				: video?.state === 'outdated'
+					? 'Update'
+					: 'Install'}
+		</Button>
+	{/snippet}
+</Dialog>
+
+<Dialog bind:open={removeVideoOpen} title="Remove bield-desktop from {device.name}?">
+	<p class="text-[13px] text-fg-muted">
+		Its desktop comes through VNC again. Desktops open now stay open.
+	</p>
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (removeVideoOpen = false)}>Cancel</Button>
+		<Button variant="danger" loading={busy === 'video'} onclick={removeVideo}>Remove</Button>
+	{/snippet}
 </Dialog>
 
 <Dialog bind:open={removeOpen} title="Remove the virtual desktop of {device.name}?">

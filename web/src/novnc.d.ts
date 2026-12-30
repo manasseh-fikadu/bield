@@ -47,3 +47,23 @@ declare module '@novnc/novnc' {
 		): void;
 	}
 }
+
+// The parts under core/input that VideoView.svelte uses without VNC, which
+// vite.config.ts finds.
+declare module 'novnc-input/keyboard.js' {
+	/** Turns the browser's key events on target into X keysyms. */
+	export default class Keyboard {
+		constructor(target: HTMLElement);
+		onkeyevent: (keysym: number, code: string, down: boolean) => void;
+		grab(): void;
+		ungrab(): void;
+	}
+}
+
+declare module 'novnc-input/gesturehandler.js' {
+	/** Turns touches on target into gesturestart, gesturemove and gestureend events there. */
+	export default class GestureHandler {
+		attach(target: HTMLElement): void;
+		detach(): void;
+	}
+}

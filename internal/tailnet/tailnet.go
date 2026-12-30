@@ -49,6 +49,10 @@ type Node interface {
 	// certificate if the app is. It returns the URL of the port's root. Call
 	// it after Listen has returned, and close the listener when done.
 	ListenPort(ctx context.Context, port int) (ln net.Listener, url string, err error)
+	// ListenPacket listens on a UDP port of the node's IPv4 address, or on any
+	// free one for port 0. Call it after Listen has returned, and close the
+	// connection when done.
+	ListenPacket(ctx context.Context, port int) (net.PacketConn, error)
 	// Close disconnects from the tailnet and closes the listener.
 	Close() error
 }

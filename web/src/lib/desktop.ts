@@ -33,6 +33,18 @@ export function desktopURL(
 }
 
 /**
+ * The WebSocket that sets up a desktop that comes as video (see
+ * desktop/video-session.ts). A virtual desktop starts at size, if given.
+ */
+export function desktopVideoURL(
+	location: { protocol: string; host: string },
+	deviceId: string,
+	size?: { width: number; height: number }
+): string {
+	return desktopURL(location, deviceId, size).replace('/desktop/connect', '/desktop/video');
+}
+
+/**
  * The JPEG quality, 0 to 9, to ask the device for, given how fast updates
  * come in, in bytes a second, or null before Bield knows.
  */

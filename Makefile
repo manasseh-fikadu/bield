@@ -4,13 +4,13 @@ GO      ?= go
 BUN     ?= bun
 # The port `make dev` runs Vite on. The Go server proxies the web UI to it.
 VITE_PORT ?= 5173
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION ?= $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 # The same as in .goreleaser.yaml, which says what they're for.
 TAGS    := ui,ts_omit_debugeventbus,ts_omit_dbus,ts_omit_networkmanager,ts_omit_resolved,ts_omit_drive,ts_omit_appconnectors,ts_omit_exitnodehealth,ts_omit_useexitnode,ts_omit_advertiseexitnode
 
 .DEFAULT_GOAL := help
-.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load perf lint types prices code-server ironrdp guacamole clean
+.PHONY: help build web dev dev-api dev-web demo demo-api site docs site-demo social test e2e screenshots recording bench load perf lint types prices code-server desktop-agent desktop-pin test-desktop ironrdp guacamole clean
 
 ## build: build ./bield with the web UI embedded
 build: web
@@ -111,6 +111,25 @@ prices:
 code-server:
 	$(GO) run ./internal/editor/gen
 
+# The version `make desktop-agent` builds, and the one to pin, or the latest.
+DESKTOP_VERSION ?=
+DOCKER  ?= docker
+
+## desktop-agent: build bield-desktop, which sends Linux desktops as video, in Docker, into dist-desktop
+desktop-agent:
+	DOCKER="$(DOCKER)" .github/scripts/desktop-archive.sh $(or $(DESKTOP_VERSION),0.0.0)
+
+## desktop-pin: have Bield install the latest release of bield-desktop, in internal/desktop/release.json
+desktop-pin:
+	$(GO) run ./internal/desktop/gen -version "$(DESKTOP_VERSION)"
+
+## test-desktop: test what needs x264 or an X server, in Docker
+test-desktop:
+	$(DOCKER) build -q -t bield-desktop-toolchain --target toolchain -f cmd/bield-desktop/Dockerfile .
+	$(DOCKER) run --rm --init -v "$(CURDIR)":/src/bield:ro -v bield-desktop-cache:/root/.cache -v bield-desktop-mod:/go/pkg/mod \
+		-e GOFLAGS=-buildvcs=false -e BIELD_TEST_DESKTOP=1 bield-desktop-toolchain \
+		go test -tags x264 -count=1 ./internal/screen/... ./cmd/bield-desktop
+
 ## ironrdp: rebuild IronRDP's WebAssembly client, for the RDP desktop, in Docker (DOCKER="sudo docker" if need be)
 ironrdp:
 	web/scripts/ironrdp.sh
@@ -121,7 +140,7 @@ guacamole:
 
 ## clean: remove build output
 clean:
-	rm -rf bield web/build web/.svelte-kit site/build site/public/demo site/.bield-demo site/docs-site/.astro
+	rm -rf bield dist-desktop web/build web/.svelte-kit site/build site/public/demo site/.bield-demo site/docs-site/.astro
 
 web/node_modules: web/package.json web/bun.lock
 	cd web && $(BUN) install --frozen-lockfile

@@ -7,6 +7,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Added
 
 - Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter that already runs on it, so it doesn't need the agent for those. It's off until an admin sets the port, in the machine's settings or with `bield devices set <device> --exporter-port 9100` ([docs](docs/node-exporter.md), [#310](https://github.com/manasseh-fikadu/bield/issues/310)).
+- Desktops on Linux with X11, and virtual desktops, can come as video, straight from the machine to your browser, which is much faster than VNC on a slow or long connection. Press **Make it faster** on a machine's **Desktop** card, or run `bield desktop video install <device>`. With a strict tailnet policy, allow UDP port 4709 of Bield, and 4720 to 4739 of the machines ([docs](docs/desktop.md#faster-video), [#390](https://github.com/manasseh-fikadu/bield/issues/390)).
 
 ### Changed
 

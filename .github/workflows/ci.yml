@@ -279,6 +279,19 @@ jobs:
       - name: Check the Docker image starts and is healthy
         run: .github/scripts/check-image.sh
 
+  # bield-desktop is released on its own (desktop.yml), and only its tests need
+  # x264 or an X server.
+  desktop:
+    name: Desktop video
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test-desktop
+      - run: make desktop-agent
+
   dco:
     name: Sign-off
     if: github.event_name == 'pull_request'
@@ -301,7 +314,7 @@ jobs:
   ci:
     name: CI passed
     if: always()
-    needs: [go, windows, lint, vuln, web, site, build, e2e, release, dco]
+    needs: [go, windows, lint, vuln, web, site, build, e2e, release, desktop, dco]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

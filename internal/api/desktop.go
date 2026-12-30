@@ -144,6 +144,7 @@ func (h *handler) deviceDesktop(w http.ResponseWriter, r *http.Request) {
 	if state == desktop.StateNotInstalled {
 		out.Install, out.CanInstall = st.Command(), st.CanInstall()
 	}
+	out.Video = h.desktopVideo(st)
 	h.writeJSON(w, r, http.StatusOK, out)
 }
 

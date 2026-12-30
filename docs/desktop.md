@@ -1,6 +1,6 @@
 # Desktops in the browser
 
-Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. On [Windows](#windows), it's Remote Desktop, through Apache Guacamole's guacd, or on Windows Home, [TightVNC](#windows-home-tightvnc) over SSH. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
+Bield can open a Linux machine's or a Mac's screen in your browser, so you can click and type on the desktop someone is logged in to, from another device on the tailnet. A server with no screen gets a [virtual desktop](#servers-a-virtual-desktop) instead, with a terminal and a browser. An X11 desktop can come [as video](#faster-video), which is the fastest way. Otherwise Bield doesn't capture the screen itself. On Linux, it starts [x11vnc](https://github.com/LibVNC/x11vnc), a VNC server for X11, on the machine over SSH when you open the desktop, and stops it when you close it. On a Mac, it connects to Screen Sharing, the VNC server macOS has, over SSH (see [Macs](#macs)). The browser shows it with [noVNC](https://github.com/novnc/noVNC). On [Wayland](#wayland), it uses wayvnc, GNOME's Desktop Sharing or KDE's KRdp, the last two over RDP. On [Windows](#windows), it's Remote Desktop, through Apache Guacamole's guacd, or on Windows Home, [TightVNC](#windows-home-tightvnc) over SSH. Like the [terminal](ssh.md), only admins can open a desktop, and every open and close goes in the activity log.
 
 It's for fixing something on a machine from the same page you watch it on. It doesn't do audio, file transfer, more than one monitor, or the login screen.
 
@@ -42,7 +42,26 @@ On the desktop's page:
 
 When a desktop can't open, the page says why: the desktop is off, SSH isn't set up, no one is logged in, it's another user's, what it needs on Wayland isn't set up, or x11vnc failed and what it said.
 
+## Faster: video
+
+VNC sends a picture of what changed, waits for the browser to ask for the next, and goes through Bield both ways. That's fine nearby, and slow when the machine is far away or much of the screen moves. On Linux with X11, and for a [virtual desktop](#servers-a-virtual-desktop), a machine can send its screen as H.264 video over WebRTC instead, straight to your browser.
+
+It takes a small program on the machine, `bield-desktop`. Press **Make it faster** on the **Desktop** card, or run `bield desktop video install <device>`, once for each machine. The machine downloads it from Bield's releases on GitHub (about 5 MB), checks its SHA-256 against the one in Bield, and puts it in `~/.local/share/bield/desktop` of the user Bield logs in as. It needs no root and no package manager, on amd64 and arm64. There's no service: Bield starts it over SSH when you open the desktop, and it stops when you close it. When an upgrade of Bield needs a newer one, the card says so, and the desktop comes through VNC until you press **Update bield-desktop**. **Remove bield-desktop** or `bield desktop video remove <device> --yes` deletes it.
+
+You use the desktop the same way. What's different:
+
+- **It only sends what changes, and only the newest picture.** A still screen sends next to nothing. On a slow link you get fewer pictures rather than late ones, and the picture sharpens once the screen is still.
+- **Fast** sends the screen at the size it shows at, and **Sharp** at its own size. It uses 0.2 to 8 Mbit/s, following what the link can carry.
+- **Your browser draws the mouse pointer**, so it moves at once.
+- **The browser and the machine talk over UDP**, on ports 4720 to 4739 of the machine. If they can't reach each other, the video goes through Bield, on its UDP port 4709 (see [What listens where](#what-listens-where)). The line under the page's title says which. If UDP doesn't get through at all, the page shows the desktop through VNC after a few seconds, and says so in the toolbar, so keep x11vnc installed.
+
+In a test with the video going through Bield, a round trip of 320 ms and 1.5 Mbit/s from the machine, a key showed on the screen after about 0.37 seconds, and a scrolling page moved at about 15 pictures a second. Straight from a machine nearby, a key took about 0.05 seconds, and a scrolling page moved at 27 or more.
+
+Encoding uses the machine's processor while the screen changes, not its graphics card. Macs, Windows and [Wayland](#wayland) desktops don't have video.
+
 ## Slow networks
+
+This is about VNC. [Video](#faster-video) does better on a slow network.
 
 Every change on the screen travels from the machine to the hub and on to your browser, so a desktop is only as quick as the slower of those two links, and the hub's distance from both counts twice. **Fast**, the default, keeps that small:
 
@@ -64,24 +83,28 @@ At 190 KB/s, a full screen takes about 3.3 seconds at its own size and about hal
 
 ## Limits
 
-- **Two desktops at once on a machine, and eight on a Bield.** Each is an x11vnc on the machine and a stream of pixels through the hub. Close one to open another.
+- **Two desktops at once on a machine, and eight on a Bield.** Each is an x11vnc or bield-desktop on the machine and a stream of pixels, most of the time through the hub. Close one to open another.
 - **A desktop closes after 15 minutes with no key, mouse or paste from the browser.** The screen changing doesn't count. Press **Reconnect** to open it again.
 - It closes too when an admin turns the desktop off, when the admin who has it open stops being one, and when Bield stops.
 - A [virtual desktop](#servers-a-virtual-desktop) goes on running when the browser closes, for whatever reason, until an admin stops it or the machine restarts.
 
 ## Who can use it
 
-Only admins, in person: a viewer gets no **Desktop** card, and an [API token](cli.md#api-tokens) can't open one, since a token isn't a person at a keyboard. Whoever has it open sees everything on the screen and acts as the user at it, so treat it like a shell. The card shows who has it open now, and the activity log has a line when an admin turns a desktop on or off, installs x11vnc, wayvnc, KRdp or a virtual desktop, opens a desktop, and closes it, with how long it was open and why it closed, and when a virtual desktop starts, stops or is removed. Viewers don't see those lines.
+Only admins, in person: a viewer gets no **Desktop** card, and an [API token](cli.md#api-tokens) can't open one, since a token isn't a person at a keyboard. Whoever has it open sees everything on the screen and acts as the user at it, so treat it like a shell. The card shows who has it open now, and the activity log has a line when an admin turns a desktop on or off, installs x11vnc, bield-desktop, wayvnc, KRdp or a virtual desktop, opens a desktop, and closes it, with how long it was open and why it closed, and when a virtual desktop starts, stops or is removed. Viewers don't see those lines.
 
 ## What listens where
 
-On a Mac, see [Macs](#macs), and for a virtual desktop, [Where it runs, and what listens](#where-it-runs-and-what-listens). On Linux, nothing new listens on the machine's network. For each desktop you open, Bield starts its own x11vnc over SSH, listening only on a Unix socket in a new folder, `/tmp/bield-desktop.XXXXXX`, of mode 0700, so only the user Bield logs in as (and root) can reach it. Bield reaches the socket by forwarding it over its SSH login, as `ssh -L` does, the same way it reaches Docker and VS Code. Once Bield is connected, the socket is deleted, so no one else can connect to that x11vnc. When you close the desktop, or the connection drops, the SSH session ends, and Bield's script stops x11vnc and deletes the folder.
+On a Mac, see [Macs](#macs), and for a virtual desktop, [Where it runs, and what listens](#where-it-runs-and-what-listens). On Linux, through VNC, nothing new listens on the machine's network. For each desktop you open, Bield starts its own x11vnc over SSH, listening only on a Unix socket in a new folder, `/tmp/bield-desktop.XXXXXX`, of mode 0700, so only the user Bield logs in as (and root) can reach it. Bield reaches the socket by forwarding it over its SSH login, as `ssh -L` does, the same way it reaches Docker and VS Code. Once Bield is connected, the socket is deleted, so no one else can connect to that x11vnc. When you close the desktop, or the connection drops, the SSH session ends, and Bield's script stops x11vnc and deletes the folder.
 
 x11vnc runs with `-rfbport 0 -rfbportv6 0`, which turns off both of its TCP ports (with `-rfbport 0` alone, it still listens on IPv6 port 5900), and `-nopw`, since the socket is the boundary: there's no VNC password to store, type or send, and no one-time password either. x11vnc can't speak VNC on the SSH session's own input and output instead (`-inetd`), because sshd gives a command pipes, not a socket, and x11vnc drops a client that isn't on a socket.
 
 Bield needs sshd to forward Unix sockets, which it does unless `AllowStreamLocalForwarding no` is in `sshd_config`. With [Tailscale SSH](ssh.md#two-ways-to-log-in), it works when the tailnet's control server allows port forwarding for the rule that lets Bield in. Headscale allows it for `accept` rules. It hasn't been tried with Tailscale's own control server yet.
 
 x11vnc finds the display's `XAUTHORITY` in the environment of a process of the desktop's user, or else in `~/.Xauthority`, and runs with the client-side cache off (`-ncache 0`), so the screen isn't padded with a cache area. The page asks for the size to scale to in the connect URL (`/api/devices/{id}/desktop/connect?width=…&height=…`).
+
+For a desktop that comes as [video](#faster-video), `bield-desktop` listens on one UDP port of the machine, from 4720 to 4739, only while the desktop is open. It answers only the browser that Bield set it up with: each side has the fingerprint of the other's certificate, which they swapped through Bield over SSH and your signed-in browser, and WebRTC encrypts everything with those. Bield starts a relay on UDP port 4709 of its own tailnet address, only while such a desktop is open. It takes the browser's packets to that machine's ports 4720 to 4739 and nowhere else, with a password made for that one session, and it can't read or change the video or your keys.
+
+If your [tailnet policy](tailscale.md#tailnet-policy) isn't the default one that allows everything, let admins reach UDP port 4709 of Bield, and Bield reach UDP ports 4720 to 4739 of the machines. Letting the admins' own devices reach those ports of the machines too makes the video go straight there. A firewall on the machine that filters the tailnet needs the same ports open. In host mode, a firewall on Bield's machine needs 4709.
 
 ## Servers: a virtual desktop
 
@@ -263,6 +286,8 @@ Unlike Remote Desktop, TightVNC shows the machine's own screen as it is, so whoe
 ## Licences
 
 The viewer is noVNC 1.7.0, whose core is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/), with the zlib code it vendors (pako) under the MIT licence. Its files carry no "Incompatible With Secondary Licenses" notice, so MPL 2.0 lets them be part of a larger work under the AGPL-3.0, as Bield's binary is, while those files themselves stay under the MPL. Their source is in `web/node_modules/@novnc/novnc` after `bun install`, and at <https://github.com/novnc/noVNC>.
+
+`bield-desktop` is under the AGPL-3.0, as Bield is, and has [x264](https://www.videolan.org/developers/x264.html) in it, which is under the GNU General Public License version 2 or later. Its licence is in the archive the machine downloads, and its source is next to that archive in the release. Bield itself doesn't contain x264. `make desktop-agent` builds the program in Docker.
 
 [noble-ciphers](https://github.com/paulmillr/noble-ciphers), which encrypts the sign-in to a Mac when Bield is on plain HTTP, is under the MIT licence.
 

@@ -26,7 +26,7 @@ If you had root read the [health of a machine's drives](agent.md#drive-health), 
 curl -fsSL https://bield.example.ts.net/api/agent/smart.sh | sudo bash -s -- --remove
 ```
 
-If Bield is already gone, the agent still has to go. On Linux:
+If Bield is already gone, the agent still has to go, and so does `bield-desktop`, if you installed it for [faster desktops](desktop.md#faster-video): `rm -rf ~/.local/share/bield/desktop` as the user Bield logged in as. On Linux:
 
 ```sh
 systemctl --user disable --now bield-agent.service

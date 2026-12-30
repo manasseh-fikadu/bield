@@ -100,6 +100,17 @@ goreleaser release --snapshot --clean --skip=publish
 
 Everything lands in `dist/`, and the images stay in your local Docker. `GORELEASER_VERSION` is pinned by hand in `ci.yml` and `release.yml`, so change it in both. The first time a tag pushes the image, check on GitHub that the package is public (the repository's *Packages*, then *Package settings*), or no one can pull it. `install.sh` builds the archive names from `uname`, so change the `name_template` in `.goreleaser.yaml` and the script together.
 
+### bield-desktop
+
+`bield-desktop`, the program that sends a Linux desktop as video (`cmd/bield-desktop` and `internal/screen`), has releases of its own, since it needs x264 and changes less often than Bield. `make test-desktop` runs its tests in Docker, and `make desktop-agent` builds it for your processor into `dist-desktop`. To try a build of your own, point `BIELD_DESKTOP_RELEASE` at a file like `internal/desktop/release.json` that lists it.
+
+After a change to it is on `main`:
+
+1. Tag that commit `desktop-v1.0.0`, with the next version, and push the tag. The [workflow](.github/workflows/desktop.yml) builds it for amd64 and arm64 and publishes the release.
+2. Run `make desktop-pin`, which writes the version and its SHA-256s to `internal/desktop/release.json`, and commit that in a pull request. The next release of Bield installs it, and offers the update on machines that have an older one.
+
+A Bield only uses the version it pins, so the two never have to speak to an older one.
+
 ## Sign your work
 
 Bield uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). The `Signed-off-by` line on a commit certifies that you wrote the change, or otherwise have the right to submit it under the project's licenses. Add it with `-s`:

@@ -3267,7 +3267,8 @@ export const EventKindNotification = "notification";
 export const EventKindEditor = "editor";
 /**
  * EventKindDesktop is a device's desktop that an admin turned on or off,
- * installed x11vnc or a virtual desktop for, opened or closed, or a
+ * installed x11vnc, bield-desktop or a virtual desktop for, opened or
+ * closed, or a
  * virtual desktop an admin started, stopped or removed.
  */
 export const EventKindDesktop = "desktop";
@@ -5180,7 +5181,8 @@ export interface EditorOpen {
  * SSH for each session, on the desktop someone is logged in to, or wayvnc on
  * a wlroots Wayland desktop, or with no one logged in, it runs a virtual
  * desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
- * speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+ * speaks VNC to those through GET /api/devices/{id}/desktop/connect, or gets
+ * an X11 or virtual desktop as video if Video says so, and
  * signs in to a Mac with an account's name and password. GNOME and KDE on
  * Wayland have their own RDP servers, which the browser speaks RDP to
  * through POST and then GET /api/devices/{id}/desktop/rdp.
@@ -5231,6 +5233,11 @@ export interface DeviceDesktop {
    * Virtual is the virtual desktop, while the Session is virtual.
    */
   virtual?: VirtualDesktop;
+  /**
+   * Video says the desktop can come as video, which is faster than VNC, or
+   * could with bield-desktop on the device.
+   */
+  video?: DesktopVideo;
   /**
    * VNC says an admin gave Bield the password of a Windows machine's VNC
    * server, so its desktop opens through VNC, over SSH, rather than
@@ -5395,6 +5402,57 @@ export interface DesktopInstall {
    * Output is the end of what the package manager printed.
    */
   output?: string;
+}
+/**
+ * DesktopVideo says whether an X11 or virtual desktop comes as H.264 video
+ * over WebRTC, straight from the device to the browser when they reach each
+ * other over UDP, and through Bield otherwise. The browser sets it up through
+ * the WebSocket at GET /api/devices/{id}/desktop/video.
+ */
+export interface DesktopVideo {
+  state: DesktopVideoState;
+  /**
+   * Installed is the version of bield-desktop on the device, and Version
+   * the one this Bield speaks to and installs.
+   */
+  installed?: string;
+  version: string;
+}
+/**
+ * DesktopVideoState says what the video of a desktop needs.
+ */
+export const DesktopVideoStateNotInstalled = "not-installed";
+/**
+ * DesktopVideoStateOutdated means the device has another version of
+ * bield-desktop than this Bield speaks to.
+ */
+export const DesktopVideoStateOutdated = "outdated";
+export const DesktopVideoStateReady = "ready";
+/**
+ * The states of a DesktopVideo.
+ */
+export type DesktopVideoState = typeof DesktopVideoStateNotInstalled | typeof DesktopVideoStateOutdated | typeof DesktopVideoStateReady;
+/**
+ * DesktopVideoInstall is the response to POST /api/devices/{id}/desktop/video,
+ * which has the device download bield-desktop from Bield's releases on GitHub
+ * into the home of the user Bield logs in as. An install that fails is still a
+ * 200, with OK false.
+ */
+export interface DesktopVideoInstall {
+  ok: boolean;
+  version: string;
+  /**
+   * Output is the end of what the install printed.
+   */
+  output?: string;
+}
+/**
+ * DesktopVideoRemove is the response to DELETE
+ * /api/devices/{id}/desktop/video, which deletes bield-desktop from the
+ * device. Removed says it was there.
+ */
+export interface DesktopVideoRemove {
+  removed: boolean;
 }
 /**
  * DesktopStop is the response to POST /api/devices/{id}/desktop/stop,

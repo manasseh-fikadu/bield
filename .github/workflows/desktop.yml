@@ -1,0 +1,66 @@
+name: Release bield-desktop
+
+# Pushing a tag like desktop-v1.0.0 builds bield-desktop, which sends a
+# machine's desktop as video, and publishes it as a GitHub release of its own.
+# `make desktop-pin` then has Bield install it. CONTRIBUTING.md says when.
+on:
+  push:
+    tags: ["desktop-v[0-9]*"]
+
+permissions:
+  contents: read
+
+# Actions are pinned to commit SHAs, and Dependabot keeps them up to date.
+jobs:
+  build:
+    name: Build for ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test-desktop
+      - run: .github/scripts/desktop-archive.sh "${GITHUB_REF_NAME#desktop-v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bield-desktop-${{ matrix.arch }}
+          path: dist-desktop
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to create the release
+      id-token: write # to sign the attestations
+      attestations: write # to publish them
+      artifact-metadata: write # to list what they cover
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bield-desktop-*
+          path: dist-desktop
+          merge-multiple: true
+      - name: Attest the archives
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist-desktop/bield-desktop-*.tar.gz
+      # It isn't the latest release: that's Bield's own, which install.sh and
+      # Bield look for.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist-desktop/* --verify-tag --latest=false \
+            --title "bield-desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --notes "The program that sends a Linux machine's desktop to the browser as video. Bield installs it: see docs/desktop.md. x264, which it contains, is under the GNU GPL, and its source is in x264-source.tar.gz."

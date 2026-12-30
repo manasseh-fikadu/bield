@@ -222,7 +222,7 @@ func TestStatusScript(t *testing.T) {
 			if got.System != "Linux" || got.User != me {
 				t.Errorf("system %q and user %q, want Linux and %s", got.System, got.User, me)
 			}
-			got.System, got.User, got.PackageManager, got.Root, got.Sudo, got.OS, got.OSLike = "", "", "", false, false, "", ""
+			got.System, got.Machine, got.User, got.PackageManager, got.Root, got.Sudo, got.OS, got.OSLike = "", "", "", "", false, false, "", ""
 			if got != tt.want {
 				t.Errorf("the script found %+v, want %+v\n%s", got, tt.want, out)
 			}

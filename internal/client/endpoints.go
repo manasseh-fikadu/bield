@@ -569,6 +569,18 @@ func (c *Client) InstallDesktop(ctx context.Context, device string) (i api.Deskt
 	return i, c.do(ctx, http.MethodPost, desktopPath(device, "/install"), nil, nil, &i)
 }
 
+// InstallDesktopVideo has a device download bield-desktop, so its desktop
+// comes as video.
+func (c *Client) InstallDesktopVideo(ctx context.Context, device string) (i api.DesktopVideoInstall, err error) {
+	return i, c.do(ctx, http.MethodPost, desktopPath(device, "/video"), nil, nil, &i)
+}
+
+// RemoveDesktopVideo deletes bield-desktop from a device, so its desktop comes
+// through VNC again.
+func (c *Client) RemoveDesktopVideo(ctx context.Context, device string) (r api.DesktopVideoRemove, err error) {
+	return r, c.do(ctx, http.MethodDelete, desktopPath(device, "/video"), nil, nil, &r)
+}
+
 // StopDesktop stops a device's virtual desktop, with every program open on
 // it.
 func (c *Client) StopDesktop(ctx context.Context, device string) (s api.DesktopStop, err error) {

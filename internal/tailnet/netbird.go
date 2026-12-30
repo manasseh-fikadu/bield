@@ -693,6 +693,15 @@ func (n *NetBird) ListenPort(ctx context.Context, port int) (net.Listener, strin
 	return ln, appURL("http", host, port), nil
 }
 
+// ListenPacket listens on the machine's NetBird IPv4 address.
+func (n *NetBird) ListenPacket(ctx context.Context, port int) (net.PacketConn, error) {
+	st, err := n.status(ctx, daemonAge, 0)
+	if err != nil {
+		return nil, err
+	}
+	return listenPacketOn(ctx, st.self.ips, port)
+}
+
 // Close closes the listener. It leaves the machine's NetBird alone.
 func (n *NetBird) Close() error {
 	n.daemon.close()

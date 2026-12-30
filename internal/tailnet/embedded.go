@@ -193,6 +193,19 @@ func (e *Embedded) ListenPort(ctx context.Context, port int) (net.Listener, stri
 	return ln, appURL("http", hostForURL(st), port), nil
 }
 
+// ListenPacket listens through the node.
+func (e *Embedded) ListenPacket(ctx context.Context, port int) (net.PacketConn, error) {
+	st, err := waitRunning(ctx, e.lc, func(ipn.State) {})
+	if err != nil {
+		return nil, err
+	}
+	addr, err := packetAddr(st.TailscaleIPs, port)
+	if err != nil {
+		return nil, err
+	}
+	return e.srv.ListenPacket("udp4", addr)
+}
+
 // Close shuts the node down, which closes its listeners.
 func (e *Embedded) Close() error {
 	e.mu.Lock()

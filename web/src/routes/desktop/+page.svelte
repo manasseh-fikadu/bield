@@ -16,6 +16,8 @@
 	import DesktopView from '#lib/desktop/DesktopView.svelte';
 	import GuacView from '#lib/desktop/GuacView.svelte';
 	import RdpView from '#lib/desktop/RdpView.svelte';
+	import { playsVideo } from '#lib/desktop/video-session.js';
+	import VideoView from '#lib/desktop/VideoView.svelte';
 	import { Persisted } from '#lib/files/persisted.svelte.js';
 	import { live } from '#lib/live.svelte.js';
 	import { networkPlace } from '#lib/tailnet.js';
@@ -37,7 +39,7 @@
 		deviceId ? `${resolve('/devices/[id]', { id: deviceId })}#desktop` : resolve('/devices')
 	);
 
-	let view = $state<DesktopView | RdpView | GuacView>();
+	let view = $state<DesktopView | RdpView | GuacView | VideoView>();
 	let status = $state<DesktopStatus>({ state: 'connecting' });
 	$effect(() => {
 		if (status.state === 'failed' || status.state === 'closed') checkSession();
@@ -52,8 +54,11 @@
 	function setQuality(q: DesktopQuality) {
 		if (q !== quality.value) {
 			quality.value = q;
-			rate = undefined;
-			view?.reconnect();
+			// The video changes as it goes.
+			if (!video) {
+				rate = undefined;
+				view?.reconnect();
+			}
 		}
 	}
 
@@ -66,6 +71,12 @@
 	let protocol = $state<DesktopProtocol>();
 	/** What serves the desktop on the device, such as wayvnc. */
 	let server = $state('');
+	/** The device has bield-desktop, so its desktop comes as video, not through VNC. */
+	let video = $state(false);
+	/** Whether the video comes through Bield, since the browser can't reach the device, once it's known. */
+	let relayed = $state<boolean>();
+	/** Why the video couldn't get here, and VNC took over. */
+	let noVideo = $state('');
 	/** A Windows machine signs in to Remote Desktop with one of its accounts, through guacd. */
 	const windows = $derived(protocol === 'guacamole');
 	/** Both ask for the name and password each time. */
@@ -80,6 +91,9 @@
 		virtual = false;
 		protocol = undefined;
 		server = '';
+		video = false;
+		relayed = undefined;
+		noVideo = '';
 		if (!id) {
 			return;
 		}
@@ -91,6 +105,7 @@
 				}
 				virtual = d.session === 'virtual';
 				server = d.server ?? '';
+				video = d.video?.state === 'ready' && playsVideo();
 				protocol = d.protocol;
 				if (mac && !username && d.owner) {
 					username = d.owner;
@@ -174,7 +189,14 @@
 	);
 	const open = $derived(status.state === 'open');
 	const rdp = $derived(protocol === 'rdp');
-	/** Only VNC has a quality to choose and a rate to show. */
+	const videoPath = $derived(
+		relayed === undefined
+			? 'as video'
+			: relayed
+				? 'as video through Bield'
+				: 'as video straight from the device'
+	);
+	/** Only VNC and the video have a quality to choose and a rate to show. */
 	const vnc = $derived(protocol === 'vnc');
 
 	function sendKey(k: { keysym: number; scancode: number }) {
@@ -192,8 +214,10 @@
 			: windows
 				? `The Windows desktop, through Remote Desktop and guacd over ${networkPlace(live.snapshot?.hub.network)}.`
 				: virtual
-					? 'A virtual desktop on the device, through Xvnc over SSH. It keeps running when you close this page.'
-					: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
+					? `A virtual desktop on the device, ${video ? videoPath : 'through Xvnc over SSH'}. It keeps running when you close this page.`
+					: video
+						? `The screen of the desktop someone is logged in to, ${videoPath}.`
+						: `The screen of the desktop someone is logged in to, through ${server || 'x11vnc'}${rdp ? ' (RDP)' : ''} over SSH.`}
 	>
 		{#snippet actions()}
 			<a href={devicePage} class="text-[13px] text-fg-muted underline-offset-4 hover:underline">
@@ -225,6 +249,11 @@
 							{rate >= 1_000_000
 								? `${(rate / 1_000_000).toFixed(1)} MB/s`
 								: `${Math.round(rate / 1000)} KB/s`}
+						</span>
+					{/if}
+					{#if noVideo}
+						<span class="truncate text-[12px] text-fg-subtle" title={noVideo}>
+							Video didn't get through, so this is VNC
 						</span>
 					{/if}
 				</span>
@@ -285,6 +314,22 @@
 						deviceId={device.id}
 						scale={fit === 'fit'}
 						onstatus={(s) => (status = s)}
+					/>
+				{:else if protocol && video}
+					<VideoView
+						bind:this={view}
+						deviceId={device.id}
+						scale={virtual || fit === 'fit'}
+						resize={virtual}
+						quality={quality.value}
+						onstatus={(s) => (status = s)}
+						onrate={(r) => (rate = r)}
+						onrelayed={(r) => (relayed = r)}
+						onfallback={(reason) => {
+							noVideo = reason;
+							rate = undefined;
+							video = false;
+						}}
 					/>
 				{:else if protocol}
 					<DesktopView
