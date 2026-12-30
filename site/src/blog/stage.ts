@@ -20,6 +20,7 @@ interface Figure {
 const figures: Figure[] = [];
 let running = false;
 let last = 0;
+let calm = still.matches;
 
 function paint({ canvas, scene }: Figure, dt: number) {
 	const w = canvas.clientWidth;
@@ -43,6 +44,11 @@ function paint({ canvas, scene }: Figure, dt: number) {
 function frame(now: number) {
 	const dt = clamp((now - last) / 1000, 0, 0.05);
 	last = now;
+	// Chrome doesn't always send the change event when a frame reads the setting first.
+	if (calm !== still.matches) {
+		calm = still.matches;
+		figures.forEach((f) => (f.dirty = true));
+	}
 	for (const f of figures) {
 		if (f.seen && (!still.matches || f.dirty)) {
 			f.dirty = false;
