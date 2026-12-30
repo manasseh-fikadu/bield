@@ -597,6 +597,9 @@ type desktopStreams struct {
 	fromBrowser, toBrowser func(ctx context.Context)
 	// close closes the browser's WebSocket, saying why.
 	close func(status websocket.StatusCode, reason string)
+	// deviceEnded is what the browser hears when the device ends it, if
+	// anything.
+	deviceEnded string
 }
 
 // runDesktop runs s until one side closes, no one has used the desktop for
@@ -625,6 +628,11 @@ func (h *handler) runDesktop(ctx context.Context, conn *websocket.Conn, sess *de
 		case <-ctx.Done():
 			return closedByBrowser
 		case why := <-ended:
+			// Reading from the browser ends with ctx, and takes the WebSocket
+			// with it, so the reason has to go first.
+			if why == closedByDevice && s.deviceEnded != "" {
+				s.close(websocket.StatusNormalClosure, s.deviceEnded)
+			}
 			return why
 		case <-s.input:
 			idle.Reset(desktopIdle)

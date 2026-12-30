@@ -216,8 +216,9 @@ func (h *handler) connectDesktopVideo(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				var m wire.Message
-				if json.Unmarshal(b, &m) == nil && m.Type.FromBrowser() && vs.Send(m) != nil {
-					return
+				if json.Unmarshal(b, &m) == nil && m.Type.FromBrowser() {
+					// If the program ended, Receive says so.
+					_ = vs.Send(m)
 				}
 			}
 		},
@@ -243,11 +244,9 @@ func (h *handler) connectDesktopVideo(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		},
-		close: func(status websocket.StatusCode, reason string) { _ = conn.Close(status, reason) },
+		close:       func(status websocket.StatusCode, reason string) { _ = conn.Close(status, reason) },
+		deviceEnded: "The machine stopped sending its desktop",
 	})
-	if why == closedByDevice {
-		_ = conn.Close(websocket.StatusNormalClosure, "The machine stopped sending its desktop")
-	}
 	// The browser may open the desktop through VNC now, which counts too.
 	h.desktopSessions.remove(sess)
 	_ = vs.Close()
