@@ -11,6 +11,7 @@
 	import AccessSettings from '#lib/settings/AccessSettings.svelte';
 	import AlertSettings from '#lib/settings/AlertSettings.svelte';
 	import BudgetSettings from '#lib/settings/BudgetSettings.svelte';
+	import CloudCard from '#lib/settings/CloudCard.svelte';
 	import FeatureSettings from '#lib/settings/FeatureSettings.svelte';
 	import GeneralSettings from '#lib/settings/GeneralSettings.svelte';
 	import InferenceSettings from '#lib/settings/InferenceSettings.svelte';
@@ -84,6 +85,7 @@
 		<TabPanel value="general">
 			<div class="space-y-4">
 				<GeneralSettings {view} onsaved={saved} />
+				<CloudCard />
 				<SetupCard />
 			</div>
 		</TabPanel>

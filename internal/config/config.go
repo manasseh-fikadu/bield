@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/manasseh-fikadu/bield/internal/cloud"
 	"github.com/manasseh-fikadu/bield/internal/release"
 )
 
@@ -145,6 +146,8 @@ type Config struct {
 	// ReleasesURL is the page of Bield's releases, where it looks for a
 	// newer one. install.sh downloads from the same place.
 	ReleasesURL string
+	// CloudURL is where Bield Cloud is, for an admin who links Bield to it.
+	CloudURL string
 }
 
 // Parse reads the serve command's flags from args. A flag that isn't given falls
@@ -207,6 +210,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"`how` Bield was installed: \"script\" by install.sh, whose upgrade service installs newer releases, or \"docker\" (env BIELD_INSTALLED)")
 	fs.StringVar(&cfg.ReleasesURL, "releases-url", envOr(getenv, "BIELD_RELEASES_URL", release.DefaultURL),
 		"`URL` of the page of Bield's releases, to look for a newer one at (env BIELD_RELEASES_URL)")
+	fs.StringVar(&cfg.CloudURL, "cloud-url", envOr(getenv, "BIELD_CLOUD_URL", cloud.DefaultURL),
+		"`URL` of Bield Cloud, for working on it; Bield only asks it anything once an admin links them (env BIELD_CLOUD_URL)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -307,6 +312,9 @@ func (cfg Config) validate() error {
 	}
 	if u, err := url.Parse(cfg.ReleasesURL); cfg.ReleasesURL != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
 		return fmt.Errorf("releases URL %q isn't an http:// or https:// URL", cfg.ReleasesURL)
+	}
+	if u, err := url.Parse(cfg.CloudURL); cfg.CloudURL != "" && (err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+		return fmt.Errorf("cloud URL %q isn't an http:// or https:// URL", cfg.CloudURL)
 	}
 	if cfg.Guacd != "" {
 		if _, port, err := net.SplitHostPort(cfg.Guacd); err != nil || port == "" {

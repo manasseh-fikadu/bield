@@ -145,6 +145,11 @@ Bield has no analytics. What leaves your machine:
 - The three default checks in the group Internet reach `1.1.1.1`, `cloudflare.com` and `google.com`. Delete them on the Checks page to stop that.
 - Notification channels send to the services you set up.
 - Every 6 hours, Bield asks GitHub which release is the latest, to tell admins when there's a newer one. The request carries nothing about your tailnet. Turn off **Check for new releases** in [Settings](settings.md#general) to stop it.
+- If an admin links Bield to [Bield Cloud](cloud.md), Bield sends it its version and the time every 2 minutes. It sends nothing before that, or after you unlink it.
+
+### Is Bield still free, with Bield Cloud?
+
+Yes. Bield is free and open source, and nothing in it needs [Bield Cloud](cloud.md). Bield Cloud is an optional add-on for what a Bield on your own machine can't do, such as telling you when that machine is down.
 
 ### Is it safe to store notification tokens in Bield?
 

@@ -791,6 +791,40 @@ type UpdateCheck struct {
 	Error string `json:"error,omitempty"`
 }
 
+// CloudLink answers GET /api/cloud and POST /api/cloud/link: whether this
+// Bield is linked to Bield Cloud, and how its heartbeats go. The token that
+// sends them is never in it.
+type CloudLink struct {
+	// URL is where Bield Cloud is, which is where the codes are made.
+	URL    string `json:"url"`
+	Linked bool   `json:"linked"`
+	// Name is what this Bield is called in Bield Cloud, and Organization
+	// whose it is there, as of when it was linked.
+	Name         string     `json:"name,omitempty"`
+	Organization string     `json:"organization,omitempty"`
+	LinkedAt     *time.Time `json:"linkedAt,omitempty"`
+	LinkedBy     string     `json:"linkedBy,omitempty"`
+	// SentAt is when the last heartbeat got there, if one has since Bield
+	// started, and Error why the last one didn't.
+	SentAt *time.Time `json:"sentAt,omitempty"`
+	Error  string     `json:"error,omitempty"`
+	// EndedAt is when Bield learned that someone unlinked it in Bield Cloud.
+	EndedAt *time.Time `json:"endedAt,omitempty"`
+}
+
+// CloudCode is the body of POST /api/cloud/link: a one-time code that
+// someone made in Bield Cloud.
+type CloudCode struct {
+	Code string `json:"code"`
+}
+
+// CloudUnlinked answers DELETE /api/cloud/link.
+type CloudUnlinked struct {
+	// Warning says that Bield Cloud couldn't be told, so it still waits for
+	// this Bield's heartbeats.
+	Warning string `json:"warning,omitempty"`
+}
+
 // UpdateInstall says how a newer release gets installed.
 type UpdateInstall string
 

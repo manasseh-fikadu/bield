@@ -79,6 +79,9 @@ Commands that talk to a running Bield:
   tokens                                list the API tokens, revoked ones too, without the tokens themselves (admins)
   tokens create <name>                  make an API token, and print it once (admins)
   tokens revoke <token>                 revoke an API token, by its name or ID (admins)
+  cloud status                          show whether Bield is linked to Bield Cloud, and how its heartbeats go (admins)
+  cloud link <code>                     link Bield to Bield Cloud with a one-time code (admins)
+  cloud unlink                          stop the heartbeats to Bield Cloud, and delete its token (admins)
   completion <bash|zsh|fish>            print a script that completes bield's commands and flags in a shell
   mcp                                   run an MCP server over stdio, for AI agents that take typed tools
 

@@ -1146,6 +1146,53 @@ export interface UpdateCheck {
   error?: string;
 }
 /**
+ * CloudLink answers GET /api/cloud and POST /api/cloud/link: whether this
+ * Bield is linked to Bield Cloud, and how its heartbeats go. The token that
+ * sends them is never in it.
+ */
+export interface CloudLink {
+  /**
+   * URL is where Bield Cloud is, which is where the codes are made.
+   */
+  url: string;
+  linked: boolean;
+  /**
+   * Name is what this Bield is called in Bield Cloud, and Organization
+   * whose it is there, as of when it was linked.
+   */
+  name?: string;
+  organization?: string;
+  linkedAt?: string /* RFC 3339 */;
+  linkedBy?: string;
+  /**
+   * SentAt is when the last heartbeat got there, if one has since Bield
+   * started, and Error why the last one didn't.
+   */
+  sentAt?: string /* RFC 3339 */;
+  error?: string;
+  /**
+   * EndedAt is when Bield learned that someone unlinked it in Bield Cloud.
+   */
+  endedAt?: string /* RFC 3339 */;
+}
+/**
+ * CloudCode is the body of POST /api/cloud/link: a one-time code that
+ * someone made in Bield Cloud.
+ */
+export interface CloudCode {
+  code: string;
+}
+/**
+ * CloudUnlinked answers DELETE /api/cloud/link.
+ */
+export interface CloudUnlinked {
+  /**
+   * Warning says that Bield Cloud couldn't be told, so it still waits for
+   * this Bield's heartbeats.
+   */
+  warning?: string;
+}
+/**
  * UpdateInstall says how a newer release gets installed.
  */
 /**
