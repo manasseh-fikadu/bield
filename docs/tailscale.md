@@ -66,15 +66,19 @@ If you log Bield in as yourself, its node has your access, and nothing more is n
     "tag:bield": ["autogroup:admin"],
   },
   "grants": [
-    // Everyone on the tailnet can open Bield, and the machines' VS Code.
-    { "src": ["autogroup:member"], "dst": ["tag:bield"], "ip": ["tcp:443", "tcp:80", "tcp:4710-4799"] },
+    // Everyone on the tailnet can open Bield, the machines' VS Code, and
+    // desktops that come as video.
+    { "src": ["autogroup:member"], "dst": ["tag:bield"], "ip": ["tcp:443", "tcp:80", "tcp:4710-4799", "udp:4709"] },
     // Tagged servers that run the agent can send it their metrics.
     { "src": ["tag:server"], "dst": ["tag:bield"], "ip": ["tcp:443", "tcp:80"] },
-    // Bield can reach every device, to ping it and to open SSH.
-    { "src": ["tag:bield"], "dst": ["*"], "ip": ["tcp:22", "icmp:*"] },
+    // Bield can reach every device, to ping it, to open SSH and to pass on
+    // the video of its desktop.
+    { "src": ["tag:bield"], "dst": ["*"], "ip": ["tcp:22", "icmp:*", "udp:4720-4739"] },
   ],
 }
 ```
+
+To have a desktop's [video](desktop.md#faster-video) come straight from the machine rather than through Bield, let the admins' devices reach UDP ports 4720 to 4739 of the machines too.
 
 The last grant matters even before you use SSH. Tailscale only tells a node about the peers its policy lets it talk to, so Bield can only list and ping the devices it can reach. If a machine's sshd listens on another port, add that port to it, and add `tcp:9100` if Bield should read a [node_exporter](node-exporter.md). Tagged nodes also don't expire, while a node logged in as a user needs a new login when its key expires (after 180 days by default).
 
