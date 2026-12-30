@@ -19,6 +19,7 @@ type demoRefusal struct {
 // TestDemoRefusals checks every pattern here is a route.
 var demoRefusals = []demoRefusal{
 	{"Upgrades are", []string{"POST /api/upgrade", "POST /api/rollback"}},
+	{"Linking to Bield Cloud is", []string{"POST /api/cloud/link", "DELETE /api/cloud/link"}},
 	{"Terminals are", []string{
 		"GET /api/devices/{id}/terminal",
 		"GET /api/devices/{id}/terminal/sessions",

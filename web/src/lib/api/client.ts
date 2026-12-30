@@ -14,6 +14,8 @@ import type {
 	CheckHistory,
 	CheckInput,
 	CheckResult,
+	CloudLink,
+	CloudUnlinked,
 	ChangeSettings,
 	ChannelDelivery,
 	ChannelInput,
@@ -598,6 +600,21 @@ export async function getStartup(): Promise<Startup | null> {
  */
 export function checkForUpdates(): Promise<UpdateCheck> {
 	return mutate('POST', 'update-check');
+}
+
+/** Whether Bield is linked to Bield Cloud, and how its heartbeats go. Admins only. */
+export function getCloudLink(): Promise<CloudLink> {
+	return request('GET', 'cloud');
+}
+
+/** Links Bield to Bield Cloud with a one-time code from there. Admins only. */
+export function linkCloud(code: string): Promise<CloudLink> {
+	return mutate('POST', 'cloud/link', { code }, { success: 'Linked to Bield Cloud' });
+}
+
+/** Stops the heartbeats to Bield Cloud and deletes the token. Admins only. */
+export function unlinkCloud(): Promise<CloudUnlinked> {
+	return mutate('DELETE', 'cloud/link');
 }
 
 /** The services on the machine Bield runs on, to pick the ones to watch from. Admins only. */

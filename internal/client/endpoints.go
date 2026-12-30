@@ -312,6 +312,21 @@ func (c *Client) Rollback(ctx context.Context) (u api.HubUpgrade, err error) {
 	return u, c.do(ctx, http.MethodPost, "/api/rollback", nil, nil, &u)
 }
 
+// Cloud returns whether Bield is linked to Bield Cloud.
+func (c *Client) Cloud(ctx context.Context) (l api.CloudLink, err error) {
+	return l, c.do(ctx, http.MethodGet, "/api/cloud", nil, nil, &l)
+}
+
+// LinkCloud links Bield to Bield Cloud with a one-time code made there.
+func (c *Client) LinkCloud(ctx context.Context, code string) (l api.CloudLink, err error) {
+	return l, c.do(ctx, http.MethodPost, "/api/cloud/link", nil, api.CloudCode{Code: code}, &l)
+}
+
+// UnlinkCloud stops the heartbeats to Bield Cloud and deletes its token.
+func (c *Client) UnlinkCloud(ctx context.Context) (u api.CloudUnlinked, err error) {
+	return u, c.do(ctx, http.MethodDelete, "/api/cloud/link", nil, nil, &u)
+}
+
 // WatchAllCoding turns watching the AI tools on for every machine that has an
 // agent, or off for every machine that's watched, and says how many machines
 // it changed.
