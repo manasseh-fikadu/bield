@@ -67,7 +67,7 @@ const cpu = (id: number, n: number) =>
 	clamp(0.12 + 0.75 * wave(n / 7, id + 1) ** 1.6 + 0.16 * (hash(n, id) - 0.5), 0.06, 0.96);
 
 /** Machines that send heartbeats to Bield, and what Bield makes of them. */
-export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
+export function fleet(canvas: HTMLCanvasElement) {
 	const rows: Row[] = SIDES.flatMap((list, side) =>
 		list.map((m, row) => {
 			const id = side * 4 + row;
@@ -119,8 +119,8 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 
 	const layout = (w: number) => {
 		const tall = w < 620;
-		const count = o.small ? (tall ? 2 : 3) : 4;
-		const foot = o.small ? 0 : 34;
+		const count = 4;
+		const foot = 34;
 		if (tall) {
 			const each = 50;
 			const hub = { x: 14, y: 14, w: w - 28, h: 34 + each * count + foot };
@@ -129,13 +129,13 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 			const cw = (w - 28 - 44) / 2;
 			return { tall, count, foot, each, hub, derp, cw, ch: 46, top, h: top + count * 56 + 4 };
 		}
-		const each = o.small ? 48 : 68;
+		const each = 68;
 		const hw = Math.min(420, w * 0.44);
 		const cw = Math.min(178, w * 0.19);
-		const derp = { x: w / 2 - 80, y: o.small ? 14 : 24, w: 160, h: 34 };
+		const derp = { x: w / 2 - 80, y: 24, w: 160, h: 34 };
 		const hub = {
 			x: (w - hw) / 2,
-			y: derp.y + derp.h + (o.small ? 20 : 34),
+			y: derp.y + derp.h + 34,
 			w: hw,
 			h: 34 + each * count + foot
 		};
@@ -147,7 +147,7 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 			hub,
 			derp,
 			cw,
-			ch: o.small ? 40 : 50,
+			ch: 50,
 			top: 0,
 			h: hub.y + hub.h + 24
 		};
@@ -256,11 +256,10 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 		},
 		draw(c, w, h) {
 			const l = layout(w);
-			const here = rows.filter((m) => m.row < l.count);
 			dots(c, w, h);
 			const gone = (m: Row) => m.off && m.since > 1.4;
 
-			for (const m of here) {
+			for (const m of rows) {
 				const p = paths(l, w, m);
 				const relayed = m.far ? 1 : m.since < 99 ? 1 - m.direct : 0;
 				if (relayed > 0.02) {
@@ -280,7 +279,7 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 					}
 				}
 			}
-			for (const m of here) {
+			for (const m of rows) {
 				const p = paths(l, w, m);
 				for (const s of m.sent) {
 					const line = s.far ? p.derp : p.direct;
@@ -295,23 +294,23 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 			card(c, l.derp, { title: 'derp', side: l.tall ? '' : 'relay', color: ink.blue });
 
 			const hub = l.hub;
-			const down = here.filter(gone).length;
+			const down = rows.filter(gone).length;
 			card(c, hub, {
 				title: 'bield',
-				side: `${here.length - down} of ${here.length} online`,
+				side: `${rows.length - down} of ${rows.length} online`,
 				color: ink.amber,
 				edge: ink.track
 			});
 			const half = hub.w / 2;
 			c.fillStyle = ink.line;
 			c.fillRect(Math.round(hub.x + half), hub.y + 35, 1, l.each * l.count);
-			for (let r = 1; r < l.count + (l.foot ? 1 : 0); r++) {
+			for (let r = 1; r <= l.count; r++) {
 				c.fillRect(hub.x + 1, hub.y + 34 + r * l.each, hub.w - 2, 1);
 			}
 
 			const pitch = l.tall ? 8 : 10;
 			const bar = l.tall ? 5 : 7;
-			for (const m of here) {
+			for (const m of rows) {
 				const out = gone(m);
 				const x0 = hub.x + (m.side ? half + 1 : 1);
 				const y0 = hub.y + 34 + m.row * l.each;
@@ -358,18 +357,16 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 				}
 				c.restore();
 			}
-			if (l.foot) {
-				const y = hub.y + hub.h - l.foot / 2;
-				const a = smooth(0, 0.35, news.age);
-				const hue = news.bad ? ink.amber : ink.lamp;
-				lamp(c, hub.x + 16, y, hue, 0.4 + 0.6 * smooth(3, 0, news.age), 2.8);
-				text(c, news.text, hub.x + 29, y + 0.5, {
-					size: 11,
-					color: fade(news.bad ? ink.amber : ink.muted, a)
-				});
-			}
+			const y = hub.y + hub.h - l.foot / 2;
+			const a = smooth(0, 0.35, news.age);
+			const hue = news.bad ? ink.amber : ink.lamp;
+			lamp(c, hub.x + 16, y, hue, 0.4 + 0.6 * smooth(3, 0, news.age), 2.8);
+			text(c, news.text, hub.x + 29, y + 0.5, {
+				size: 11,
+				color: fade(news.bad ? ink.amber : ink.muted, a)
+			});
 
-			for (const m of here) {
+			for (const m of rows) {
 				const b = place(l, w, m);
 				const up = over === id(m);
 				const hue = m.off ? ink.track : ink.lamp;
@@ -401,9 +398,6 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 		}
 	});
 
-	if (o.small) {
-		return;
-	}
 	const near = (e: { clientX: number; clientY: number }) => {
 		const p = spot(canvas, e);
 		const w = canvas.clientWidth;

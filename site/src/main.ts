@@ -1,4 +1,3 @@
-import { fleet } from './blog/fleet';
 // What the page needs a script for: the mockups scale to fit, the real dashboard takes over from
 // the first of them, the install commands switch and copy, the waitlist form sends, the star count
 // is brought up to date, and everything in motion.ts. The page reads the same without any of it.
@@ -219,9 +218,4 @@ try {
 		anim.cancel();
 	}
 	console.error(err);
-}
-
-const map = document.querySelector<HTMLCanvasElement>('[data-fleet]');
-if (map) {
-	fleet(map, { small: true });
 }
