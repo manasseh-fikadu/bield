@@ -4,6 +4,7 @@ package x11
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"unicode"
 
@@ -52,14 +53,18 @@ type keyboard struct {
 	// groups are the layouts the desktop switches between.
 	groups [2]map[uint32]place
 	// spare are keys that make nothing, for characters no key makes, and
-	// lent what they make now. next is the one to lend next.
+	// lent those that this keyboard has make one. order has what's lent, the
+	// oldest first. Another view of the desktop is another program that lends
+	// keys too, so only the X server knows which are free.
 	spare []xproto.Keycode
 	lent  map[uint32]xproto.Keycode
-	next  int
+	order []uint32
 	// down are the keys that are pressed, by the keysym that pressed them.
 	down map[uint32]xproto.Keycode
 }
 
+// maxSpare is how many keys are lent at a time, which leaves some for another
+// view.
 const maxSpare = 8
 
 func newKeyboard(conn *xgb.Conn, root xproto.Window) (*keyboard, error) {
@@ -79,17 +84,21 @@ func (k *keyboard) read() error {
 		return errors.New("the X server has no keyboard")
 	}
 	k.groups = [2]map[uint32]place{{}, {}}
-	fresh := k.spare == nil
-	lent := map[xproto.Keycode]bool{}
-	for _, c := range k.lent {
-		lent[c] = true
+	k.spare = k.spare[:0]
+	lent := map[xproto.Keycode]uint32{}
+	for sym, c := range k.lent {
+		lent[c] = sym
 	}
 	for i := 0; i+per <= len(m.Keysyms); i += per {
 		code := first + xproto.Keycode(i/per) //nolint:gosec // G115: at most 255.
-		if lent[code] {
-			continue
-		}
 		syms := m.Keysyms[i : i+per]
+		if sym, ok := lent[code]; ok {
+			if uint32(syms[0]) == sym {
+				continue
+			}
+			// Something else changed the key since.
+			k.forget(sym)
+		}
 		empty := true
 		// The core protocol's columns: two of the first layout, two of the
 		// second, and then the first's with AltGr.
@@ -104,7 +113,7 @@ func (k *keyboard) read() error {
 				k.groups[group][sym] = p
 			}
 		}
-		if empty && fresh && len(k.spare) < maxSpare {
+		if empty {
 			k.spare = append(k.spare, code)
 		}
 	}
@@ -170,7 +179,7 @@ func (k *keyboard) key(sym uint32, down bool) error {
 	}
 	p, ok := k.find(sym, int(state.Mask>>13&3))
 	if !ok {
-		if p, err = k.lend(sym); err != nil {
+		if p, err = k.lend(sym, int(state.Mask>>13&3)); err != nil {
 			return err
 		}
 	}
@@ -234,19 +243,28 @@ func (k *keyboard) find(sym uint32, group int) (place, bool) {
 }
 
 // lend has a spare key make sym.
-func (k *keyboard) lend(sym uint32) (place, error) {
+func (k *keyboard) lend(sym uint32, group int) (place, error) {
 	if code, ok := k.lent[sym]; ok {
 		return place{code: code}, nil
 	}
-	if len(k.spare) == 0 {
-		return place{}, errors.New("no key on this desktop makes this character")
+	// Nothing else can take the key between looking for it and changing it.
+	xproto.GrabServer(k.conn)
+	defer xproto.UngrabServer(k.conn)
+	if err := k.read(); err != nil {
+		return place{}, err
 	}
-	code := k.spare[k.next%len(k.spare)]
-	k.next++
-	for old, c := range k.lent {
-		if c == code {
-			delete(k.lent, old)
-		}
+	if p, ok := k.find(sym, group); ok {
+		return p, nil
+	}
+	var code xproto.Keycode
+	switch {
+	case len(k.order) < maxSpare && len(k.spare) > 0:
+		code = k.spare[0]
+	case len(k.order) > 0:
+		code = k.lent[k.order[0]]
+		k.forget(k.order[0])
+	default:
+		return place{}, errors.New("no key on this desktop makes this character")
 	}
 	s := xproto.Keysym(sym)
 	// The same in both layouts, with and without Shift.
@@ -255,14 +273,28 @@ func (k *keyboard) lend(sym uint32) (place, error) {
 		return place{}, err
 	}
 	k.lent[sym] = code
+	k.order = append(k.order, sym)
 	return place{code: code}, nil
 }
 
-// restore takes back the keys that were lent.
+func (k *keyboard) forget(sym uint32) {
+	delete(k.lent, sym)
+	k.order = slices.DeleteFunc(k.order, func(s uint32) bool { return s == sym })
+}
+
+// restore takes back the keys that were lent, and are still as they were.
 func (k *keyboard) restore() {
+	if len(k.lent) == 0 {
+		return
+	}
+	xproto.GrabServer(k.conn)
+	defer xproto.UngrabServer(k.conn)
+	if k.read() != nil {
+		return
+	}
 	for sym, code := range k.lent {
 		_ = xproto.ChangeKeyboardMappingChecked(k.conn, 1, code, 1, []xproto.Keysym{0}).Check()
-		delete(k.lent, sym)
+		k.forget(sym)
 	}
 }
 

@@ -328,6 +328,40 @@ func TestScreen_keys(t *testing.T) {
 	press('!')
 }
 
+// Two people who view the same desktop don't get in the way of each other's
+// characters that no key makes.
+func TestScreen_twoViews(t *testing.T) {
+	display := xvfb(t)
+	one, two, a := open(t, display, false), open(t, display, false), newApp(t, display)
+	press := func(who string, s *Screen, sym uint32) {
+		t.Helper()
+		if err := s.Key(sym, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.typed(t); got != sym {
+			t.Errorf("%s typed %#x, want %#x", who, got, sym)
+		}
+		if err := s.Key(sym, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const kana = symUnicode + 0x3041
+	for i := range uint32(maxSpare) {
+		press("one", one, kana+i)
+		press("two", two, kana+100+i)
+	}
+	for i := range uint32(maxSpare) {
+		press("one", one, kana+i)
+		press("two", two, kana+100+i)
+	}
+	if err := one.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range uint32(maxSpare) {
+		press("two, after one closed,", two, kana+100+i)
+	}
+}
+
 func TestScreen_layout(t *testing.T) {
 	if _, err := exec.LookPath("setxkbmap"); err != nil {
 		t.Skip("this machine has no setxkbmap")
