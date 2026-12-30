@@ -429,16 +429,57 @@ export function fleet(canvas: HTMLCanvasElement, o: { small?: boolean } = {}) {
 		over = -1;
 		redraw();
 	});
-	canvas.addEventListener('click', (e) => {
-		const i = near(e);
-		if (i < 0) {
-			return;
-		}
+	/** From the first time someone tries it, machines only go away when they say so. */
+	const take = () => {
 		if (!mine) {
 			mine = true;
-			rows.forEach((m, k) => k !== i && m.off && flip(m));
+			rows.forEach((m) => m.off && flip(m));
 		}
-		flip(rows[i]!);
+	};
+	const toggle = (i: number) => {
+		const off = rows[i]!.off;
+		take();
+		if (rows[i]!.off === off) {
+			flip(rows[i]!);
+		}
+		label();
 		redraw();
+	};
+	canvas.addEventListener('click', (e) => {
+		const i = near(e);
+		if (i >= 0) {
+			toggle(i);
+		}
 	});
+
+	// The same for a keyboard and a screen reader: a button on each machine that the mouse ignores.
+	const buttons = rows.map((_, i) => {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'plug';
+		b.addEventListener('click', () => toggle(i));
+		b.addEventListener('focus', () => {
+			take();
+			over = i;
+			label();
+			redraw();
+		});
+		b.addEventListener('blur', () => {
+			over = -1;
+			redraw();
+		});
+		return b;
+	});
+	const label = () =>
+		rows.forEach((m, i) => (buttons[i]!.textContent = `${m.off ? 'Plug in' : 'Unplug'} ${m.name}`));
+	label();
+	canvas.after(...buttons);
+	new ResizeObserver(() => {
+		const w = canvas.clientWidth;
+		const l = layout(w);
+		rows.forEach((m, i) => {
+			const b = place(l, w, m);
+			buttons[i]!.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+		});
+	}).observe(canvas);
 }

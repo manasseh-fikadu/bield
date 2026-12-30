@@ -252,6 +252,25 @@
 		width: 100%;
 	}
 }
+.post .panel:has(.plug) {
+	position: relative;
+}
+.post .plug {
+	position: absolute;
+	overflow: hidden;
+	border-radius: 8px;
+	color: transparent;
+	pointer-events: none;
+	&:focus-visible {
+		outline: 2px solid var(--color-blue);
+		outline-offset: 2px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.post [data-play] {
+		display: none;
+	}
+}
 .post figcaption {
 	max-width: var(--column);
 	margin: 0.8rem auto 0;
