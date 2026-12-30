@@ -29,6 +29,9 @@ type fakeScreen struct {
 	cursor   *Cursor
 	resized  image.Point
 	released bool
+	// painted are the parts that have another color than the rest, if they're
+	// in it an odd number of times.
+	painted []image.Rectangle
 }
 
 func (f *fakeScreen) Size() image.Point        { f.mu.Lock(); defer f.mu.Unlock(); return f.size }
@@ -42,7 +45,18 @@ func (f *fakeScreen) Damage() ([]image.Rectangle, error) {
 }
 
 func (f *fakeScreen) Grab(r image.Rectangle) (Pixels, error) {
-	return Pixels{Pix: make([]byte, r.Dx()*r.Dy()*4), Stride: r.Dx() * 4, Rect: r}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := Pixels{Pix: make([]byte, r.Dx()*r.Dy()*4), Stride: r.Dx() * 4, Rect: r}
+	for _, c := range f.painted {
+		c = c.Intersect(r)
+		for y := c.Min.Y; y < c.Max.Y; y++ {
+			for i := (c.Min.X - r.Min.X) * 4; i < (c.Max.X-r.Min.X)*4; i++ {
+				p.Pix[(y-r.Min.Y)*p.Stride+i] ^= 0xff
+			}
+		}
+	}
+	return p, nil
 }
 
 func (f *fakeScreen) Cursor() *Cursor {
@@ -82,6 +96,19 @@ func (f *fakeScreen) Button(byte, bool) error { return nil }
 func (f *fakeScreen) Close() error            { return nil }
 
 func (f *fakeScreen) change(r image.Rectangle) {
+	f.paint(r)
+	f.say(r)
+}
+
+// paint changes a part of the screen without saying so.
+func (f *fakeScreen) paint(r image.Rectangle) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.painted = append(f.painted, r)
+}
+
+// say says that a part of the screen changed.
+func (f *fakeScreen) say(r image.Rectangle) {
 	f.mu.Lock()
 	f.damage = append(f.damage, r)
 	f.mu.Unlock()
@@ -290,7 +317,7 @@ func TestSession(t *testing.T) {
 	if len(small) != 1+len(refining) || small[1].drawn != nil {
 		t.Errorf("after a small change came %+v", small)
 	}
-	src.change(image.Rect(0, 0, 1600, 900))
+	src.change(image.Rect(0, 0, 1600, 14*tileHeight))
 	if f := still(t, frames)[0]; f.quality != movingQuality {
 		t.Errorf("a big change made %+v", f)
 	}
@@ -298,6 +325,25 @@ func TestSession(t *testing.T) {
 	case f := <-frames:
 		t.Errorf("a still screen made %+v", f)
 	case <-time.After(300 * time.Millisecond):
+	}
+
+	// A compositor says that all of the screen changed, whatever did.
+	all1600 := image.Rect(0, 0, 1600, 1000)
+	src.say(all1600)
+	select {
+	case f := <-frames:
+		t.Errorf("a screen that looks as it did made %+v", f)
+	case <-time.After(300 * time.Millisecond):
+	}
+	src.paint(image.Rect(600, 200, 610, 210))
+	src.say(all1600)
+	if f := still(t, frames)[0]; f.quality != typingQuality || len(f.drawn) != 1 || f.drawn[0] != image.Rect(256, 96, 384, 128) {
+		t.Errorf("a small change in a screen that all changed made %+v", f)
+	}
+	// It finds what X11 didn't say.
+	src.paint(image.Rect(600, 200, 610, 210))
+	if f := still(t, frames)[0]; len(f.drawn) != 1 || !image.Rect(300, 100, 305, 105).In(f.drawn[0]) {
+		t.Errorf("a change that X11 didn't tell made %+v", f)
 	}
 
 	if err := b.input.SendText(`{"n":1,"e":[["k",97,true]]}`); err != nil {

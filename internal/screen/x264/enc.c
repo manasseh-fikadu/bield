@@ -65,43 +65,68 @@ static inline int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? h
  * with the pixels at its edges counted by how much of them is in it. Weights
  * are in 256ths of a pixel, so a pixel's share of a row or column is 1 to
  * 256. */
+
+/* Four numbers: a pixel's blue, green, red and what says nothing. */
+typedef float v4f __attribute__((vector_size(16)));
+typedef int32_t v4i __attribute__((vector_size(16), may_alias));
+
+/* The pixels of a row of the screen that are under one of the frame: the first
+ * of them, how many, and where their weights start. */
+typedef struct {
+	int first, count, weights;
+	float share;
+} span;
+
+/* find_spans works out the columns once for all rows. Pixels past the ones
+ * there are count as the last. */
+static void find_spans(const enc *e, int x0, int x1, int sw, int tx0, int tx1, span *spans, float *weights) {
+	int used = 0;
+	for (int tx = tx0; tx < tx1; tx++) {
+		int64_t left = (int64_t)tx * sw * 256 / e->w, right = (int64_t)(tx + 1) * sw * 256 / e->w;
+		span *s = &spans[tx - tx0];
+		s->first = clamp((int)(left >> 8), x0, x1 - 1) - x0;
+		s->weights = used;
+		s->share = 1.0f / (float)(right - left);
+		s->count = clamp((int)((right - 1) >> 8), x0, x1 - 1) - x0 - s->first + 1;
+		memset(weights + used, 0, (size_t)s->count * sizeof *weights);
+		for (int x = left >> 8; (int64_t)x << 8 < right; x++) {
+			int64_t c = (int64_t)x << 8, d = c + 256;
+			weights[used + clamp(x, x0, x1 - 1) - x0 - s->first] += (float)((d < right ? d : right) - (c > left ? c : left));
+		}
+		used += s->count;
+	}
+}
+
+/* add_row adds a row of the screen to sum, w times. A byte times a weight fits
+ * in 16 bits, which processors multiply more of at a time. */
+static void add_row(uint32_t *restrict sum, const uint8_t *restrict row, uint16_t w, int n) {
+	if (w == 256) {
+		for (int i = 0; i < n; i++) sum[i] += (uint32_t)row[i] << 8;
+		return;
+	}
+	for (int i = 0; i < n; i++) sum[i] += (uint16_t)(row[i] * w);
+}
+
 static void scale_row(const enc *e, uint32_t *restrict sum, const uint8_t *src, int stride, int x0, int y0, int x1, int y1,
-		int sw, int sh, int tx0, int tx1, int ty, uint8_t *out) {
+		int sh, const span *spans, const float *weights, int count, int ty, uint8_t *out) {
 	int n = (x1 - x0) * 4;
 	int64_t top = (int64_t)ty * sh * 256 / e->h, bottom = (int64_t)(ty + 1) * sh * 256 / e->h;
-	uint32_t high = 0;
 	memset(sum, 0, n * sizeof *sum);
 	for (int y = top >> 8; (int64_t)y << 8 < bottom; y++) {
 		int64_t a = (int64_t)y << 8, b = a + 256;
-		uint32_t w = (uint32_t)((b < bottom ? b : bottom) - (a > top ? a : top));
-		const uint8_t *row = src + (size_t)(clamp(y, y0, y1 - 1) - y0) * stride;
-		for (int i = 0; i < n; i++) sum[i] += row[i] * w;
-		high += w;
+		add_row(sum, src + (size_t)(clamp(y, y0, y1 - 1) - y0) * stride, (uint16_t)((b < bottom ? b : bottom) - (a > top ? a : top)), n);
 	}
-	uint64_t last = 0;
-	double share = 0;
-	for (int tx = tx0; tx < tx1; tx++) {
-		int64_t left = (int64_t)tx * sw * 256 / e->w, right = (int64_t)(tx + 1) * sw * 256 / e->w;
-		uint64_t b = 0, g = 0, r = 0;
-		uint32_t wide = 0;
-		for (int x = left >> 8; (int64_t)x << 8 < right; x++) {
-			int64_t c = (int64_t)x << 8, d = c + 256;
-			uint32_t w = (uint32_t)((d < right ? d : right) - (c > left ? c : left));
-			const uint32_t *px = sum + (clamp(x, x0, x1 - 1) - x0) * 4;
-			b += (uint64_t)px[0] * w;
-			g += (uint64_t)px[1] * w;
-			r += (uint64_t)px[2] * w;
-			wide += w;
-		}
-		uint64_t all = (uint64_t)high * wide;
-		if (all != last) {
-			last = all;
-			share = 1.0 / (double)all;
-		}
-		*out++ = (uint8_t)((double)(int64_t)b * share + 0.5);
-		*out++ = (uint8_t)((double)(int64_t)g * share + 0.5);
-		*out++ = (uint8_t)((double)(int64_t)r * share + 0.5);
-		*out++ = 0;
+	const v4i *px = (const v4i *)sum;
+	float high = 1.0f / (float)(bottom - top);
+	for (int i = 0; i < count; i++) {
+		const span *s = &spans[i];
+		const float *w = weights + s->weights;
+		v4f all = {0, 0, 0, 0};
+		for (int k = 0; k < s->count; k++) all += __builtin_convertvector(px[s->first + k], v4f) * w[k];
+		v4i c = __builtin_convertvector(all * (high * s->share) + 0.5f, v4i);
+		out[i * 4] = (uint8_t)c[0];
+		out[i * 4 + 1] = (uint8_t)c[1];
+		out[i * 4 + 2] = (uint8_t)c[2];
 	}
 }
 
@@ -123,14 +148,23 @@ static void chroma_row(uint8_t *restrict u, uint8_t *restrict v, const uint8_t *
 void enc_convert(const enc *e, const uint8_t *src, int stride, int x0, int y0, int x1, int y1,
 		int sw, int sh, int tx0, int ty0, int tx1, int ty1) {
 	int same = sw == e->w && sh == e->h, n = tx1 - tx0;
-	/* A row of the screen summed up, then two rows of the frame. */
+	/* A row of the screen summed up, the columns with their weights, then two
+	 * rows of the frame. */
 	uint32_t *sum = NULL;
+	span *spans = NULL;
+	float *weights = NULL;
 	uint8_t *rows = NULL;
 	if (!same) {
-		size_t len = (size_t)(x1 - x0) * 4 * sizeof *sum;
-		sum = malloc(len + (size_t)n * 4 * 2);
+		size_t len = (size_t)(x1 - x0) * 4 * sizeof *sum, columns = (size_t)n * sizeof *spans;
+		/* Two columns of the frame share a pixel of the screen at most, and a
+		 * frame bigger than the screen has one or two for each column. */
+		size_t most = ((size_t)(x1 - x0) + 2 * (size_t)n + 2) * sizeof *weights;
+		sum = malloc(len + columns + most + (size_t)n * 4 * 2);
 		if (!sum) return;
-		rows = (uint8_t *)sum + len;
+		spans = (span *)((uint8_t *)sum + len);
+		weights = (float *)((uint8_t *)spans + columns);
+		rows = (uint8_t *)weights + most;
+		find_spans(e, x0, x1, sw, tx0, tx1, spans, weights);
 	}
 	const x264_image_t *im = &e->pic.img;
 	for (int ty = ty0; ty < ty1; ty += 2) {
@@ -140,7 +174,7 @@ void enc_convert(const enc *e, const uint8_t *src, int stride, int x0, int y0, i
 				row[k] = src + (size_t)(ty + k - y0) * stride + (size_t)(tx0 - x0) * 4;
 			} else {
 				uint8_t *out = rows + (size_t)k * n * 4;
-				scale_row(e, sum, src, stride, x0, y0, x1, y1, sw, sh, tx0, tx1, ty + k, out);
+				scale_row(e, sum, src, stride, x0, y0, x1, y1, sh, spans, weights, n, ty + k, out);
 				row[k] = out;
 			}
 			luma_row(im->plane[0] + (size_t)(ty + k) * im->i_stride[0] + tx0, row[k], n);

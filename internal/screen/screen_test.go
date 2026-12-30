@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,24 +76,45 @@ func TestMerge(t *testing.T) {
 	}
 }
 
-func TestSweeper(t *testing.T) {
+func TestTiles(t *testing.T) {
 	t.Parallel()
-	px := Pixels{Pix: make([]byte, 4*4*3), Stride: 16, Rect: image.Rect(0, 0, 4, 3)}
-	var s sweeper
-	if s.changed(px) {
-		t.Error("the first look says it changed")
+	size := image.Pt(700, 200)
+	all := Pixels{Pix: make([]byte, size.X*size.Y*4), Stride: size.X * 4, Rect: image.Rectangle{Max: size}}
+	part := func(r image.Rectangle) Pixels {
+		return Pixels{Pix: all.Pix[r.Min.Y*all.Stride+r.Min.X*4:], Stride: all.Stride, Rect: r}
 	}
-	if s.changed(px) {
-		t.Error("the same picture says it changed")
+	change := func(x, y int) { all.Pix[y*all.Stride+x*4]++ }
+	var s tiles
+	s.reset(size)
+	if got := s.changed(all, false); got != nil {
+		t.Errorf("a sweep of a screen it doesn't know = %v", got)
 	}
-	px.Pix[20]++
-	if !s.changed(px) {
-		t.Error("another picture says it didn't change")
+	steps := []struct {
+		name   string
+		change []image.Point
+		look   image.Rectangle
+		want   []image.Rectangle
+	}{
+		{"nothing", nil, all.Rect, nil},
+		{"one tile", []image.Point{{300, 70}}, all.Rect, []image.Rectangle{image.Rect(256, 64, 512, 128)}},
+		{"the corner, which isn't a whole tile", []image.Point{{699, 199}}, all.Rect, []image.Rectangle{image.Rect(512, 192, 700, 200)}},
+		{"tiles of a row", []image.Point{{0, 0}, {699, 0}}, all.Rect, []image.Rectangle{image.Rect(0, 0, 700, 64)}},
+		{"tiles of a column", []image.Point{{0, 0}, {0, 64}, {600, 128}}, all.Rect, []image.Rectangle{image.Rect(0, 0, 256, 128), image.Rect(512, 128, 700, 192)}},
+		{"part of a tile", nil, image.Rect(10, 10, 20, 20), []image.Rectangle{image.Rect(10, 10, 20, 20)}},
+		{"all after a part", nil, all.Rect, []image.Rectangle{image.Rect(0, 0, 256, 64)}},
+		{"all again", nil, all.Rect, nil},
 	}
-	px.Pix[20]++
-	s.forget()
-	if s.changed(px) {
-		t.Error("it changed since a look it was told to forget")
+	for _, st := range steps {
+		for _, p := range st.change {
+			change(p.X, p.Y)
+		}
+		if got := s.changed(part(st.look), true); !slices.Equal(got, st.want) {
+			t.Errorf("%s: changed = %v, want %v", st.name, got, st.want)
+		}
+	}
+	s.reset(size)
+	if got := s.changed(all, true); !slices.Equal(got, []image.Rectangle{all.Rect}) {
+		t.Errorf("after a reset, changed = %v, want all of it", got)
 	}
 }
 

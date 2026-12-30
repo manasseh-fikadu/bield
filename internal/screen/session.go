@@ -83,8 +83,11 @@ type Session struct {
 	quality int
 	refine  int
 	sentAt  time.Time
+	// readAt is when it last read what X11 said had changed, and sweptAt all
+	// of the screen.
+	readAt  time.Time
 	sweptAt time.Time
-	sum     sweeper
+	tiles   tiles
 }
 
 // Run sends src to the browser that speaks on in and out, until in ends,
@@ -282,31 +285,46 @@ func (s *Session) step(now time.Time) (time.Duration, error) {
 		return sweepEvery, nil
 	}
 	key := s.peer.keyWanted.Load()
-	changed := len(s.pending) > 0
-	var due time.Time
-	switch {
-	case changed || key:
-		due = s.sentAt.Add(s.interval(now))
-	case s.refine < len(refining):
-		due = s.sentAt.Add(refineAfter)
-	default:
-		last := s.sentAt
-		if s.sweptAt.After(last) {
-			last = s.sweptAt
-		}
-		return last.Add(sweepEvery).Sub(now), nil
-	}
-	if d := due.Sub(now); d > 0 {
+	if d := s.due(now, key).Sub(now); d > 0 {
 		return d, nil
 	}
 	if b := s.peer.rate.pacer.Backlog(); b > maxBacklog {
 		s.peer.rate.wantsMore()
 		return max(time.Millisecond, b-maxBacklog), nil
 	}
-	if err := s.send(now, changed, key); err != nil {
+	area, err := s.draw(now)
+	if err != nil {
+		return 0, err
+	}
+	if area == 0 && !key && (s.refine == len(refining) || now.Sub(s.sentAt) < refineAfter) {
+		// It looks as it did.
+		return max(time.Millisecond, s.due(now, false).Sub(now)), nil
+	}
+	if err := s.send(now, area, key); err != nil {
 		return 0, err
 	}
 	return refineAfter, nil
+}
+
+// due returns when there's something to do next if nothing changes.
+func (s *Session) due(now time.Time, key bool) time.Time {
+	switch {
+	case key:
+		return s.sentAt.Add(s.interval(now))
+	case len(s.pending) > 0:
+		return later(s.sentAt, s.readAt).Add(s.interval(now))
+	case s.refine < len(refining):
+		return s.sentAt.Add(refineAfter)
+	default:
+		return later(s.sentAt, s.sweptAt).Add(sweepEvery)
+	}
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func (s *Session) interval(now time.Time) time.Duration {
@@ -356,6 +374,7 @@ func (s *Session) look(now time.Time) error {
 	switch {
 	case resized:
 		s.pending = []image.Rectangle{{Max: size}}
+		s.tiles.reset(size)
 	case len(rects) > 0:
 		s.pending = merge(append(s.pending, rects...), image.Rectangle{Max: size})
 	case now.Sub(s.sweptAt) >= sweepEvery && len(s.pending) == 0 && now.Sub(s.sentAt) >= sweepEvery:
@@ -364,24 +383,29 @@ func (s *Session) look(now time.Time) error {
 	return nil
 }
 
-// sweep reads the whole screen, and sends it if it changed since the last
-// sweep.
+// sweep reads the whole screen, in case X11 didn't say that something
+// changed.
 func (s *Session) sweep(now time.Time) error {
 	s.sweptAt = now
-	all := image.Rectangle{Max: s.size}
-	px, err := s.src.Grab(all)
+	px, err := s.src.Grab(image.Rectangle{Max: s.size})
 	if err != nil {
 		return err
 	}
-	if s.sum.changed(px) {
-		s.pending = []image.Rectangle{all}
+	s.pending = merge(s.tiles.changed(px, false), px.Rect)
+	// The tiles know these now, and draw has to find that they changed.
+	for _, r := range s.pending {
+		s.tiles.forget(r)
 	}
 	return nil
 }
 
-// send draws what changed into the frame, and sends it.
-func (s *Session) send(now time.Time, changed, key bool) error {
+// draw puts what changed into the frame, and returns how much of the frame
+// that was.
+func (s *Session) draw(now time.Time) (int, error) {
 	area := 0
+	if len(s.pending) > 0 {
+		s.readAt = now
+	}
 	for _, r := range s.pending {
 		to := frameRect(r, s.size, s.encSize)
 		if to.Empty() {
@@ -391,17 +415,24 @@ func (s *Session) send(now time.Time, changed, key bool) error {
 		if err != nil {
 			// The screen can get smaller at any time. The next look says so.
 			if s.src.Size() != s.size {
-				return nil
+				return 0, nil
 			}
-			return err
+			return 0, err
 		}
-		s.enc.Convert(px, s.size, to)
-		area += to.Dx() * to.Dy()
+		for _, c := range s.tiles.changed(px, true) {
+			part := frameRect(c, s.size, s.encSize).Intersect(to)
+			s.enc.Convert(px, s.size, part)
+			area += part.Dx() * part.Dy()
+		}
 	}
 	s.pending = nil
+	return area, nil
+}
+
+// send sends the frame, of which an area changed.
+func (s *Session) send(now time.Time, area int, key bool) error {
 	switch {
-	case changed:
-		s.sum.forget()
+	case area > 0:
 		s.refine, s.quality = 0, typingQuality
 		if area*10 > s.encSize.X*s.encSize.Y {
 			s.quality = movingQuality
