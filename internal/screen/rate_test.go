@@ -164,9 +164,11 @@ func TestPacer(t *testing.T) {
 		for range 100 {
 			_, _ = p.Write(&rtp.Header{}, make([]byte, 1250-packetOverhead), nil)
 		}
-		// A million bits at 2.5 million a second.
-		if got := p.Backlog(); got != 400*time.Millisecond {
-			t.Errorf("Backlog() = %v, want 400ms", got)
+		// A million bits at 2.5 million a second take 400 ms, 4 for each packet. By now the first
+		// is out and the second is next, so neither is in the backlog.
+		synctest.Wait()
+		if got := p.Backlog(); got != 392*time.Millisecond {
+			t.Errorf("Backlog() = %v, want 392ms", got)
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()
