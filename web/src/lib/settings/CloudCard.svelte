@@ -113,6 +113,11 @@
 						Sending the first heartbeat
 					{/if}
 				</p>
+				{#if failure}
+					<p role="status" class="text-amber-fg">
+						Couldn't refresh this, so it may be out of date: {failure}
+					</p>
+				{/if}
 			</div>
 			<Button onclick={() => (unlinkOpen = true)}>Unlink</Button>
 		</div>
