@@ -15,7 +15,8 @@
 	& .crumbs {
 		display: flex;
 		gap: 0.4rem;
-		margin-bottom: 2rem;
+		max-width: var(--column);
+		margin: 0 auto 2rem;
 		font-size: 15px;
 		line-height: 24px;
 		color: var(--color-fg-faint);
@@ -44,18 +45,17 @@
 		letter-spacing: -0.035em;
 	}
 	& .by {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
 		margin-top: 1.25rem;
 		font-size: 15px;
 		line-height: 24px;
 		color: var(--color-fg-muted);
 	}
-	& .by svg {
-		border: 1px solid var(--color-line-strong);
-		border-radius: 50%;
-		background: var(--color-raised);
+	& .by a {
+		color: var(--color-fg);
+	}
+	& .by a:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 }
 @media (width >= 64rem) {
