@@ -242,8 +242,16 @@ export function signal(canvas: HTMLCanvasElement, tell: (r: Reading, mine: boole
 		r = judge(samples, LIMIT);
 		tell(r, true);
 	};
+	const onChart = (e: { clientX: number; clientY: number }) =>
+		spot(canvas, e).y < geometry(canvas.clientWidth).bottom + 6;
+	// A finger on the chart draws. Below it, the page still scrolls.
+	canvas.addEventListener(
+		'touchstart',
+		(e) => e.touches.length === 1 && onChart(e.touches[0]!) && e.preventDefault(),
+		{ passive: false }
+	);
 	canvas.addEventListener('pointerdown', (e) => {
-		if (spot(canvas, e).y < geometry(canvas.clientWidth).bottom + 6) {
+		if (onChart(e)) {
 			canvas.setPointerCapture(e.pointerId);
 			shown = 1;
 			drawn = null;
