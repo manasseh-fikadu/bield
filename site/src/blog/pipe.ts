@@ -232,6 +232,7 @@ export function pipe(canvas: HTMLCanvasElement) {
 		}
 	});
 	let pressed = -9;
+	let stopping = false;
 
 	return {
 		screen(s: Screen) {
@@ -240,13 +241,18 @@ export function pipe(canvas: HTMLCanvasElement) {
 			redraw();
 		},
 		interrupt(done: () => void) {
+			if (stopping) {
+				return;
+			}
 			if (!running) {
 				running = true;
 				done();
 			} else {
 				pressed = clock;
+				stopping = true;
 				setTimeout(
 					() => {
+						stopping = false;
 						running = false;
 						settle();
 						done();
