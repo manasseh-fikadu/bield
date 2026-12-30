@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- You can link Bield to Bield Cloud, an optional add-on that tells you when Bield itself goes down, from Settings or with `bield cloud link <code>`. Bield sends it nothing until you do, and then only its version and the time, every 2 minutes. Bield stays free and open source, and nothing in it needs Bield Cloud ([docs](docs/cloud.md)).
+
 ## 0.14.1 - 2026-12-30
 
 ### Added

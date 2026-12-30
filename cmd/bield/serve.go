@@ -24,6 +24,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/api"
 	"github.com/manasseh-fikadu/bield/internal/checks"
 	"github.com/manasseh-fikadu/bield/internal/cli"
+	"github.com/manasseh-fikadu/bield/internal/cloud"
 	"github.com/manasseh-fikadu/bield/internal/config"
 	"github.com/manasseh-fikadu/bield/internal/demo"
 	"github.com/manasseh-fikadu/bield/internal/desktop"
@@ -389,6 +390,13 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			}
 		}
 	}
+	cloudLink := cloud.New(cloud.Options{Store: st, URL: cfg.CloudURL, Version: buildVersion(), Logger: logger})
+	if world == nil {
+		if err := cloudLink.Load(ctx); err != nil {
+			return quit(err)
+		}
+		wg.Go(func() { cloudLink.Run(ctx) })
+	}
 	// The live threads of the coding tools, which agents report to the API
 	// and the demo's made-up ones to the store, for the feed's alerts of the
 	// ones that wait on the user.
@@ -565,6 +573,7 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Docker:   fleet,
 		Settings: prefs,
 		Notify:   notifier,
+		Cloud:    cloudLink,
 		Systemd:  units,
 		Editors:  editors,
 		Desktops: desktops,

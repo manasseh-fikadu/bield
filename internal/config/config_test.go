@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/manasseh-fikadu/bield/internal/cloud"
 	"github.com/manasseh-fikadu/bield/internal/config"
 	"github.com/manasseh-fikadu/bield/internal/release"
 )
@@ -26,6 +27,7 @@ func TestParse(t *testing.T) {
 		DemoDays:    config.DefaultDemoDays,
 		EditorPorts: config.PortRange{First: 4710, Last: 4799},
 		ReleasesURL: release.DefaultURL,
+		CloudURL:    cloud.DefaultURL,
 	}
 	with := func(change func(*config.Config)) config.Config {
 		cfg := defaults
@@ -62,6 +64,7 @@ func TestParse(t *testing.T) {
 				"BIELD_EDITOR_PORTS": "9000-9009",
 				"BIELD_INSTALLED":    "script",
 				"BIELD_RELEASES_URL": "https://mirror.example/bield/releases",
+				"BIELD_CLOUD_URL":    "http://127.0.0.1:8080",
 			},
 			want: config.Config{
 				Network:     config.Tailscale,
@@ -80,6 +83,7 @@ func TestParse(t *testing.T) {
 				EditorPorts: config.PortRange{First: 9000, Last: 9009},
 				Installed:   config.InstalledScript,
 				ReleasesURL: "https://mirror.example/bield/releases",
+				CloudURL:    "http://127.0.0.1:8080",
 			},
 		},
 		{
@@ -111,6 +115,11 @@ func TestParse(t *testing.T) {
 		{
 			name:    "releases URL isn't a URL",
 			args:    []string{"--releases-url", "github.com/manasseh-fikadu/bield/releases"},
+			wantErr: true,
+		},
+		{
+			name:    "cloud URL isn't a URL",
+			args:    []string{"--cloud-url", "bield-cloud.tinkerloft.app"},
 			wantErr: true,
 		},
 		{

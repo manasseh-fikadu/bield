@@ -161,6 +161,7 @@ var argDescriptions = map[string]string{
 	"login":     "a Tailscale login, such as alice@example.com",
 	"role":      "the role to give",
 	"who":       "who can view Bield; leave it out to see the current value",
+	"code":      "the one-time code, as Bield Cloud shows it, such as ABCDE-FGHJK",
 	"token":     "the API token: its name, as the tokens tool lists them, or its ID",
 	"settings":  "the settings to change, each as name=value, such as thresholds.diskWarn=85",
 }

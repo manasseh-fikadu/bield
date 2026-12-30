@@ -19,6 +19,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/alerts"
 	"github.com/manasseh-fikadu/bield/internal/checks"
+	"github.com/manasseh-fikadu/bield/internal/cloud"
 	"github.com/manasseh-fikadu/bield/internal/control"
 	"github.com/manasseh-fikadu/bield/internal/desktop"
 	"github.com/manasseh-fikadu/bield/internal/docker"
@@ -98,6 +99,8 @@ type Options struct {
 	Prices *pricing.Table
 	// Notify sends the notifications. Required.
 	Notify *notify.Dispatcher
+	// Cloud is the link to Bield Cloud. Nil is one that isn't linked.
+	Cloud *cloud.Link
 	// Systemd watches the units on Bield's machine. It's nil if Bield can't
 	// ask systemd there.
 	Systemd *systemd.Collector
@@ -173,6 +176,9 @@ func newHandler(opts Options) *handler {
 	}
 	if opts.Threads == nil {
 		opts.Threads = threads.NewStore()
+	}
+	if opts.Cloud == nil {
+		opts.Cloud = cloud.New(cloud.Options{Store: opts.Store, Version: opts.Version})
 	}
 	if opts.Inference == nil {
 		opts.Inference = inference.NewStore()
@@ -361,6 +367,10 @@ func (h *handler) routes(rt *router) {
 	rt.write("PUT /api/notifications/channels/{id}", h.changeChannel)
 	rt.write("DELETE /api/notifications/channels/{id}", h.deleteChannel)
 	rt.write("POST /api/notifications/channels/{id}/test", h.testChannel)
+
+	rt.read("GET /api/cloud", admins, h.cloudLink)
+	rt.write("POST /api/cloud/link", h.linkCloud)
+	rt.write("DELETE /api/cloud/link", h.unlinkCloud)
 
 	// Who has a role, and the tokens, change only from a person, so a token
 	// can't hand out roles or make more of itself.

@@ -74,6 +74,7 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield rollback` | Go back to the version from [before the last upgrade](upgrading.md#going-back). If the upgrade changed the database, the one from before comes back too, so it needs `--yes` | admin |
 | `bield access`, `access set`, `remove`, `who-can-view` | Who has a role in Bield | admin |
 | `bield tokens`, `tokens create <name>`, `tokens revoke <token>` | List, make and revoke [API tokens](#api-tokens) | admin, in person |
+| `bield cloud status`, `cloud link <code>`, `cloud unlink` | Whether Bield is linked to [Bield Cloud](cloud.md) and how its heartbeats go, link it with a one-time code, or unlink it, which needs `--yes` | admin |
 
 A device is its name, its host name, its MagicDNS name, or its ID, in any case, and a container is its name or the start of its ID. A name that fits several devices is refused, with the list.
 

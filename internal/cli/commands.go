@@ -22,6 +22,7 @@ func init() {
 		inferenceCommands(),
 		adminCommands(),
 		tokenCommands(),
+		cloudCommands(),
 		completionCommands(),
 		mcpCommands(),
 	)
