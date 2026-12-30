@@ -9,7 +9,6 @@ import { pipe, type Screen } from './pipe';
 import { MS, PATHS, pong } from './pong';
 import { signal, type Preset } from './signal';
 import { reads, type Range, type Route } from './sim';
-import { still } from './stage';
 import { tiers } from './tiers';
 
 void liveStars();
@@ -56,7 +55,9 @@ fleet(figure('fleet').canvas);
 		]
 	} satisfies Record<Step, string[]>;
 	let at = 0;
-	let playing = !still.matches;
+	/** Whether it goes on to the next step by itself. Otherwise the one that was picked repeats. */
+	let tour = true;
+	let moving = true;
 	let hard = false;
 	const tabs = f.all('[data-step]') as HTMLButtonElement[];
 	const play = f.find<HTMLButtonElement>('play');
@@ -68,27 +69,29 @@ fleet(figure('fleet').canvas);
 		const words: string[] = said[step];
 		f.find('says').textContent = words[hard ? words.length - 1 : 0]!;
 	};
-	const scene = nat(f.canvas, () => playing && go(at + 1));
-	const set = (on: boolean) => {
-		playing = on;
+	const scene = nat(f.canvas, () => tour && go(at + 1));
+	const run = (on: boolean) => {
+		moving = on;
+		scene.freeze(!on);
 		play.textContent = on ? 'Pause' : 'Play';
 	};
-	tabs.forEach((t, i) =>
-		t.addEventListener('click', () => {
-			set(false);
-			go(i);
-		})
-	);
-	f.find('back').addEventListener('click', () => (set(false), go(at - 1)));
-	f.find('next').addEventListener('click', () => (set(false), go(at + 1)));
-	play.addEventListener('click', () => set(!playing));
+	const pick = (i: number) => {
+		tour = false;
+		run(true);
+		go(i);
+	};
+	tabs.forEach((t, i) => t.addEventListener('click', () => pick(i)));
+	f.find('back').addEventListener('click', () => pick(at - 1));
+	f.find('next').addEventListener('click', () => pick(at + 1));
+	play.addEventListener('click', () => {
+		tour = !moving;
+		run(!moving);
+	});
 	f.find<HTMLInputElement>('hard').addEventListener('change', (e) => {
 		hard = (e.target as HTMLInputElement).checked;
 		scene.hard(hard);
-		set(false);
-		go(2);
+		pick(2);
 	});
-	set(playing);
 	go(0);
 }
 

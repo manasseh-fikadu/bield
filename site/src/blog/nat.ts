@@ -47,6 +47,7 @@ export function nat(canvas: HTMLCanvasElement, done: () => void) {
 	let step: Step = 'relay';
 	let hard = false;
 	let lineUp = 0;
+	let frozen = false;
 
 	const layout = (w: number) => {
 		if (w < 700) {
@@ -129,6 +130,9 @@ export function nat(canvas: HTMLCanvasElement, done: () => void) {
 	const redraw = show(canvas, {
 		height: (w) => (w < 700 ? 516 : 356),
 		step(dt) {
+			if (frozen && !still.matches) {
+				return;
+			}
 			clock += dt;
 			t += dt;
 			if (t > LENGTH[step]) {
@@ -290,6 +294,9 @@ export function nat(canvas: HTMLCanvasElement, done: () => void) {
 			step = s;
 			t = 0;
 			redraw();
+		},
+		freeze(on2: boolean) {
+			frozen = on2;
 		},
 		hard(on2: boolean) {
 			hard = on2;
