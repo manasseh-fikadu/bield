@@ -22,6 +22,8 @@ import type {
 	DesktopRDP,
 	DesktopRemove,
 	DesktopStop,
+	DesktopVideoInstall,
+	DesktopVideoRemove,
 	DesktopVNC,
 	DesktopVNCRemove,
 	DesktopWindowsOpen,
@@ -395,6 +397,19 @@ export function setDesktop(id: string, enabled: boolean): Promise<SetDesktop> {
  */
 export function installDesktop(id: string): Promise<DesktopInstall> {
 	return mutate('POST', desktopPath(id, '/install'));
+}
+
+/**
+ * Has a device download bield-desktop, so its desktop comes as video. An
+ * install that fails is still an answer, with ok false. Admins only.
+ */
+export function installDesktopVideo(id: string): Promise<DesktopVideoInstall> {
+	return mutate('POST', desktopPath(id, '/video'));
+}
+
+/** Deletes bield-desktop from a device, so its desktop comes through VNC again. Admins only. */
+export function removeDesktopVideo(id: string): Promise<DesktopVideoRemove> {
+	return mutate('DELETE', desktopPath(id, '/video'));
 }
 
 /** Stops a device's virtual desktop, with every program open on it. Admins only. */

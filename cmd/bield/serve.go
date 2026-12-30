@@ -35,6 +35,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/nodeexporter"
 	"github.com/manasseh-fikadu/bield/internal/notify"
 	"github.com/manasseh-fikadu/bield/internal/oidc"
+	"github.com/manasseh-fikadu/bield/internal/relay"
 	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
@@ -341,10 +342,19 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	var (
 		editors  *editor.Manager
 		desktops *desktop.Manager
+		videos   *relay.Relay
 		guacd    *desktop.Guacd
 	)
 	if world == nil {
 		desktops = desktop.NewManager(desktop.SSH(remote), logger)
+		if cfg.DesktopRelease != "" {
+			r, err := desktop.ReadVideoRelease(cfg.DesktopRelease)
+			if err != nil {
+				return quit(fmt.Errorf("read the builds of bield-desktop: %w", err))
+			}
+			desktops.UseVideo(r)
+		}
+		videos = relay.New(node.ListenPacket)
 		if cfg.Guacd != "" {
 			guacd = &desktop.Guacd{Addr: cfg.Guacd, Dial: node.Dial, Log: logger}
 		}
@@ -558,7 +568,9 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 		Systemd:  units,
 		Editors:  editors,
 		Desktops: desktops,
-		Guacd:    guacd,
+		// It only listens while a desktop that comes as video is open.
+		DesktopRelay: videos,
+		Guacd:        guacd,
 		// config.Parse has checked it.
 		Tailscale: api.TailscaleMode(cfg.Tailscale),
 		Demo:      world != nil,

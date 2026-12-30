@@ -2220,7 +2220,8 @@ const (
 	// opened, closed or stopped on a device.
 	EventKindEditor EventKind = "editor"
 	// EventKindDesktop is a device's desktop that an admin turned on or off,
-	// installed x11vnc or a virtual desktop for, opened or closed, or a
+	// installed x11vnc, bield-desktop or a virtual desktop for, opened or
+	// closed, or a
 	// virtual desktop an admin started, stopped or removed.
 	EventKindDesktop EventKind = "desktop"
 	// EventKindProcess is a service an admin stopped or restarted, or a
@@ -3618,7 +3619,8 @@ type EditorOpen struct {
 // SSH for each session, on the desktop someone is logged in to, or wayvnc on
 // a wlroots Wayland desktop, or with no one logged in, it runs a virtual
 // desktop, and on a Mac it connects to Screen Sharing over SSH. The browser
-// speaks VNC to those through GET /api/devices/{id}/desktop/connect, and
+// speaks VNC to those through GET /api/devices/{id}/desktop/connect, or gets
+// an X11 or virtual desktop as video if Video says so, and
 // signs in to a Mac with an account's name and password. GNOME and KDE on
 // Wayland have their own RDP servers, which the browser speaks RDP to
 // through POST and then GET /api/devices/{id}/desktop/rdp.
@@ -3654,6 +3656,9 @@ type DeviceDesktop struct {
 	CanInstall bool   `json:"canInstall"`
 	// Virtual is the virtual desktop, while the Session is virtual.
 	Virtual *VirtualDesktop `json:"virtual,omitempty"`
+	// Video says the desktop can come as video, which is faster than VNC, or
+	// could with bield-desktop on the device.
+	Video *DesktopVideo `json:"video,omitempty"`
 	// VNC says an admin gave Bield the password of a Windows machine's VNC
 	// server, so its desktop opens through VNC, over SSH, rather than
 	// Remote Desktop. Bield never sends the password.
@@ -3787,6 +3792,48 @@ type DesktopInstall struct {
 	Manual  bool   `json:"manual"`
 	// Output is the end of what the package manager printed.
 	Output string `json:"output,omitempty"`
+}
+
+// DesktopVideo says whether an X11 or virtual desktop comes as H.264 video
+// over WebRTC, straight from the device to the browser when they reach each
+// other over UDP, and through Bield otherwise. The browser sets it up through
+// the WebSocket at GET /api/devices/{id}/desktop/video.
+type DesktopVideo struct {
+	State DesktopVideoState `json:"state"`
+	// Installed is the version of bield-desktop on the device, and Version
+	// the one this Bield speaks to and installs.
+	Installed string `json:"installed,omitempty"`
+	Version   string `json:"version"`
+}
+
+// DesktopVideoState says what the video of a desktop needs.
+type DesktopVideoState string
+
+// The states of a DesktopVideo.
+const (
+	DesktopVideoStateNotInstalled DesktopVideoState = "not-installed"
+	// DesktopVideoStateOutdated means the device has another version of
+	// bield-desktop than this Bield speaks to.
+	DesktopVideoStateOutdated DesktopVideoState = "outdated"
+	DesktopVideoStateReady    DesktopVideoState = "ready"
+)
+
+// DesktopVideoInstall is the response to POST /api/devices/{id}/desktop/video,
+// which has the device download bield-desktop from Bield's releases on GitHub
+// into the home of the user Bield logs in as. An install that fails is still a
+// 200, with OK false.
+type DesktopVideoInstall struct {
+	OK      bool   `json:"ok"`
+	Version string `json:"version"`
+	// Output is the end of what the install printed.
+	Output string `json:"output,omitempty"`
+}
+
+// DesktopVideoRemove is the response to DELETE
+// /api/devices/{id}/desktop/video, which deletes bield-desktop from the
+// device. Removed says it was there.
+type DesktopVideoRemove struct {
+	Removed bool `json:"removed"`
 }
 
 // DesktopStop is the response to POST /api/devices/{id}/desktop/stop,

@@ -127,6 +127,10 @@ type Config struct {
 	// through, or "" for none. It has to run on Bield's machine, since it
 	// connects to Remote Desktop through Bield on 127.0.0.1.
 	Guacd string
+	// DesktopRelease is a file like internal/desktop/release.json, with the
+	// builds of bield-desktop to install on machines instead of the ones on
+	// GitHub, or "" for those.
+	DesktopRelease string
 	// DemoListen is the local TCP address the demo is served on.
 	DemoListen string
 	// DemoDevices is how many devices the demo's tailnet has, Bield's own
@@ -184,6 +188,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"`range` of ports, such as 4710-4799, to serve each device's VS Code on, one port each (env BIELD_EDITOR_PORTS)")
 	fs.StringVar(&cfg.Guacd, "guacd", envOr(getenv, "BIELD_GUACD", ""),
 		"`address` of guacd on this machine, such as 127.0.0.1:4822, to open Windows machines' desktops through (env BIELD_GUACD)")
+	fs.StringVar(&cfg.DesktopRelease, "desktop-release", envOr(getenv, "BIELD_DESKTOP_RELEASE", ""),
+		"`path` of a file that lists builds of bield-desktop, the program that sends desktops as video, to install instead of the ones on GitHub (env BIELD_DESKTOP_RELEASE)")
 	admins := fs.String("admins", getenv("BIELD_ADMINS"),
 		"comma-separated `logins` on the tailnet to make admins while Bield has none (env BIELD_ADMINS)")
 	demo, demoErr := envBool(getenv, "BIELD_DEMO")

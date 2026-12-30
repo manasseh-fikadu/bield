@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 // The landing page's demo is this app, built to live under a path (site/demo/build.ts).
@@ -22,6 +23,13 @@ export default defineConfig({
 			paths: { base }
 		})
 	],
+	resolve: {
+		// noVNC's package only exports its VNC client. The video view uses its
+		// keyboard and touch gestures without that.
+		alias: {
+			'novnc-input': fileURLToPath(new URL('node_modules/@novnc/novnc/core/input', import.meta.url))
+		}
+	},
 	// `make dev` runs the Go server with --dev-ui, which proxies the web UI to
 	// Vite. Open Bield's tailnet URL, not Vite's, so the API sees requests
 	// arrive over the tailnet as it does in production.

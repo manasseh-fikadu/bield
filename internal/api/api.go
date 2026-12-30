@@ -27,6 +27,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/notify"
 	"github.com/manasseh-fikadu/bield/internal/pricing"
+	"github.com/manasseh-fikadu/bield/internal/relay"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
 	"github.com/manasseh-fikadu/bield/internal/store"
@@ -106,6 +107,10 @@ type Options struct {
 	// Desktops opens the desktops of devices. Without it, the desktop routes
 	// say Bield has none.
 	Desktops *desktop.Manager
+	// DesktopRelay passes a desktop's video on between a browser and a machine
+	// that can't reach each other. Without it, such a desktop comes through
+	// VNC.
+	DesktopRelay *relay.Relay
 	// Guacd opens the desktops of Windows machines. Without it, they say
 	// Bield needs guacd.
 	Guacd *desktop.Guacd
@@ -266,6 +271,9 @@ func (h *handler) routes(rt *router) {
 	rt.write("POST /api/devices/{id}/desktop/install", h.installDesktop)
 	rt.write("POST /api/devices/{id}/desktop/stop", h.stopDesktop)
 	rt.write("DELETE /api/devices/{id}/desktop/virtual", h.removeVirtual)
+	rt.write("POST /api/devices/{id}/desktop/video", h.installDesktopVideo)
+	rt.write("DELETE /api/devices/{id}/desktop/video", h.removeDesktopVideo)
+	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/video", h.connectDesktopVideo)
 	rt.write("PUT /api/devices/{id}/desktop/vnc", h.setDesktopVNC)
 	rt.write("DELETE /api/devices/{id}/desktop/vnc", h.removeDesktopVNC)
 	rt.forAdminsInPerson("GET /api/devices/{id}/desktop/connect", h.connectDesktop)

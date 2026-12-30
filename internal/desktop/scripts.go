@@ -130,13 +130,14 @@ grd_status() {
 // its shell a session of its own, and so whatever starts from the terminal.
 //
 //nolint:dupword // sh ends nested ifs with fi and fi.
-const statusScript = prelude + `echo "system=$(uname -s)"
+const statusScript = prelude + videoFolder + `echo "system=$(uname -s)"
 echo "user=$me"
 if [ "$(uname -s)" = Darwin ]; then
 	echo "owner=$(stat -f %Su /dev/console 2>/dev/null)"
 	if screen_sharing; then echo "screensharing=1"; fi
 	exit 0
 fi
+echo "machine=$(uname -m)"
 find_desktop
 echo "type=$stype"
 echo "display=$sdisplay"
@@ -151,6 +152,12 @@ if [ "$stype" = wayland ] && [ "$sowner" = "$me" ]; then
 	fi
 fi
 if command -v x11vnc >/dev/null 2>&1; then echo "x11vnc=1"; fi
+for f in "$videos"/[0-9]*/bield-desktop; do
+	if [ -x "$f" ]; then
+		f=${f%/*}
+		echo "video=${f##*/}"
+	fi
+done
 for t in Xvnc xauth icewm xterm wayvnc krdpserver grdctl openssl; do
 	if command -v "$t" >/dev/null 2>&1; then echo "has=$t"; fi
 done
@@ -191,6 +198,33 @@ if [ "$uid" = 0 ]; then
 elif command -v sudo >/dev/null 2>&1 && sudo -n true </dev/null >/dev/null 2>&1; then
 	echo "sudo=1"
 fi
+`
+
+// findXauthority defines find_xauthority, which sets d to the X display of
+// the desktop find_desktop found, and xa to the file that lets programs onto
+// it: XAUTHORITY in the environment of a process of the desktop's user, or
+// else ~/.Xauthority, or "" for neither.
+//
+//nolint:dupword // sh ends nested ifs with fi and fi.
+const findXauthority = `find_xauthority() {
+	d=$sdisplay xa=''
+	for pid in $(ps -o pid= -u "$sowner" 2>/dev/null); do
+		found=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk -v want="$d" '
+			/^DISPLAY=/ { disp = substr($0, 9) }
+			/^XAUTHORITY=/ { auth = substr($0, 12) }
+			END { if (disp != "" && auth != "" && (want == "" || disp == want)) { print disp; print auth } }')
+		if [ -n "$found" ]; then
+			d=$(echo "$found" | head -n 1) xa=$(echo "$found" | tail -n 1)
+			[ -r "$xa" ] && break
+			xa=''
+		fi
+	done
+	if [ -z "$xa" ]; then
+		home=$HOME
+		if [ "$sowner" != "$me" ]; then home=$(getent passwd "$sowner" 2>/dev/null | cut -d: -f6); fi
+		if [ -r "$home/.Xauthority" ]; then xa=$home/.Xauthority; fi
+	fi
+}
 `
 
 // The exit codes of startScript, for what stops it before x11vnc or Xvnc
@@ -242,10 +276,9 @@ const (
 // x11vnc can't speak on the session's own output instead (-inetd), because
 // sshd gives a command pipes, and x11vnc drops a client that isn't on a
 // socket. -rfbport 0 alone still listens on IPv6 port 5900, hence
-// -rfbportv6 0. -ncache 0 keeps the screen its own size. x11vnc finds the
-// display's XAUTHORITY in the environment of a process of the desktop's user,
-// or else in ~/.Xauthority, and without one it connects as the display's own
-// user may, as to an Xvfb.
+// -rfbportv6 0. -ncache 0 keeps the screen its own size. Without an
+// XAUTHORITY (see findXauthority), x11vnc connects as the display's own user
+// may, as to an Xvfb.
 //
 // With a width and a height as its arguments, it scales the screen down to
 // fit in them. x11vnc's -scale WxH would stretch it to that shape, so the
@@ -253,9 +286,7 @@ const (
 // -scale a fraction. It doesn't scale for less than a tenth, which isn't
 // worth the blurring, nor below a quarter, where text can't be read even
 // zoomed in, and without one of those tools it sends the screen as it is.
-//
-//nolint:dupword // sh ends nested ifs with fi and fi.
-const startScript = prelude + startVirtual + startWayland + `if [ "$(uname -s)" = Darwin ]; then
+const startScript = prelude + startVirtual + startWayland + findXauthority + `if [ "$(uname -s)" = Darwin ]; then
 	screen_sharing || exit 9
 	echo "screensharing=1"
 	exit 0
@@ -270,24 +301,8 @@ if [ "$sowner" != "$me" ] && [ "$uid" != 0 ]; then
 	exit 6
 fi
 command -v x11vnc >/dev/null 2>&1 || exit 4
-d=$sdisplay xa=''
-for pid in $(ps -o pid= -u "$sowner" 2>/dev/null); do
-	found=$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | awk -v want="$d" '
-		/^DISPLAY=/ { disp = substr($0, 9) }
-		/^XAUTHORITY=/ { auth = substr($0, 12) }
-		END { if (disp != "" && auth != "" && (want == "" || disp == want)) { print disp; print auth } }')
-	if [ -n "$found" ]; then
-		d=$(echo "$found" | head -n 1) xa=$(echo "$found" | tail -n 1)
-		[ -r "$xa" ] && break
-		xa=''
-	fi
-done
+find_xauthority
 [ -n "$d" ] || exit 5
-if [ -z "$xa" ]; then
-	home=$HOME
-	if [ "$sowner" != "$me" ]; then home=$(getent passwd "$sowner" 2>/dev/null | cut -d: -f6); fi
-	if [ -r "$home/.Xauthority" ]; then xa=$home/.Xauthority; fi
-fi
 xrun() {
 	if [ -n "$xa" ]; then DISPLAY=$d XAUTHORITY=$xa "$@"; else DISPLAY=$d "$@"; fi
 }
@@ -336,6 +351,8 @@ exec sudo -n "$@"
 type Status struct {
 	// System is what uname -s says, such as Linux or Darwin.
 	System string
+	// Machine is what uname -m says, such as x86_64.
+	Machine string
 	// User is who Bield logs in as.
 	User string
 	// Type is the graphical session's type, x11 or wayland, or "" if no one
@@ -345,6 +362,8 @@ type Status struct {
 	Type, Display, Owner string
 	// X11VNC says x11vnc is installed.
 	X11VNC bool
+	// Video is the version of bield-desktop that's installed, or "".
+	Video string
 	// PackageManager is the first of apt-get, dnf, pacman, zypper and apk
 	// the machine has, or "".
 	PackageManager string
@@ -372,6 +391,8 @@ func parseStatus(out []byte) Status {
 		switch key {
 		case "system":
 			st.System = val
+		case "machine":
+			st.Machine = val
 		case "user":
 			st.User = val
 		case "type":
@@ -382,6 +403,8 @@ func parseStatus(out []byte) Status {
 			st.Owner = val
 		case "x11vnc":
 			st.X11VNC = val == "1"
+		case "video":
+			st.Video = val
 		case "pm":
 			st.PackageManager = val
 		case "root":

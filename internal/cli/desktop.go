@@ -56,6 +56,18 @@ func desktopCommands() []*Command {
 				"If it does, this prints the command to run on the device yourself.",
 		},
 		{
+			Name: "desktop video install", Args: "<device>", Min: 1, Max: 1, Admin: true, Run: runDesktopVideoInstall, Wait: 4 * time.Minute,
+			Summary: "install bield-desktop on a Linux device, so its desktop comes as video",
+			What: "Video is faster than VNC, most of all when much of the screen moves or the device is far away. " +
+				"The device downloads bield-desktop from Bield's releases on GitHub into the home of the user Bield logs in as, checks its SHA-256, and needs no root. " +
+				"It only runs while a desktop is open. Run this again after an upgrade of Bield that brings a newer one.",
+		},
+		{
+			Name: "desktop video remove", Args: "<device>", Min: 1, Max: 1, Admin: true, Destructive: true, Run: runDesktopVideoRemove,
+			Summary: "delete bield-desktop from a device, so its desktop comes through VNC again",
+			What:    "A desktop that's open stays open until it closes.",
+		},
+		{
 			Name: "desktop stop", Args: "<device>", Min: 1, Max: 1, Admin: true, Destructive: true, Run: runDesktopStop,
 			Summary: "stop a device's virtual desktop",
 			What: "It closes every program open on it, and the browsers that have it open. " +
@@ -135,6 +147,16 @@ func runDesktop(c *Call) error {
 		}
 		if ds.Server != "" {
 			v.Field("Through", ds.Server+" over "+strings.ToUpper(string(ds.Protocol)))
+		}
+		if vid := ds.Video; vid != nil {
+			switch vid.State {
+			case api.DesktopVideoStateReady:
+				v.Field("Video", v.Paint(good, "ready")+", with bield-desktop "+vid.Installed)
+			case api.DesktopVideoStateOutdated:
+				v.Field("Video", v.Paint(warn, "bield-desktop "+vid.Installed+" is another version than this Bield needs")+v.Paint(dim, " (bield desktop video install "+d.Name+" installs "+vid.Version+")"))
+			case api.DesktopVideoStateNotInstalled:
+				v.Field("Video", v.Paint(dim, "not installed (bield desktop video install "+d.Name+" makes the desktop faster)"))
+			}
 		}
 		if ds.Install != "" {
 			install := ds.Install
@@ -239,6 +261,55 @@ func runDesktopInstall(c *Call) error {
 		err = errors.New("the install failed")
 	}
 	return err
+}
+
+func runDesktopVideoInstall(c *Call) error {
+	d, err := c.device(c.Args[0])
+	if err != nil {
+		return err
+	}
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	c.Notef("Installing bield-desktop on %s…", d.Name)
+	i, err := cl.InstallDesktopVideo(c.Ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	err = c.Print(i, func(v *View) {
+		if i.OK {
+			v.Printf("%s\n", v.Paint(good, "Installed bield-desktop "+i.Version+" on "+d.Name+": its desktop comes as video"))
+		} else if i.Output != "" {
+			v.Line(i.Output)
+		}
+	})
+	if err == nil && !i.OK {
+		err = errors.New("the install failed")
+	}
+	return err
+}
+
+func runDesktopVideoRemove(c *Call) error {
+	d, err := c.device(c.Args[0])
+	if err != nil {
+		return err
+	}
+	cl, err := c.Client()
+	if err != nil {
+		return err
+	}
+	r, err := cl.RemoveDesktopVideo(c.Ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	return c.Print(r, func(v *View) {
+		if r.Removed {
+			v.Line("Removed bield-desktop from " + d.Name + ": its desktop comes through VNC")
+		} else {
+			v.Line("bield-desktop wasn't installed on " + d.Name)
+		}
+	})
 }
 
 func runDesktopStop(c *Call) error {
