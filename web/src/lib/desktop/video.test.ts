@@ -153,11 +153,18 @@ test('moveTo', () => {
 
 test('Wheel scrolls a step at a time', () => {
 	const w = new Wheel();
-	expect(w.turn({ deltaX: 0, deltaY: 120, deltaMode: 0 })).toEqual(click(5));
-	expect(w.turn({ deltaX: 0, deltaY: -30, deltaMode: 0 })).toEqual([]);
-	expect(w.turn({ deltaX: 0, deltaY: -30, deltaMode: 0 })).toEqual(click(4));
-	expect(w.turn({ deltaX: 3, deltaY: 0, deltaMode: 1 })).toEqual(click(7));
-	expect(w.turn({ deltaX: -3, deltaY: 3, deltaMode: 1 })).toEqual([...click(6), ...click(5)]);
+	const turn = (deltaX: number, deltaY: number, deltaMode = 0) =>
+		w.turn({ deltaX, deltaY, deltaMode });
+	expect(turn(0, 120)).toEqual([...click(5), ...click(5)]);
+	// 20 were left of those.
+	expect(turn(0, 30)).toEqual(click(5));
+	expect(turn(0, -30)).toEqual([]);
+	expect(turn(0, -30)).toEqual(click(4));
+	expect(turn(3, 0, 1)).toEqual(click(7));
+	// 10 were left the other way.
+	expect(turn(-3, 4, 1)).toEqual([...click(6), ...click(5)]);
+	expect(turn(0, 5000)).toHaveLength(20);
+	expect(turn(0, 0)).toEqual([]);
 });
 
 test('shownSize', () => {

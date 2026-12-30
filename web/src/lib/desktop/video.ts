@@ -197,6 +197,8 @@ export function moveTo(
 /** How far a wheel turns, in pixels, to scroll one step, and how far a line is. */
 const wheelStep = 50;
 const wheelLine = 19;
+/** The most steps one event scrolls, so that a page doesn't go on after a hard swipe. */
+const wheelMost = 10;
 
 /** Wheel turns a wheel's or touchpad's movement into X's scroll buttons, a click a step. */
 export class Wheel {
@@ -207,17 +209,19 @@ export class Wheel {
 		const unit = e.deltaMode === 0 ? 1 : wheelLine;
 		this.#x += e.deltaX * unit;
 		this.#y += e.deltaY * unit;
-		const out: InputEvent[] = [];
-		if (Math.abs(this.#x) >= wheelStep) {
-			out.push(...click(this.#x < 0 ? buttons.scrollLeft : buttons.scrollRight));
-			this.#x = 0;
-		}
-		if (Math.abs(this.#y) >= wheelStep) {
-			out.push(...click(this.#y < 0 ? buttons.up : buttons.down));
-			this.#y = 0;
-		}
-		return out;
+		const x = Math.trunc(this.#x / wheelStep);
+		const y = Math.trunc(this.#y / wheelStep);
+		this.#x -= x * wheelStep;
+		this.#y -= y * wheelStep;
+		return [
+			...clicks(x < 0 ? buttons.scrollLeft : buttons.scrollRight, x),
+			...clicks(y < 0 ? buttons.up : buttons.down, y)
+		];
 	}
+}
+
+function clicks(button: number, steps: number): InputEvent[] {
+	return Array.from({ length: Math.min(Math.abs(steps), wheelMost) }, () => click(button)).flat();
 }
 
 export function click(button: number): InputEvent[] {
