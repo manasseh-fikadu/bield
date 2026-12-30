@@ -203,9 +203,10 @@ func TestStartVideoScript_virtual(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	m := machine{args: []string{"1.2.3", "1000", "700"}, tools: map[string]string{"icewm": "#!/bin/sh\nexec sleep 60\n", "icewm-session": "#!/bin/sh\nexec sleep 60\n", "xterm": "#!/bin/sh\nexec sleep 60\n"}}
-	// The X sockets are the machine's own, since Xvnc makes one there.
+	// The X sockets are the machine's own, since Xvnc makes one there, but a
+	// server that runs already, such as another test's, isn't its desktop.
 	cmd, home := m.script(t, ctx, startVideoScript)
-	cmd.Args[2] = startVideoScript
+	cmd.Args[2] = strings.ReplaceAll(startVideoScript, "/tmp/.X11-unix/X*", filepath.Join(home, "x11", "X*"))
 	linkTools(t, cmd, "Xvnc", "xauth", "tee", "ln", "hostname", "xkbcomp", "stat", "kill", "readlink", "nohup")
 	installed(t, home, "1.2.3")
 	t.Cleanup(func() {

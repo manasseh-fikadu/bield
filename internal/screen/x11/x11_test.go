@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -21,8 +20,9 @@ import (
 
 const wait = 5 * time.Second
 
-// Two servers that start at once can pick the same display.
-var starting sync.Mutex
+// These tests don't run in parallel: two servers that start at once can pick
+// the same display, and xgb keeps what every connection's extensions are in one
+// map without a lock.
 
 // startServer starts an X server without a monitor, and returns its display.
 // The test is skipped if the machine doesn't have it, except in `make
@@ -36,8 +36,6 @@ func startServer(t *testing.T, name string, args ...string) string {
 		}
 		t.Skipf("this machine has no %s", name)
 	}
-	starting.Lock()
-	defer starting.Unlock()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +87,6 @@ func newApp(t *testing.T, display string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(conn.Close)
 	scr := xproto.Setup(conn).DefaultScreen(conn)
 	a := &app{conn: conn, root: scr.Root, events: make(chan xgb.Event, 1000)}
 	a.window, _ = xproto.NewWindowId(conn)
@@ -116,6 +113,11 @@ func newApp(t *testing.T, display string) *app {
 			}
 		}
 	}()
+	t.Cleanup(func() {
+		conn.Close()
+		for range a.events { //nolint:revive // It ends once the connection did.
+		}
+	})
 	next[xproto.ExposeEvent](t, a)
 	if err := xproto.SetInputFocusChecked(conn, xproto.InputFocusParent, a.window, xproto.TimeCurrentTime).Check(); err != nil {
 		t.Fatal(err)
@@ -203,7 +205,6 @@ func pixel(t *testing.T, s *Screen, p image.Point) uint32 {
 }
 
 func TestScreen(t *testing.T) {
-	t.Parallel()
 	display := xvfb(t)
 	for _, noShm := range []bool{false, true} {
 		t.Run(fmt.Sprintf("noShm=%v", noShm), func(t *testing.T) {
@@ -257,7 +258,6 @@ func TestScreen(t *testing.T) {
 }
 
 func TestScreen_mouse(t *testing.T) {
-	t.Parallel()
 	display := xvfb(t)
 	s, a := open(t, display, false), newApp(t, display)
 	if err := s.Move(image.Pt(140, 90)); err != nil {
@@ -277,7 +277,6 @@ func TestScreen_mouse(t *testing.T) {
 }
 
 func TestScreen_keys(t *testing.T) {
-	t.Parallel()
 	display := xvfb(t)
 	s, a := open(t, display, false), newApp(t, display)
 	press := func(sym uint32) {
@@ -330,7 +329,6 @@ func TestScreen_keys(t *testing.T) {
 }
 
 func TestScreen_layout(t *testing.T) {
-	t.Parallel()
 	if _, err := exec.LookPath("setxkbmap"); err != nil {
 		t.Skip("this machine has no setxkbmap")
 	}
@@ -357,7 +355,6 @@ func TestScreen_layout(t *testing.T) {
 }
 
 func TestScreen_clipboard(t *testing.T) {
-	t.Parallel()
 	display := xvfb(t)
 	s, a := open(t, display, false), newApp(t, display)
 	atom := func(name string) xproto.Atom {
@@ -400,7 +397,6 @@ func TestScreen_clipboard(t *testing.T) {
 }
 
 func TestScreen_resize(t *testing.T) {
-	t.Parallel()
 	display := startServer(t, "Xvnc", "-SecurityTypes", "None", "-rfbport", "-1",
 		"-rfbunixpath", t.TempDir()+"/s", "-geometry", "1024x768", "-depth", "24")
 	s := open(t, display, true)
@@ -421,7 +417,6 @@ func TestScreen_resize(t *testing.T) {
 }
 
 func TestScreen_gone(t *testing.T) {
-	t.Parallel()
 	display := xvfb(t)
 	s, a := open(t, display, false), newApp(t, display)
 	waitChanged(t, s)
@@ -437,14 +432,12 @@ func TestScreen_gone(t *testing.T) {
 }
 
 func TestOpen_none(t *testing.T) {
-	t.Parallel()
 	if _, err := Open(":987", false); err == nil {
 		t.Error("Open opened a display that isn't there")
 	}
 }
 
 func TestSocketPath(t *testing.T) {
-	t.Parallel()
 	for display, want := range map[string]string{
 		":0": "/tmp/.X11-unix/X0", ":10.0": "/tmp/.X11-unix/X10", "unix:1": "/tmp/.X11-unix/X1",
 		"host:0": "", "": "", ":x": "",
