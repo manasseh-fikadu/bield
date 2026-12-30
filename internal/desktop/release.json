@@ -1,4 +1,17 @@
 {
- "version": "",
- "assets": []
+ "version": "1.0.0",
+ "assets": [
+  {
+   "arch": "amd64",
+   "url": "https://github.com/manasseh-fikadu/bield/releases/download/desktop-v1.0.0/bield-desktop-1.0.0-linux-amd64.tar.gz",
+   "sha256": "ed79f13be11891affad95e19e9cb9370c9b6b15d5843c001c5b3e3a82ac8aed4",
+   "size": 5186558
+  },
+  {
+   "arch": "arm64",
+   "url": "https://github.com/manasseh-fikadu/bield/releases/download/desktop-v1.0.0/bield-desktop-1.0.0-linux-arm64.tar.gz",
+   "sha256": "090cf9e684d040e947dc3b205aaea14c3782bc11cd2e89886c86e62fd25c4d63",
+   "size": 4638998
+  }
+ ]
 }
