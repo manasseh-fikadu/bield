@@ -13,6 +13,8 @@ Environment variables and flags are a separate thing. They set up how Bield star
 | Sites that can show the map | none | The sites, such as a Home Assistant dashboard, that can show [the network map in a frame](pages.md#the-map-in-another-dashboard). One address per line, up to 20, each with a scheme, a host and maybe a port, such as `http://homeassistant.local:8123`, and no path, wildcard or IPv6 address. Only a person can change it, not a token. |
 | Check for new releases | on | Bield asks GitHub every 6 hours which release is the latest, and shows admins a banner when there's a newer one, with what changed and how to install it. **Check for updates**, under the switch, looks right away. See [Upgrading from Bield](upgrading.md#from-bield). The request says nothing about your tailnet. |
 
+The **Bield Cloud** card on this tab links Bield to [Bield Cloud](cloud.md), an optional add-on that tells you when Bield itself goes down, and unlinks it. It's off until you link it.
+
 The **First-run setup** card on this tab reopens [the setup](pages.md#first-run-setup).
 
 ## Alerts

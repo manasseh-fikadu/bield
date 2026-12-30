@@ -40,6 +40,7 @@ By default, people sign in with their Tailscale or NetBird identity. To use a lo
 | [The command line](cli.md) | `bield devices`, `bield alerts ack` and the rest, for people, scripts and AI agents |
 | [MCP server](mcp.md) | `bield mcp`: typed tools for Claude Code, Codex and Cursor, read-only by default |
 | [Notifications](notifications.md) | ntfy, Pushover, Telegram, email, Discord, Slack and webhooks, and when they fire |
+| [Bield Cloud](cloud.md) | The optional add-on that tells you when Bield itself goes down: linking, unlinking and exactly what is sent |
 | [Settings](settings.md) | Every setting on the Settings page, with defaults and limits |
 
 ## Run it
