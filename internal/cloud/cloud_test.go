@@ -228,6 +228,16 @@ func TestLink(t *testing.T) {
 	})
 }
 
+func TestLink_pasted(t *testing.T) {
+	t.Parallel()
+	for _, pasted := range []string{"bield cloud link " + goodCode, " $ sudo bield cloud link  " + goodCode + "\n"} {
+		l := newLink(t, newCloud(t), &memory{}, nil)
+		if s, err := l.Link(t.Context(), pasted, "alice@example.com"); err != nil || !s.Linked {
+			t.Errorf("Link(%q) = %+v, %v, want it linked", pasted, s, err)
+		}
+	}
+}
+
 func TestLink_refused(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
