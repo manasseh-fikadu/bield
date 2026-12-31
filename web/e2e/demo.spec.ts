@@ -5,6 +5,10 @@ import { expect, test, type Page } from '@playwright/test';
 // What every page says when it can't load its data.
 const loadError = /Couldn't load|Can't reach Bield/;
 
+// The app opens its stream again whenever a faked one ends, so a test can end while its route is
+// still loading a snapshot, and Playwright counts that as a failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 /** The text, where it's shown: some pages have a list for phones and a table for wider screens. */
 function shown(page: Page, text: string | RegExp, exact = false) {
 	return page.getByText(text, { exact }).locator('visible=true').first();
