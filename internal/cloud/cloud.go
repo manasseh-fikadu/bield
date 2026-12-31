@@ -195,6 +195,10 @@ func (l *Link) Link(ctx context.Context, code, by string) (Status, error) {
 		HeartbeatURL string `json:"heartbeat_url"`
 		EverySeconds int    `json:"heartbeat_seconds"`
 	}
+	// Bield Cloud shows the code in a command, and people paste all of it.
+	if _, after, ok := strings.Cut(code, "cloud link "); ok {
+		code = after
+	}
 	in := map[string]string{"code": strings.TrimSpace(code), "version": l.opts.Version}
 	if err := l.post(ctx, l.opts.URL+"/api/hub/v1/link", "", in, &answer); err != nil {
 		if e, ok := errors.AsType[*answerError](err); ok {

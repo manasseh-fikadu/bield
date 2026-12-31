@@ -145,7 +145,7 @@
 					bind:value={code}
 					placeholder="ABCDE-FGHJK"
 					class="font-mono"
-					maxlength={20}
+					maxlength={200}
 					autocomplete="off"
 					autocapitalize="characters"
 					spellcheck={false}
