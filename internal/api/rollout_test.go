@@ -14,6 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/manasseh-fikadu/bield/agent"
 	"github.com/manasseh-fikadu/bield/internal/agents"
 	"github.com/manasseh-fikadu/bield/internal/api"
@@ -94,15 +96,26 @@ func (f *fleetEnv) online(t *testing.T, off ...string) {
 	}
 }
 
-// have gives machines an enrolled agent that reports version, and SSH access.
+// have gives machines an enrolled agent that reports version, and SSH access
+// with their host key pinned.
 func (f *fleetEnv) have(t *testing.T, version string, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
 		if _, err := f.opts.SSH.SetUp(t.Context(), id, "alice", 22, alice); err != nil {
 			t.Fatal(err)
 		}
+		// The manager pins a key with its mutex held. If SQLite is busy then,
+		// it sleeps, and synctest's clock stands still while another login
+		// waits for the mutex, so the test would hang.
+		key := strings.TrimSpace(string(gossh.MarshalAuthorizedKey(f.servers[id].HostKey())))
+		if _, err := f.st.PinHostKey(t.Context(), id, key, time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		enrolled(t, f.st, id)
 		f.beat(t, id, version, "")
+	}
+	if err := f.opts.SSH.Load(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 
