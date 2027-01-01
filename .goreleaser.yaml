@@ -101,28 +101,24 @@ release:
     {{- else }}
     Bield is a self-hosted control plane for the machines on your tailnet. It's one binary, or one container, that joins your Tailscale, Headscale or NetBird network and shows every machine in one place: its health and history, its alerts and its containers. Admins can open a terminal, browse files and restart containers from the same page. Your network is the login, or you can use OpenID Connect. The [README](https://github.com/manasseh-fikadu/bield#readme) says what it does.
 
-    This release makes desktops on Linux much faster, and lets Bield read metrics from node_exporter.
+    This release lets you link Bield to Bield Cloud, an optional add-on that tells you when Bield itself goes down. A Bield on your own machine can't do that: when the machine loses power or its connection, so does Bield.
 
-    - **Faster desktops on Linux**, with X11 or a virtual desktop. The screen comes as video, straight from the machine to your browser, or through Bield when they can't reach each other. On a laptop with a 3000×2000 screen and a round trip of 200 to 700 ms, a key press took 0.33 seconds to show instead of 1, and scrolling text moved at 18 pictures a second instead of 1. Press **Make it faster** on a machine's **Desktop** card. VNC stays for the rest. See [Faster: video](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/desktop.md#faster-video).
-    - **node_exporter**: Bield can read a machine's CPU, memory, disks, network, load and uptime from the Prometheus node_exporter it already runs, without the agent. It's off until an admin sets the port. Thanks to @wubeZ. See [Metrics from node_exporter](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/node-exporter.md).
-    - **Containers by name** instead of their short ID in what's running on a machine, if Bield can read its Docker, and user services with their description. Thanks to @adamshidler-byte for the idea.
-    - **Half the space** for the history of metrics and round-trip times in Bield's database.
-    - **Closing a desktop** no longer leaves x11vnc running on the machine, where it could keep a CPU core busy.
+    - **Link it** in **Settings**, **General**, or with `bield cloud link <code>`. Only admins can. `bield cloud status` and the card in Settings say when the last heartbeat got there, or why it didn't. See [Bield Cloud](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/cloud.md).
+    - **Nothing is sent until you link it.** After that, Bield sends its version and the time every 2 minutes, and nothing about your tailnet. Bield only connects out, so you open no port. Unlinking stops it.
+    - **Cloud Free** emails you about one Bield, and costs nothing. The [pricing page](https://bield.tinkerloft.app/pricing/) has the rest.
 
-    Bield converts the history in its database when it starts, and is down while it does. That takes seconds for most people, and a minute or two with hundreds of machines and months of history. It needs free disk space for a while: more than twice the size of the database in the biggest test. If you come from 0.14.0, you can [go back](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#going-back) in Settings or with `bield rollback`.
+    Bield stays free and open source, and nothing in it needs Bield Cloud.
 
-    The agent is unchanged, so your machines need no update. If your tailnet has a strict policy, video needs UDP port 4709 of Bield, and 4720 to 4739 of the machines.
+    The database and the agent are unchanged, so your machines need no update. If you come from 0.14.1, you can [go back](https://github.com/manasseh-fikadu/bield/blob/v{{ .Version }}/docs/upgrading.md#going-back) in Settings or with `bield rollback`.
 
     Bield can open a shell, and stop what runs, on every machine you give it SSH access to. Read the [security model](https://github.com/manasseh-fikadu/bield/blob/main/SECURITY.md) before you put it on a tailnet you care about.
 
     ### What has been run
 
-    - A desktop as video on a Surface Book 2 with GNOME on X11, over a real tailnet, next to the same desktop through VNC.
-    - Video in containers with Chromium and a real X server: installing it, typing, the clipboard, the mouse, resizing and reconnecting, both straight from the machine and through Bield, and going back to VNC with UDP blocked.
-    - The database conversion on copies of databases with up to 200 machines and 90 days of history, where every stored row and every answer was the same as before, and on a copy of real history, where only two repeated samples weren't kept. It was also killed halfway and run on a full disk, and the next start finished the job.
-    - Metrics from a real node_exporter on Linux in Docker, and from 1.13.1 on macOS.
-    - Container names and service descriptions on a Debian machine.
-    - Closing a desktop with a hung x11vnc 0.9.16 in an Ubuntu 22.04 container.
+    - A Bield on a real tailnet, linked to Bield Cloud for a day on the second release candidate, with no false alarms.
+    - Stopping a linked Bield and starting it again, with an email each time.
+    - Linking from Settings and from the command line, a wrong code, and unlinking.
+    - Stopping the server that takes the heartbeats, where `bield cloud status` said why they didn't get through.
     - Go tests with `-race`, the web unit tests, `svelte-check`, lint, and the CI checks, which include the demo smoke test in Chromium on desktop and phone and a release build that starts the image.
 
     If something doesn't work, [open an issue](https://github.com/manasseh-fikadu/bield/issues/new/choose).
