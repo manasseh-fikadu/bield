@@ -6,7 +6,7 @@
 		<title>Pricing · Bield</title>
 		<meta
 			name="description"
-			content="Bield is free. Bield Cloud adds paid plans for what a hub can’t do for itself: watching it from outside, alerts by text and call, status pages and AI spend across a team."
+			content="Bield is free and open source, and always will be. Bield Cloud is optional add-ons for what a hub can’t do for itself, such as telling you when the hub goes down."
 		/>
 		<link rel="icon" href="/favicon.svg" />
 		<link rel="canonical" href="@site/pricing/" />
@@ -15,7 +15,7 @@
 		<meta property="og:title" content="Pricing · Bield" />
 		<meta
 			property="og:description"
-			content="Bield is free. Bield Cloud adds paid plans for what a hub can’t do for itself: watching it from outside, alerts by text and call, status pages and AI spend across a team."
+			content="Bield is free and open source, and always will be. Bield Cloud is optional add-ons for what a hub can’t do for itself, such as telling you when the hub goes down."
 		/>
 		<meta property="og:url" content="@site/pricing/" />
 		<meta property="og:image" content="@site/social.png" />
@@ -77,17 +77,17 @@
 						Pricing
 					</h1>
 					<p class="text-[17px] leading-6.75 text-fg-muted">
-						Bield is free, and nothing it does today will move behind a payment. Bield Cloud adds
-						paid plans for what a hub inside your tailnet can’t do for itself. They aren’t for sale
-						yet. Prices come once the waitlist tells us what’s fair.
+						Bield is free and open source, and always will be. You run it yourself, and it works in
+						full without anything from us. Bield Cloud is a few optional add-ons, for what a hub
+						inside your tailnet can’t do for itself.
 					</p>
 				</div>
 
-				<div class="grid gap-4 lg:grid-cols-3">
-					<section
-						class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
-						aria-labelledby="plan-bield"
-					>
+				<section
+					class="flex flex-col gap-6 rounded-[10px] border border-track bg-raised p-6 lg:flex-row lg:gap-16 lg:p-8"
+					aria-labelledby="plan-bield"
+				>
+					<div class="flex flex-col gap-6 lg:w-90 lg:shrink-0">
 						<div class="flex flex-col gap-2">
 							<h2
 								id="plan-bield"
@@ -96,123 +96,194 @@
 								Bield
 							</h2>
 							<p class="text-[15px] leading-6 text-fg-muted">
-								The hub you run yourself, under the AGPL. No account, no limits.
+								The hub you run yourself. It’s open source under the AGPL, with no account and no
+								limits.
 							</p>
 						</div>
-						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg">Free</p>
-						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
-							<li class="border-t border-line py-2.75">
-								Every machine, with up to 90 days of history
-							</li>
-							<li class="border-t border-line py-2.75">
-								Alerts to ntfy, Pushover, Telegram, email, Discord, Slack and webhooks
-							</li>
-							<li class="border-t border-line py-2.75">Docker, terminals, files and desktops</li>
-							<li class="border-t border-line py-2.75">A command line and an MCP server</li>
-							<li class="border-t border-line py-2.75">Your tailnet is the login</li>
-						</ul>
+						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg">
+							Free, always
+						</p>
+						<div class="mt-auto flex flex-wrap gap-2.5 max-lg:hidden">
+							<a
+								href="../#install"
+								class="flex h-10 press items-center justify-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85"
+								>Install Bield</a
+							><a
+								href="https://github.com/manasseh-fikadu/bield"
+								class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
+								>View the source</a
+							>
+						</div>
+					</div>
+					<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+						<li class="border-t border-line py-2.75">
+							Every machine, with up to 90 days of history
+						</li>
+						<li class="border-t border-line py-2.75">
+							Alerts to ntfy, Pushover, Telegram, email, Discord, Slack and webhooks
+						</li>
+						<li class="border-t border-line py-2.75">Docker, terminals, files and desktops</li>
+						<li class="border-t border-line py-2.75">AI usage and local models</li>
+						<li class="border-t border-line py-2.75">A command line and an MCP server</li>
+						<li class="border-t border-line py-2.75">
+							Your tailnet is the login, or your own OpenID Connect provider
+						</li>
+					</ul>
+					<div class="flex flex-wrap gap-2.5 lg:hidden">
 						<a
 							href="../#install"
-							class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
-							>Install Bield</a
-						>
-					</section>
-
-					<section
-						class="flex flex-col gap-6 rounded-[10px] border border-line-strong bg-raised p-6"
-						aria-labelledby="plan-watch"
-					>
-						<div class="flex flex-col gap-2">
-							<h2
-								id="plan-watch"
-								class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
-							>
-								Watch
-							</h2>
-							<p class="text-[15px] leading-6 text-fg-muted">
-								For when the thing that should tell you something’s wrong is what went wrong.
-							</p>
-						</div>
-						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg-faint">
-							Price to come
-						</p>
-						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
-							<li class="border-t border-line py-2.75">An alert when your hub stops checking in</li>
-							<li class="border-t border-line py-2.75">
-								Website, port and DNS checks from three or more regions, every minute
-							</li>
-							<li class="border-t border-line py-2.75">Alerts by email, text and phone call</li>
-							<li class="border-t border-line py-2.75">
-								Escalation to the next person when nobody answers
-							</li>
-							<li class="border-t border-line py-2.75">
-								A public status page on your own domain, with 90 days of uptime
-							</li>
-						</ul>
-						<a
-							href="../#cloud"
 							class="flex h-10 press items-center justify-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85"
-							>Join the waitlist</a
-						>
-					</section>
-
-					<section
-						class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
-						aria-labelledby="plan-team"
-					>
-						<div class="flex flex-col gap-2">
-							<h2
-								id="plan-team"
-								class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
-							>
-								Team
-							</h2>
-							<p class="text-[15px] leading-6 text-fg-muted">
-								Everything in Watch for up to three hubs, and what your team spends on AI.
-							</p>
-						</div>
-						<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg-faint">
-							Price to come
-						</p>
-						<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
-							<li class="border-t border-line py-2.75">
-								AI coding spend by person, project and tool, across hubs
-							</li>
-							<li class="border-t border-line py-2.75">Monthly budgets, with alerts</li>
-							<li class="border-t border-line py-2.75">A monthly report and CSV export</li>
-							<li class="border-t border-line py-2.75">The activity log, kept for a year</li>
-							<li class="border-t border-line py-2.75">Single sign-on, when your team needs it</li>
-						</ul>
-						<a
-							href="../#cloud"
+							>Install Bield</a
+						><a
+							href="https://github.com/manasseh-fikadu/bield"
 							class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
-							>Join the waitlist</a
+							>View the source</a
 						>
-					</section>
-				</div>
+					</div>
+				</section>
 
-				<section
-					class="flex flex-col gap-3 rounded-[10px] border border-line px-6 py-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
-					aria-labelledby="plan-agent"
-				>
-					<div class="flex flex-col gap-1.5">
-						<h2 id="plan-agent" class="text-[17px] leading-6 font-medium text-fg">
-							An agent for your machines
-							<span
-								class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
-								>Later</span
-							>
+				<section class="flex flex-col gap-8" aria-labelledby="cloud">
+					<div class="flex max-w-180 flex-col gap-4">
+						<h2
+							id="cloud"
+							class="text-[32px] leading-9 font-medium tracking-[-0.035em] text-fg xl:text-[44px] xl:leading-12"
+						>
+							Optional add-ons
 						</h2>
-						<p class="text-[15px] leading-6 text-fg-muted">
-							Works on any machine in your tailnet through Bield’s remote desktops. It asks before
-							it acts, records every session, and can start when an alert fires.
+						<p class="text-[17px] leading-6.75 text-fg-muted">
+							Bield Cloud watches your hub from outside your tailnet. Bield never needs it. Start
+							with Cloud Free, or try Watch free for 30 days without a card.
 						</p>
 					</div>
-					<a
-						href="../#cloud"
-						class="shrink-0 text-[14px] leading-5 text-fg underline decoration-track underline-offset-2 transition-colors hover:decoration-fg"
-						>Tell us you’d use it</a
-					>
+					<div class="grid gap-4 lg:grid-cols-2">
+						<section
+							class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
+							aria-labelledby="plan-cloud-free"
+						>
+							<div class="flex flex-col gap-2">
+								<h3
+									id="plan-cloud-free"
+									class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
+								>
+									Cloud Free
+								</h3>
+								<p class="text-[15px] leading-6 text-fg-muted">
+									Tells you when your hub goes down, which it can’t do itself.
+								</p>
+							</div>
+							<div class="flex flex-col gap-1">
+								<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg">Free</p>
+								<p class="text-[14px] leading-5.5 text-fg-faint">For one hub</p>
+							</div>
+							<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+								<li class="border-t border-line py-2.75">
+									An email when your hub hasn’t checked in for 15 minutes
+								</li>
+								<li class="border-t border-line py-2.75">Another when it’s back</li>
+								<li class="border-t border-line py-2.75">No card</li>
+							</ul>
+							<a
+								href="https://bield-cloud.tinkerloft.app"
+								class="flex h-10 press items-center justify-center rounded-[8px] border border-line-strong px-4 text-[14px] leading-5 text-fg hover:border-track hover:bg-hover"
+								>Start with Cloud Free</a
+							>
+						</section>
+						<section
+							class="flex flex-col gap-6 rounded-[10px] border border-line bg-sheet p-6"
+							aria-labelledby="plan-watch"
+						>
+							<div class="flex flex-col gap-2">
+								<h3
+									id="plan-watch"
+									class="text-[22px] leading-7 font-medium tracking-[-0.02em] text-fg"
+								>
+									Watch
+								</h3>
+								<p class="text-[15px] leading-6 text-fg-muted">
+									Tells you sooner, and checks your sites from outside too.
+								</p>
+							</div>
+							<div class="flex flex-col gap-1">
+								<p class="text-[28px] leading-9 font-medium tracking-[-0.025em] text-fg">
+									$9
+									<span class="text-[15px] leading-6 font-normal tracking-normal text-fg-muted"
+										>per hub a month</span
+									>
+								</p>
+								<p class="text-[14px] leading-5.5 text-fg-faint">
+									Or $90 a year. Sales tax or VAT is added where it applies.
+								</p>
+							</div>
+							<ul class="flex flex-1 flex-col text-[15px] leading-6 text-fg">
+								<li class="border-t border-line py-2.75">
+									An alert when a hub hasn’t checked in for 5 minutes, and another when it’s back
+								</li>
+								<li class="border-t border-line py-2.75">
+									20 website, port and DNS checks for each hub, every minute from three regions
+								</li>
+								<li class="border-t border-line py-2.75">
+									Alerts by email, ntfy, Pushover, Telegram, Discord, Slack and webhook
+								</li>
+								<li class="border-t border-line py-2.75">
+									30 days free to try, for up to 5 hubs, with no card
+								</li>
+							</ul>
+							<a
+								href="https://bield-cloud.tinkerloft.app/plan"
+								class="flex h-10 press items-center justify-center rounded-[8px] bg-fg px-4 text-[14px] leading-5 font-medium text-ground hover:bg-fg/85"
+								>Start the 30-day trial</a
+							>
+						</section>
+					</div>
+					<div class="flex flex-col gap-4">
+						<section
+							class="flex flex-col gap-3 rounded-[10px] border border-line px-6 py-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
+							aria-labelledby="plan-agent"
+						>
+							<div class="flex max-w-220 flex-col gap-1.5">
+								<h3 id="plan-agent" class="text-[17px] leading-6 font-medium text-fg">
+									An agent for your machines
+									<span
+										class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
+										>Later</span
+									>
+								</h3>
+								<p class="text-[15px] leading-6 text-fg-muted">
+									Works on any machine in your tailnet through Bield’s remote desktops. It asks
+									before it acts, records every session, and can start when an alert fires.
+								</p>
+							</div>
+							<a
+								href="../#cloud"
+								class="shrink-0 text-[14px] leading-5 text-fg underline decoration-track underline-offset-2 transition-colors hover:decoration-fg"
+								>Tell us you’d use it</a
+							>
+						</section>
+						<section
+							class="flex flex-col gap-3 rounded-[10px] border border-line px-6 py-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10"
+							aria-labelledby="plan-team"
+						>
+							<div class="flex max-w-220 flex-col gap-1.5">
+								<h3 id="plan-team" class="text-[17px] leading-6 font-medium text-fg">
+									Team
+									<span
+										class="ml-1.5 rounded-[5px] border border-line-strong px-1.5 py-px align-[2px] text-[11px] leading-4 font-normal text-fg-faint"
+										>Later</span
+									>
+								</h3>
+								<p class="text-[15px] leading-6 text-fg-muted">
+									Shows what your team spends on AI coding tools across hubs, by person, project and
+									tool. It has monthly budgets with alerts, a monthly report, CSV export and an
+									activity log kept for a year.
+								</p>
+							</div>
+							<a
+								href="../#cloud"
+								class="shrink-0 text-[14px] leading-5 text-fg underline decoration-track underline-offset-2 transition-colors hover:decoration-fg"
+								>Tell us you’d use it</a
+							>
+						</section>
+					</div>
 				</section>
 
 				<section class="flex flex-col gap-8 xl:flex-row xl:gap-16" aria-labelledby="questions">
@@ -223,35 +294,51 @@
 						Questions
 					</h2>
 					<dl class="doc flex min-w-0 flex-col xl:max-w-180 xl:flex-1">
-						<dt>Do I need an account to use Bield?</dt>
+						<dt>Will Bield always be free?</dt>
 						<dd>
-							No. The hub runs on your own machine, your tailnet is the login, and it never needs
-							Bield Cloud. An account is only for the paid plans.
+							Yes. Bield is free and open source under the
+							<a href="https://github.com/manasseh-fikadu/bield/blob/main/LICENSE">AGPL</a>, and
+							always will be. Everything it does today stays in it. The license also lets you keep
+							using, changing and sharing the code you have, whatever happens to Bield Cloud or to
+							us.
+						</dd>
+						<dt>Do I need Bield Cloud?</dt>
+						<dd>
+							No. The hub runs on your own machine, your tailnet is the login, and Bield never needs
+							Bield Cloud. You only need an account if you want one of the add-ons.
+						</dd>
+						<dt>How do I start?</dt>
+						<dd>
+							Make an account in <a href="https://bield-cloud.tinkerloft.app">Bield Cloud</a>,
+							choose Link a hub, and put the code you get in Bield, under Settings. It needs Bield
+							0.14.2 or newer. The trial of Watch starts on the Plan page in Bield Cloud.
+							<a href="../docs/cloud/">The docs</a> have the steps.
 						</dd>
 						<dt>What leaves my tailnet?</dt>
 						<dd>
-							Only what Bield Cloud needs, and only once you link a hub. That’s a heartbeat from the
-							hub every couple of minutes, the results of checks that Bield Cloud runs from outside,
-							and, on Team and only when an admin turns it on, AI usage counts: tokens, cost, tool,
-							model, person and day. Terminals, files, logs, secrets and what you say to your AI
-							tools never leave. The hub only connects out, so Bield Cloud can’t reach into your
-							tailnet.
+							Nothing goes to Bield Cloud until you link a hub. Then the hub sends its version and
+							the time every 2 minutes, and Bield Cloud keeps the results of the checks it runs from
+							outside. Team, which comes later, would also get AI usage counts if an admin turns
+							that on: tokens, cost, tool, model, person and day. Terminals, files, logs, secrets
+							and what you say to your AI tools never leave. The hub only connects out, so Bield
+							Cloud can’t reach into your tailnet.
 						</dd>
-						<dt>Will anything that’s free now become paid?</dt>
+						<dt>What happens when the trial ends?</dt>
 						<dd>
-							No. Everything Bield does today stays in the free hub, under the AGPL. The paid plans
-							only add what a hub can’t do from inside your tailnet.
+							You’re back on Cloud Free, with nothing to cancel or pay. We email you 3 days before.
+							Your checks and your other channels stop, but nothing is deleted, so they start again
+							if you get Watch. Each account gets one trial.
 						</dd>
-						<dt>How will payment work?</dt>
+						<dt>What happens if I cancel?</dt>
 						<dd>
-							Through Paddle, our reseller and Merchant of Record. Paddle takes the payment, works
-							out the sales tax or VAT for your country, sends the invoice, and handles refunds. The
-							<a href="../refunds/">refund policy</a> says how those work.
+							Watch keeps working until the end of the time you’ve paid for, and then you’re back on
+							Cloud Free. Bield carries on as before, with all of its features.
 						</dd>
-						<dt>When can I buy it?</dt>
+						<dt>How does payment work?</dt>
 						<dd>
-							Watch comes first, then Team. <a href="../#cloud">Join the waitlist</a> and we’ll
-							email you when the one you picked is ready, with its price.
+							Through Dodo Payments, our reseller and Merchant of Record. It takes the payment,
+							works out the sales tax or VAT for your country, sends the invoice and handles
+							refunds. The <a href="../refunds/">refund policy</a> says how those work.
 						</dd>
 					</dl>
 				</section>

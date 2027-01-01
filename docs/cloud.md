@@ -2,14 +2,13 @@
 
 Bield Cloud is an optional add-on that tells you when Bield itself goes down. A Bield on your own machine can't do that: when the machine loses power or its connection, so does Bield.
 
-Bield is free and open source, and stays that way. Nothing in it needs Bield Cloud. The plans are on [the pricing page](https://bield.tinkerloft.app/pricing/).
+Bield is free and open source, and stays that way. Nothing in it needs Bield Cloud. The plans are on [the pricing page](https://bield.tinkerloft.app/pricing/): Cloud Free emails you about one Bield, and Watch, which tells you sooner and checks your sites from outside, is free to try for 30 days without a card.
 
-> [!NOTE]
-> Bield Cloud isn't open yet, so there are no codes to link with. Join the waitlist on that page to hear when it is.
+Linking needs Bield 0.14.2 or newer.
 
 ## Link Bield
 
-1. In Bield Cloud, choose **Link a hub** and give this Bield a name. You get a code that works once, for 10 minutes.
+1. Make an account in [Bield Cloud](https://bield-cloud.tinkerloft.app), choose **Link a hub** and give this Bield a name. You get a code that works once, for 10 minutes.
 2. In Bield, open **Settings**, **General**, and put the code in the **Bield Cloud** card. Or run this, from any machine where [the command line](cli.md) works:
 
    ```sh
@@ -23,7 +22,7 @@ Only admins can link or unlink Bield, and both are in the [activity log](pages.m
 To link, Bield sends the code and its version. After that, it sends a heartbeat every 2 minutes, which is all of this:
 
 ```json
-{"version": "v0.15.0", "sent_at": "2027-01-05T09:00:00Z"}
+{"version": "v0.14.2", "sent_at": "2027-01-05T09:00:00Z"}
 ```
 
 Each request also carries the token that Bield got when it was linked, which says which Bield it is. As with any request, Bield Cloud sees the public IP address it comes from.

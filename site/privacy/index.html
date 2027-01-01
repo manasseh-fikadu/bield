@@ -82,7 +82,7 @@
 						What Bield Cloud and this site collect, why, who else handles it, and how to see or
 						delete it.
 					</p>
-					<p class="text-[14px] leading-5.5 text-fg-faint">Updated 11 December 2026</p>
+					<p class="text-[14px] leading-5.5 text-fg-faint">Updated 31 December 2026</p>
 				</div>
 				<article class="doc min-w-0 xl:max-w-180 xl:flex-1">
 					<h2>Who’s responsible</h2>
@@ -95,8 +95,42 @@
 						machine unless you link it to Bield Cloud.
 					</p>
 
-					<h2>What we collect today</h2>
-					<p>Bield Cloud isn’t open yet. For now, we collect only what the waitlist asks for:</p>
+					<h2>What we collect in Bield Cloud</h2>
+					<ul>
+						<li>
+							<strong>Your account:</strong> your email address, and your name if you give it when
+							you sign up. A cookie keeps you signed in for up to 30 days.
+						</li>
+						<li>
+							<strong>Linked hubs:</strong> the name you give the hub, and a heartbeat from it every
+							2 minutes with its version and the time. As with any request, we see the public IP
+							address it comes from.
+						</li>
+						<li>
+							<strong>Checks:</strong> the websites, ports and DNS names you ask us to check, and
+							the results from each region.
+						</li>
+						<li>
+							<strong>Alerts:</strong> the email addresses and other places you send alerts to, such
+							as an ntfy topic or a Slack webhook, when each outage started and ended, and why an
+							alert last failed to get through. An alert has the name of the hub or check and what’s
+							wrong with it, and the service you send it to sees that too.
+						</li>
+						<li>
+							<strong>Billing:</strong> Dodo Payments handles payments. We get your name, email,
+							country and the state of your subscription, but never your card details.
+						</li>
+					</ul>
+					<p>
+						Terminals, files, logs, secrets and anything else on your machines never come to us. The
+						hub only connects out, so Bield Cloud can’t reach into your tailnet.
+					</p>
+
+					<h2>What we collect on the waitlist</h2>
+					<p>
+						Team and the agent aren’t ready yet, and have a waitlist. We keep what its form asks
+						for:
+					</p>
 					<ul>
 						<li>your email address</li>
 						<li>
@@ -105,41 +139,10 @@
 						<li>when you joined</li>
 					</ul>
 					<p>
-						To stop the form being abused, we keep a one-way hash of your IP address for an hour,
-						then delete it. We use the waitlist to decide what to build and to email you when a plan
-						you picked is ready. To be taken off it, email us.
-					</p>
-
-					<h2>What we’ll collect once Bield Cloud opens</h2>
-					<ul>
-						<li>
-							<strong>Your account:</strong> your name and email address, and the people you invite.
-						</li>
-						<li>
-							<strong>Linked hubs:</strong> a heartbeat every few minutes with the hub’s ID, its
-							version and the time.
-						</li>
-						<li>
-							<strong>Checks:</strong> the websites, ports and DNS names you ask us to check, and
-							the results.
-						</li>
-						<li>
-							<strong>Alerts:</strong> the email addresses and phone numbers you send alerts to, and
-							a record of what was sent.
-						</li>
-						<li>
-							<strong>AI spend, on Team:</strong> only when an admin turns it on, counts of tokens
-							and cost by tool, model, person and day. Never the prompts, the code or what the tools
-							said.
-						</li>
-						<li>
-							<strong>Billing:</strong> Paddle handles payments. We get your name, email, country
-							and the state of your subscription, but never your card details.
-						</li>
-					</ul>
-					<p>
-						Terminals, files, logs, secrets and anything else on your machines never come to us. The
-						hub only connects out, so Bield Cloud can’t reach into your tailnet.
+						To stop the form being abused, we count how often an address uses it in an hour, with a
+						one-way hash of the IP address. The hash is deleted the first time someone joins after
+						that hour. We use the waitlist to decide what to build and to email you when a plan you
+						picked is ready. To be taken off it, email us.
 					</p>
 
 					<h2>Why we use it</h2>
@@ -155,8 +158,9 @@
 					</p>
 					<ul>
 						<li>
-							<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> runs the waitlist,
-							the checks, the watchdog and the status pages.
+							<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> runs the waitlist
+							and the checks, takes the heartbeats, sends the alerts, passes on the traffic to the
+							console, and stores our encrypted backups.
 						</li>
 						<li>
 							<a
@@ -169,20 +173,12 @@
 							<a href="https://www.hostinger.com/legal/privacy-policy">Hostinger</a> hosts the
 							server that runs the console and its database.
 						</li>
-						<li><a href="https://workos.com/privacy">WorkOS</a> handles signing in.</li>
+						<li><a href="https://workos.com/legal/privacy">WorkOS</a> handles signing in.</li>
 						<li>
-							<a href="https://www.paddle.com/legal/privacy">Paddle</a> takes payments, as our
-							reseller.
+							<a href="https://dodopayments.com/legal/privacy-policy">Dodo Payments</a> takes
+							payments, as our reseller.
 						</li>
 						<li><a href="https://resend.com/legal/privacy-policy">Resend</a> sends our emails.</li>
-						<li>
-							<a href="https://www.twilio.com/en-us/legal/privacy">Twilio</a> sends text messages
-							and makes calls, once those are available.
-						</li>
-						<li>
-							<a href="https://sentry.io/privacy/">Sentry</a> records errors in the service, so we
-							can fix them.
-						</li>
 					</ul>
 					<p>
 						Some of them process data outside your country. Where the law asks for it, they do so
@@ -192,17 +188,21 @@
 					<h2>How long we keep it</h2>
 					<ul>
 						<li>
-							Waitlist entries, until Bield Cloud opens and we’ve written to you, or until you ask
-							us to remove you.
+							Waitlist entries, until what you picked is ready and we’ve written to you, or until
+							you ask us to remove you.
 						</li>
 						<li>
 							Account data, for as long as you have an account, and up to 30 days after you close
 							it.
 						</li>
-						<li>Check results and alert history, for 90 days.</li>
-						<li>The activity log on Team, for a year.</li>
+						<li>Check results, for 90 days.</li>
+						<li>A hub, its checks and when its outages were, until you unlink it.</li>
 						<li>Billing records, for as long as tax law requires.</li>
 					</ul>
+					<p>
+						Copies in our backups are only there to recover from a failure, and are deleted within
+						13 months.
+					</p>
 
 					<h2>Your rights</h2>
 					<p>
