@@ -82,7 +82,7 @@
 						What Bield Cloud and this site collect, why, who else handles it, and how to see or
 						delete it.
 					</p>
-					<p class="text-[14px] leading-5.5 text-fg-faint">Updated 31 December 2026</p>
+					<p class="text-[14px] leading-5.5 text-fg-faint">Updated 2 January 2027</p>
 				</div>
 				<article class="doc min-w-0 xl:max-w-180 xl:flex-1">
 					<h2>Who’s responsible</h2>
@@ -99,7 +99,8 @@
 					<ul>
 						<li>
 							<strong>Your account:</strong> your email address, and your name if you give it when
-							you sign up. A cookie keeps you signed in for up to 30 days.
+							you sign up. A cookie keeps you signed in for up to 30 days. If you invite someone to
+							your organization, we keep their email address and send them the invitation.
 						</li>
 						<li>
 							<strong>Linked hubs:</strong> the name you give the hub, and a heartbeat from it every
@@ -108,13 +109,22 @@
 						</li>
 						<li>
 							<strong>Checks:</strong> the websites, ports and DNS names you ask us to check, and
-							the results from each region.
+							the results from each region. We also look up when a website’s certificate and its
+							domain run out.
 						</li>
 						<li>
 							<strong>Alerts:</strong> the email addresses and other places you send alerts to, such
 							as an ntfy topic or a Slack webhook, when each outage started and ended, and why an
 							alert last failed to get through. An alert has the name of the hub or check and what’s
 							wrong with it, and the service you send it to sees that too.
+						</li>
+						<li>
+							<strong>Status page:</strong> if you make one, anyone with its address can see the
+							names, uptime and incidents you put on it.
+						</li>
+						<li>
+							<strong>Errors:</strong> when something in Bield Cloud breaks, the error message,
+							where it happened and when. We leave out your IP address and what was in the request.
 						</li>
 						<li>
 							<strong>Billing:</strong> Dodo Payments handles payments. We get your name, email,
@@ -141,8 +151,8 @@
 					<p>
 						To stop the form being abused, we count how often an address uses it in an hour, with a
 						one-way hash of the IP address. The hash is deleted the first time someone joins after
-						that hour. We use the waitlist to decide what to build and to email you when a plan you
-						picked is ready. To be taken off it, email us.
+						that hour. We use the waitlist to decide what to build, and to email you once when you
+						join and again when a plan you picked is ready. To be taken off it, email us.
 					</p>
 
 					<h2>Why we use it</h2>
@@ -159,8 +169,8 @@
 					<ul>
 						<li>
 							<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a> runs the waitlist
-							and the checks, takes the heartbeats, sends the alerts, passes on the traffic to the
-							console, and stores our encrypted backups.
+							and the checks, takes the heartbeats, sends the alerts, shows the status pages, passes
+							on the traffic to the console, and stores our encrypted backups.
 						</li>
 						<li>
 							<a
@@ -179,6 +189,10 @@
 							payments, as our reseller.
 						</li>
 						<li><a href="https://resend.com/legal/privacy-policy">Resend</a> sends our emails.</li>
+						<li>
+							<a href="https://sentry.io/privacy/">Sentry</a> records errors in the service, in the
+							US, so we can fix them.
+						</li>
 					</ul>
 					<p>
 						Some of them process data outside your country. Where the law asks for it, they do so
@@ -195,7 +209,7 @@
 							Account data, for as long as you have an account, and up to 30 days after you close
 							it.
 						</li>
-						<li>Check results, for 90 days.</li>
+						<li>Check results and uptime, for 90 days.</li>
 						<li>A hub, its checks and when its outages were, until you unlink it.</li>
 						<li>Billing records, for as long as tax law requires.</li>
 					</ul>
