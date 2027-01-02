@@ -2,7 +2,7 @@
 
 [Tinyauth](https://github.com/tinyauthapp/tinyauth) is a small login server that you run yourself. It works as an OpenID Connect provider, so people can sign in to Bield with their Tinyauth username and password instead of their Tailscale identity. Bield still joins your tailnet as before.
 
-This guide was followed with Tinyauth 5.2.0 and Bield 0.13.0-rc.2.
+This guide was written for Tinyauth 5.2.0 and needs Bield 0.14.0 or newer.
 
 ## What you need
 
